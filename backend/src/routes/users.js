@@ -36,7 +36,8 @@ const userSchema = z.object({
   idNumber: z.preprocess(emptyToUndefined, z.string().optional()),
   pin: z.preprocess(emptyToUndefined, z.string().regex(/^\d{4,8}$/, 'El PIN debe tener de 4 a 8 dígitos').optional()),
   address: z.any().optional(),
-  status: z.enum(['active', 'inactive']).default('active')
+  status: z.enum(['active', 'inactive']).default('active'),
+  warehouseId: z.string().min(1).nullable().optional()
 });
 
 /**
@@ -62,6 +63,7 @@ router.get('/', async (req, res, next) => {
         idNumber: true,
         address: true,
         isAdmin: true,
+        warehouseId: true,
         status: true,
         lastLogin: true,
         createdAt: true
@@ -215,7 +217,14 @@ router.put('/:id', async (req, res, next) => {
       gender: data.gender,
       idNumber: data.idNumber,
       address: data.address,
+      warehouseId: data.warehouseId,
     };
+
+    // Almacén de trabajo: uno normal, activo y de la empresa (o null para volver al Principal)
+    if (data.warehouseId) {
+      const w = await prisma.warehouse.findFirst({ where: { id: data.warehouseId, companyId: req.companyId, type: 'normal', isActive: true } });
+      if (!w) return res.status(400).json({ error: 'Almacén no válido' });
+    }
 
     // Mapear photoURL -> photoUrl
     if (data.photoURL !== undefined) {
@@ -259,7 +268,8 @@ router.put('/:id', async (req, res, next) => {
         idNumber: true,
         address: true,
         status: true,
-        isAdmin: true
+        isAdmin: true,
+        warehouseId: true
       }
     });
 
