@@ -255,11 +255,14 @@ model Product {
   isTaxable      Boolean  @default(true)
   status         String   @default("active")
   imageUrl       String?
+  isKit          Boolean  @default(false)
   
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   
   // Relaciones
+  kitComponents   ProductComponent[] @relation("KitComponents")
+  componentOf     ProductComponent[] @relation("ComponentOf")
   variants      ProductVariant[]
   inventoryLogs InventoryLog[]
   invoiceItems  InvoiceItem[]
@@ -271,6 +274,19 @@ model Product {
   @@index([barcode])
   @@index([sku])
   @@map("products")
+}
+
+model ProductComponent {
+  id          String  @id @default(uuid())
+  kitId       String
+  kit         Product @relation("KitComponents", fields: [kitId], references: [id], onDelete: Cascade)
+  componentId String
+  component   Product @relation("ComponentOf", fields: [componentId], references: [id], onDelete: Restrict)
+  quantity    Decimal @db.Decimal(14, 3)
+
+  @@unique([kitId, componentId])
+  @@index([componentId])
+  @@map("product_components")
 }
 
 model ProductVariant {
@@ -463,6 +479,7 @@ model InvoiceItem {
   customizationNotes String?
   customImageUrls    Json?
   variantInfo        Json?
+  kitComponents      Json?
   
   createdAt DateTime @default(now())
 
