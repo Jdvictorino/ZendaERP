@@ -366,19 +366,23 @@ router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) =>
     // Un producto normal sin isKit no toca sus componentes; un kit sin components conserva su receta
     const saveRecipe = data.isKit === true && (!existing.isKit || components !== undefined);
     const product = await prisma.$transaction(async (tx) => {
-      // Si cambia el stock, registrar el movimiento
-      if (data.stock !== undefined && data.stock !== existing.stock) {
-        await tx.inventoryLog.create({
-          data: {
-            productId: existing.id,
-            userId: req.user.id,
-            type: data.stock > existing.stock ? 'entrada' : 'salida',
-            quantity: roundQty(Math.abs(data.stock - existing.stock)),
-            previousStock: existing.stock,
-            newStock: data.stock,
-            reason: 'Ajuste manual de inventario'
-          }
-        });
+      // Si cambia el stock, registrar el movimiento contra la existencia vigente (bloqueada), no la leída antes
+      if (data.stock !== undefined) {
+        await tx.$queryRaw`SELECT id FROM products WHERE id = ${existing.id} AND "companyId" = ${req.companyId} FOR UPDATE`;
+        const current = (await tx.product.findUnique({ where: { id: existing.id }, select: { stock: true } })).stock;
+        if (data.stock !== current) {
+          await tx.inventoryLog.create({
+            data: {
+              productId: existing.id,
+              userId: req.user.id,
+              type: data.stock > current ? 'entrada' : 'salida',
+              quantity: roundQty(Math.abs(data.stock - current)),
+              previousStock: current,
+              newStock: data.stock,
+              reason: 'Ajuste manual de inventario'
+            }
+          });
+        }
       }
 
       await tx.product.update({ where: { id: req.params.id }, data });
@@ -447,29 +451,30 @@ router.patch('/:id/stock', authorize(...rolesFor('products')), async (req, res, 
     const qtyError = quantityError({ quantity: qty, allowFractions: product.allowFractions, hasPackaging: false });
     if (qtyError) return res.status(400).json({ error: qtyError });
 
-    const newStock = roundQty(type === 'entrada' ? product.stock + qty : product.stock - qty);
-
-    if (newStock < 0) {
-      return res.status(400).json({ error: 'Stock insuficiente' });
-    }
-
-    const [updatedProduct] = await prisma.$transaction([
-      prisma.product.update({
-        where: { id: req.params.id },
-        data: { stock: newStock }
-      }),
-      prisma.inventoryLog.create({
+    const updatedProduct = await prisma.$transaction(async (tx) => {
+      if (type === 'salida') {
+        const { count } = await tx.product.updateMany({
+          where: { id: product.id, companyId: req.companyId, stock: { gte: qty } },
+          data: { stock: { decrement: qty } }
+        });
+        if (count === 0) throw bad('Stock insuficiente');
+      } else {
+        await tx.product.update({ where: { id: product.id }, data: { stock: { increment: qty } } });
+      }
+      const updated = await tx.product.findUnique({ where: { id: product.id } });
+      await tx.inventoryLog.create({
         data: {
           productId: product.id,
           userId: req.user.id,
           type,
           quantity: qty,
-          previousStock: product.stock,
-          newStock,
+          previousStock: roundQty(type === 'entrada' ? updated.stock - qty : updated.stock + qty),
+          newStock: roundQty(updated.stock),
           reason
         }
-      })
-    ]);
+      });
+      return updated;
+    });
 
     res.json(updatedProduct);
   } catch (error) {

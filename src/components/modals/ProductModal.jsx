@@ -117,6 +117,8 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                 const bad = kitComponents.find((r) => quantityError({ quantity: r.quantity, allowFractions: !!byId[r.componentId]?.allowFractions }));
                 if (bad) { toast.error('Revisa las cantidades de los componentes.'); return; }
             }
+            // La existencia solo viaja si el usuario la cambió: así editar otro campo no pisa ventas simultáneas.
+            if (product?.id && Number(formData.stock) === Number(product.stock || 0)) delete dataToSave.stock;
             // Solo se mandan los empaques si se tocaron o el producto es nuevo: editar otro campo no los reescribe.
             if (!isKit && (packagingsTouched || !product?.id)) {
                 dataToSave.packagings = packagings.map(({ id: pid, name, factor, unitCode, barcode, salePrice }) => ({
