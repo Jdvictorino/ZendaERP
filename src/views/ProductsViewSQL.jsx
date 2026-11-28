@@ -391,9 +391,9 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
                                                     <Button size="sm" variant="ghost" onClick={() => setEditingProduct(product)} title="Editar" aria-label="Editar">
                                                         <Settings size={16} />
                                                     </Button>
-                                                    <Button size="sm" variant="ghost" onClick={() => setShowStockModal(product)} title="Ajustar Stock" aria-label="Ajustar Stock">
+                                                    {!product.isKit && <Button size="sm" variant="ghost" onClick={() => setShowStockModal(product)} title="Ajustar Stock" aria-label="Ajustar Stock">
                                                         <PackagePlus size={16} />
-                                                    </Button>
+                                                    </Button>}
                                                     <Button size="sm" variant="ghost" onClick={() => printLabel(product)} title="Imprimir Etiqueta" aria-label="Imprimir Etiqueta">
                                                         <Printer size={16} />
                                                     </Button>
@@ -450,9 +450,9 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
                                         {/* Acciones móviles */}
                                         <div className="flex justify-between items-center mt-4 pt-3 border-t border-gray-50 dark:border-gray-800">
                                             <div className="flex gap-1">
-                                                <button onClick={() => setShowStockModal(product)} aria-label="Ajustar stock" className="p-2 text-ink-muted hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors">
+                                                {!product.isKit && <button onClick={() => setShowStockModal(product)} aria-label="Ajustar stock" className="p-2 text-ink-muted hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors">
                                                     <PackagePlus size={18} />
-                                                </button>
+                                                </button>}
                                                 <button onClick={() => printLabel(product)} aria-label="Imprimir etiqueta" className="p-2 text-ink-muted hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors">
                                                     <Printer size={18} />
                                                 </button>

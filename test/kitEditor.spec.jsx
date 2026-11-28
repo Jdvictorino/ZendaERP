@@ -67,3 +67,36 @@ describe('POS: kits', () => {
         expect(kitUnavailable({ id: 'x', stock: 0 })).toBeNull();
     });
 });
+
+describe('ProductModal: kits, ronda 1', () => {
+    it('al convertir no manda stock y avisa si hay existencia o empaques', () => {
+        const onSave = open(vi.fn(), { id: 'self', name: 'P', purchasePrice: 0, salePrice: 10, stock: 5, packagings: [{ id: 'k', name: 'Caja', factor: 6, unitCode: 6 }] });
+        fireEvent.click(screen.getByLabelText('Es un kit (combo)'));
+        expect(screen.getByText(/Este producto tiene existencia; déjala en 0/)).toBeTruthy();
+        expect(screen.getByText(/Este producto tiene empaques; quítalos/)).toBeTruthy();
+        expect(document.querySelector('input[name="stock"]').value).toBe('5');
+        expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it('no guarda un kit sin componentes ni con cantidad inválida', async () => {
+        const onSave = open();
+        fireEvent.click(screen.getByLabelText('Es un kit (combo)'));
+        const search = screen.getByPlaceholderText('Buscar componente...');
+        fireEvent.submit(search.closest('form'));
+        fireEvent.focus(search);
+        fireEvent.click(screen.getByText('Pan'));
+        fireEvent.change(screen.getByLabelText('Cantidad de Pan'), { target: { value: '1.5' } });
+        expect(screen.getByText('Este producto se vende solo en cantidades enteras.')).toBeTruthy();
+        fireEvent.submit(search.closest('form'));
+        await new Promise((r) => setTimeout(r, 20));
+        expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it('el costo de compra no es obligatorio en un kit', () => {
+        open();
+        const input = document.querySelector('input[name="purchasePrice"]');
+        expect(input.required).toBe(true);
+        fireEvent.click(screen.getByLabelText('Es un kit (combo)'));
+        expect(input.required).toBe(false);
+    });
+});

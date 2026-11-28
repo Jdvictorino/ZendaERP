@@ -13,3 +13,16 @@ describe('transformProductData', () => {
     expect(transformProductData({ purchasePrice: 6.1235 }).costPrice).toBe(6.1235);
   });
 });
+
+import { dropStockForKit } from '../backend/src/routes/products.js';
+describe('dropStockForKit', () => {
+  it('un PUT con isKit y stock 0 sobre un producto con existencia 5 no lleva stock (se valida el guardado)', () => {
+    expect('stock' in dropStockForKit({ isKit: false, stock: 5 }, { isKit: true, stock: 0 })).toBe(false);
+  });
+  it('un kit existente ignora stock del cuerpo', () => {
+    expect('stock' in dropStockForKit({ isKit: true, stock: 0 }, { name: 'A', stock: 3 })).toBe(false);
+  });
+  it('un producto normal conserva stock', () => {
+    expect(dropStockForKit({ isKit: false, stock: 5 }, { stock: 2 })).toEqual({ stock: 2 });
+  });
+});

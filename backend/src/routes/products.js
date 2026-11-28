@@ -148,6 +148,13 @@ const productSchemaBase = z.object({
 
 // Helper para transformar campos del frontend al modelo
 // create=true solo al crear: en un PUT parcial no se inventan costo ni mínimo (borrarían el costo promedio).
+// Un kit (o un producto que se vuelve kit) no acepta `stock` del cuerpo: la regla de existencia 0 se valida con la guardada.
+export const dropStockForKit = (existing, data) => {
+  if (!(existing?.isKit || data.isKit === true)) return data;
+  const { stock, ...rest } = data;
+  return rest;
+};
+
 export const transformProductData = (data, create = false) => {
   const result = { ...data };
   
@@ -332,7 +339,7 @@ router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
  */
 router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
-    const { packagings, categoryPrices, components, ...data } = updateProductSchema.parse(req.body);
+    let { packagings, categoryPrices, components, ...data } = updateProductSchema.parse(req.body);
     await assertSameCompany(prisma, req.companyId, data);
     // Verificar que existe y pertenece a la empresa
     const existing = await prisma.product.findFirst({
@@ -347,6 +354,7 @@ router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) =>
     if (existing.isKit && data.isKit === false) throw bad('Un kit no se puede convertir en producto normal');
     if (existing.isKit && packagings?.length) throw bad('Un kit no puede tener empaques.');
     if (existing.isKit && data.stock !== undefined && Number(data.stock) !== 0) throw bad('Un kit no lleva existencia propia; ajusta sus componentes');
+    data = dropStockForKit(existing, data);
     assertWholeQuantities(data.allowFractions ?? existing.allowFractions, data);
     // Un producto normal sin isKit no toca sus componentes; un kit sin components conserva su receta
     const saveRecipe = data.isKit === true && (!existing.isKit || components !== undefined);
