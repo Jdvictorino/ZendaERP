@@ -54,15 +54,27 @@ describe('validateInvoiceLines con kits', () => {
     expect(validateInvoiceLines([{ productId: 'k', quantity: 1, packagingId: 'x' }], new Map([['k', kitP]]), 0).error).toMatch(/kit/i);
     expect(validateInvoiceLines([{ productId: 'k', quantity: 1, variantId: 'x' }], new Map([['k', kitP]]), 0).error).toMatch(/kit/i);
   });
+  it('un kit con allowFractions no admite cantidades con fracción', () => {
+    const frac = { ...kitP, allowFractions: true, unit: 'unidad' };
+    expect(validateInvoiceLines([{ productId: 'k', quantity: 1.5 }], new Map([['k', frac]]), 0).error).toBeTruthy();
+  });
 });
 
 describe('restoreStock con kits', () => {
   it('devuelve a los componentes según la foto y deja un registro por componente', async () => {
     const stock = { a: 0, b: 0, p: 0 };
     const logs = [];
-    const tx = { product: { update: async ({ where, data }) => { stock[where.id] += data.stock.increment; } }, inventoryLog: { create: async ({ data }) => { logs.push(data); } } };
+    const tx = { product: { updateMany: async ({ where, data }) => { if (!(where.id in stock)) return { count: 0 }; stock[where.id] += data.stock.increment; return { count: 1 }; } }, inventoryLog: { create: async ({ data }) => { logs.push(data); } } };
     await restoreStock(tx, { id: 'i', items: [{ productId: 'k', quantity: 3, kitComponents: foto }, { productId: 'p', quantity: 1 }] }, 'u', 'Anulación', 'invoice_cancel');
     expect(stock).toEqual({ a: 6, b: 3, p: 1 });
     expect(logs.map((l) => l.productId)).toEqual(['a', 'b', 'p']);
+  });
+  it('salta un componente borrado después de la venta, sin error ni registro', async () => {
+    const stock = { b: 0 };
+    const logs = [];
+    const tx = { product: { updateMany: async ({ where, data }) => { if (!(where.id in stock)) return { count: 0 }; stock[where.id] += data.stock.increment; return { count: 1 }; } }, inventoryLog: { create: async ({ data }) => { logs.push(data); } } };
+    await restoreStock(tx, { id: 'i', companyId: 'c', items: [{ productId: 'k', quantity: 1, kitComponents: foto }] }, 'u', 'Anulación', 'invoice_cancel');
+    expect(stock).toEqual({ b: 1 });
+    expect(logs.map((l) => l.productId)).toEqual(['b']);
   });
 });

@@ -5,6 +5,9 @@ const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 // Mensaje si la entrada es un kit sin componentes suficientes (el servidor tiene la última palabra).
 export const kitUnavailable = (e) => (e?.isKit && !(Number(e.stock) > 0) ? 'Sin existencia de componentes' : null);
 
+// El kit no tiene existencia propia: su disponible hace de stock (lo usan Pedidos y la caja).
+export const withKitStock = (p) => (p?.isKit ? { ...p, stock: p.available ?? 0 } : p);
+
 // Entradas vendibles de la caja: cada producto (o variante) en unidad base y una más por cada empaque activo.
 // `baseId` agrupa las entradas de un mismo producto/variante (es la clave del chequeo de existencias);
 // `options` lista unidad base + empaques para el selector de la línea.
@@ -26,7 +29,7 @@ export function catalogEntries(products) {
             salePrice: Number(v.salePrice) > 0 ? Number(v.salePrice) : Number(p.salePrice) + Number(v.priceAdjustment || 0),
             stock: v.stock,
           }))
-        : [p.isKit ? { ...p, stock: p.available ?? 0 } : p]; // el kit no tiene existencia propia: se muestra y se valida su disponible
+        : [withKitStock(p)];
       return bases.flatMap((b) => {
         const packEntries = packs.map((k) => ({
           ...b,

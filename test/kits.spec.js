@@ -44,6 +44,7 @@ describe('expandKitLine', () => {
 describe('kitAvailable', () => {
   const comps = [{ componentId: 'a', quantity: 2 }, { componentId: 'b', quantity: 1 }];
   it('mínimo', () => expect(kitAvailable(comps, { a: 5, b: 10 })).toBe(2));
+  it('no redondea mal: 0.6 / 0.2 son 3', () => expect(kitAvailable([{ componentId: 'a', quantity: 0.2 }], { a: 0.6 })).toBe(3));
   it('un componente en 0', () => expect(kitAvailable(comps, { a: 0, b: 10 })).toBe(0));
   it('componente ausente', () => expect(kitAvailable(comps, { a: 5 })).toBe(0));
 });

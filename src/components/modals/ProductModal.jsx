@@ -127,6 +127,8 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
             }
             if (isKit) {
                 dataToSave.isKit = true;
+                dataToSave.allowFractions = false; // un kit se vende por unidades enteras
+                if (!product?.id) dataToSave.stock = 0; // un kit nuevo no lleva existencia propia
                 dataToSave.components = kitComponents.map(({ componentId, quantity }) => ({ componentId, quantity: Number(quantity) }));
             }
             // Igual que los empaques: solo se reescriben los precios por categoría si se tocaron.
@@ -213,10 +215,10 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             </div>
                         </div>
                         <div className="grid grid-cols-2 gap-4">
-                            <div>
+                            {!(isKit && !product?.id) && <div>
                                 <label className="block text-ink-soft mb-1">Stock Inicial</label>
                                 <input type="number" name="stock" value={formData.stock} onChange={handleChange} className="input-base" required min="0" step={formData.allowFractions ? '0.01' : '1'} />
-                            </div>
+                            </div>}
                             <div>
                                 <label className="block text-ink-soft mb-1">Alerta Stock Mínimo</label>
                                 <input type="number" name="stockThreshold" value={formData.stockThreshold} onChange={handleChange} className="input-base" required min="0" step={formData.allowFractions ? '0.01' : '1'} />
@@ -228,10 +230,10 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             <select id="unit" name="unit" value={formData.unit} onChange={handleChange} className="input-base">
                                 {BASE_UNITS.map(u => <option key={u.code} value={u.code}>{u.label} ({u.abbr})</option>)}
                             </select>
-                            <label className="flex items-center gap-2 mt-2 text-ink-soft">
+                            {!isKit && <label className="flex items-center gap-2 mt-2 text-ink-soft">
                                 <input type="checkbox" checked={formData.allowFractions} onChange={(e) => setFormData(prev => ({ ...prev, allowFractions: e.target.checked }))} />
                                 Permite fracciones (vender por peso o medida)
-                            </label>
+                            </label>}
                         </div>
 
                         <div>
@@ -239,7 +241,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                                 <input type="checkbox" checked={isKit} disabled={!!product?.isKit} onChange={(e) => setIsKit(e.target.checked)} />
                                 Es un kit (combo)
                             </label>
-                            {isKit && Number(formData.stock) > 0 && <p role="alert" className="text-sm text-danger-600 mt-1">Este producto tiene existencia; déjala en 0 (ajuste de inventario) para convertirlo en kit.</p>}
+                            {isKit && !!product?.id && !product.isKit && Number(formData.stock) > 0 && <p role="alert" className="text-sm text-danger-600 mt-1">Este producto tiene existencia; déjala en 0 (ajuste de inventario) para convertirlo en kit.</p>}
                             {isKit && !product?.isKit && packagings.length > 0 && <p role="alert" className="text-sm text-danger-600 mt-1">Este producto tiene empaques; quítalos para convertirlo en kit.</p>}
                             {isKit && <div className="mt-2">
                                 <h4 className="block text-ink-soft mb-1">Componentes</h4>

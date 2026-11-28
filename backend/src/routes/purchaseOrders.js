@@ -218,7 +218,7 @@ router.post('/:id/receive', authorize(...rolesFor('purchases')), async (req, res
       await tx.$queryRaw`SELECT id FROM purchase_orders WHERE id = ${req.params.id} AND "companyId" = ${req.companyId} FOR UPDATE`;
       const cur = await tx.purchaseOrder.findFirst({
         where: { id: req.params.id, companyId: req.companyId },
-        include: { items: { include: { product: { select: { id: true, name: true, allowFractions: true } } } } }
+        include: { items: { include: { product: { select: { id: true, name: true, allowFractions: true, isKit: true } } } } }
       });
       if (!cur) throw bad('Orden no encontrada', 404);
       if (!['enviada', 'parcial'].includes(cur.status)) throw bad('Solo se puede recibir una orden enviada o parcial.', 409);
@@ -230,6 +230,11 @@ router.post('/:id/receive', authorize(...rolesFor('purchases')), async (req, res
         packagingFactor: i.packagingFactor == null ? 1 : Number(i.packagingFactor)
       }));
       const productsById = Object.fromEntries(cur.items.map((i) => [i.productId, i.product]));
+      // Un producto que se volvió kit después de pedirlo no puede recibir existencia propia
+      for (const l of data.lines) {
+        const it = cur.items.find((x) => x.id === l.itemId);
+        if (it?.product.isKit && Number(l.quantity) > 0) throw bad(`«${it.product.name}» ahora es un kit; cancela esa línea de la orden.`);
+      }
       const chargesError = validateCharges(data.charges);
       if (chargesError) throw bad(chargesError);
       const plan = planReceipt(items, data.lines, productsById, data.charges);

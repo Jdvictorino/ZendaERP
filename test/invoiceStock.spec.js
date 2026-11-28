@@ -19,6 +19,7 @@ function fakeTx() {
     product: {
       updateMany: async ({ where, data }) => {
         const p = products[where.id];
+        if (data.stock.increment) { if (!p) return { count: 0 }; p.stock += data.stock.increment; return { count: 1 }; }
         if (!p || p.stock < where.stock.gte) return { count: 0 };
         take(p, data); return { count: 1 };
       },
@@ -28,6 +29,7 @@ function fakeTx() {
     productVariant: {
       updateMany: async ({ where, data }) => {
         const v = variants[where.id];
+        if (data.stock.increment) { if (!v) return { count: 0 }; v.stock += data.stock.increment; return { count: 1 }; }
         if (!v || v.productId !== where.productId || v.stock < where.stock.gte) return { count: 0 };
         take(v, data); return { count: 1 };
       },

@@ -66,8 +66,11 @@ export async function restoreStock(tx, invoice, userId, reason, referenceType, r
   for (const item of invoice.items.flatMap((i) => kitRestoreLines(i, i.quantity))) {
     if (!item.productId) continue;
     const quantity = baseQuantity({ quantity: item.quantity, factor: item.packagingFactor ?? 1 });
-    if (item.variantId) await tx.productVariant.update({ where: { id: item.variantId }, data: { stock: { increment: quantity } } });
-    else await tx.product.update({ where: { id: item.productId }, data: { stock: { increment: quantity } } });
+    // updateMany: si el producto/variante se borró después de la venta (p. ej. un componente de kit), se salta sin error
+    const { count } = item.variantId
+      ? await tx.productVariant.updateMany({ where: { id: item.variantId, product: { companyId: invoice.companyId } }, data: { stock: { increment: quantity } } })
+      : await tx.product.updateMany({ where: { id: item.productId, companyId: invoice.companyId }, data: { stock: { increment: quantity } } });
+    if (count === 0) continue;
     await tx.inventoryLog.create({ data: { productId: item.productId, userId, type: 'entrada', quantity, reason, referenceId, referenceType } });
   }
 }
@@ -96,7 +99,7 @@ export function validateInvoiceLines(items, productsById, maxDiscount, ctx = {})
     if (product?.isKit && (item.packagingId || item.variantId)) return { error: `"${product.name}" es un kit: no admite empaque ni variante.` };
     const packaging = item.packagingId ? product.packagings.find((k) => k.id === item.packagingId) : null;
     if (item.packagingId && !packaging) return { error: 'El empaque no pertenece al producto.' };
-    const qtyError = quantityError({ quantity: item.quantity, allowFractions: !!product?.allowFractions, hasPackaging: !!packaging });
+    const qtyError = quantityError({ quantity: item.quantity, allowFractions: !!product?.allowFractions && !product.isKit, hasPackaging: !!packaging });
     if (qtyError) return { error: qtyError };
     item.packagingId = packaging?.id ?? null;
     item.packagingName = packaging?.name ?? null;
@@ -799,7 +802,7 @@ router.post('/:id/credit-note', authorize('admin', 'manager'), async (req, res, 
 
     const invoice = await prisma.invoice.findFirst({
       where: { id: req.params.id, companyId: req.companyId },
-      include: { items: { include: { packaging: true, product: { select: { allowFractions: true, unit: true } } } }, creditNotes: { select: { amount: true, items: true } } }
+      include: { items: { include: { packaging: true, product: { select: { allowFractions: true, isKit: true, unit: true } } } }, creditNotes: { select: { amount: true, items: true } } }
     });
     if (!invoice) {
       return res.status(404).json({ error: 'Factura no encontrada' });
@@ -822,7 +825,7 @@ router.post('/:id/credit-note', authorize('admin', 'manager'), async (req, res, 
       const item = invoice.items.find((i) => i.id === r.itemId);
       const quantity = Number(r.quantity);
       if (!item || !(quantity > 0)) return res.status(400).json({ error: 'Uno de los artículos a devolver no es de esta factura.' });
-      const qtyError = quantityError({ quantity, allowFractions: !!item.product?.allowFractions, hasPackaging: !!item.packagingId });
+      const qtyError = quantityError({ quantity, allowFractions: !!item.product?.allowFractions && !item.product.isKit, hasPackaging: !!item.packagingId });
       if (qtyError) return res.status(400).json({ error: qtyError });
       const left = roundQty(item.quantity - (returned[item.id] || 0));
       if (quantity > left) return res.status(400).json({ error: `De "${item.productName}" solo quedan ${left} por devolver.` });
