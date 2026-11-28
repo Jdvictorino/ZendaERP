@@ -85,8 +85,13 @@ CREATE INDEX "branches_companyId_idx" ON "branches"("companyId");
 CREATE INDEX "warehouses_companyId_idx" ON "warehouses"("companyId");
 CREATE INDEX "warehouse_stock_productId_idx" ON "warehouse_stock"("productId");
 -- Únicos parciales (solo aquí; el schema de Prisma no los puede expresar). El de NULL cubre productos sin variante.
+-- Nunca aceptar una migración de "drift" de `prisma migrate dev`: borraría estos únicos.
 CREATE UNIQUE INDEX "warehouse_stock_warehouseId_productId_key" ON "warehouse_stock"("warehouseId", "productId") WHERE "variantId" IS NULL;
 CREATE UNIQUE INDEX "warehouse_stock_warehouseId_variantId_key" ON "warehouse_stock"("warehouseId", "variantId") WHERE "variantId" IS NOT NULL;
+-- Un solo Principal (sucursal y almacén) y un solo En tránsito por empresa
+CREATE UNIQUE INDEX "branches_companyId_default_key" ON "branches"("companyId") WHERE "isDefault";
+CREATE UNIQUE INDEX "warehouses_companyId_default_key" ON "warehouses"("companyId") WHERE "isDefault";
+CREATE UNIQUE INDEX "warehouses_companyId_transito_key" ON "warehouses"("companyId") WHERE "type" = 'transito';
 CREATE UNIQUE INDEX "stock_transfers_companyId_number_key" ON "stock_transfers"("companyId", "number");
 CREATE INDEX "stock_transfer_lines_transferId_idx" ON "stock_transfer_lines"("transferId");
 

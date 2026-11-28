@@ -1022,6 +1022,7 @@ model Branch {
   @@map("branches")
 }
 
+// Únicos parciales solo en el SQL: un isDefault y un 'transito' por empresa (también un isDefault en branches).
 model Warehouse {
   id        String   @id @default(uuid())
   companyId String

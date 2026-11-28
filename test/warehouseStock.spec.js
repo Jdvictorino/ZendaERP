@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 
 vi.mock('../backend/src/db.js', () => ({ default: {} }));
 
-const { resolveWarehouse, addStock, takeStock, moveStock, stockIn } = await import('../backend/src/services/warehouseStock.js');
+const { resolveWarehouse, addStock, takeStock, moveStock, stockIn, ensureWarehouses, defaultWarehouse, transitWarehouse } = await import('../backend/src/services/warehouseStock.js');
 
 const W = {
   pri: { id: 'pri', companyId: 'c1', name: 'Principal', type: 'normal', isDefault: true, isActive: true },
@@ -108,5 +108,88 @@ describe('stockIn', () => {
     const map = await stockIn(tx, 'pri', [{ productId: 'p1' }, { productId: 'p2', variantId: 'v1' }, { productId: 'p3', variantId: null }]);
     expect([...map]).toEqual([['p1:', 2.5], ['p2:v1', 1], ['p3:', 0]]);
     expect(tx.warehouseStock.findMany.mock.calls[0][0].where).toEqual({ warehouseId: 'pri', productId: { in: ['p1', 'p2', 'p3'] } });
+  });
+});
+
+// Empresa nueva: base en memoria con sucursales y almacenes
+function companyTx({ branches = [], warehouses = [] } = {}) {
+  const match = (rows, where) => rows.find((r) => Object.entries(where).every(([k, v]) => r[k] === v)) || null;
+  const calls = [];
+  let n = 0;
+  return {
+    branches, warehouses, calls,
+    $queryRaw: vi.fn(async (sql, ...vals) => { calls.push(['lock', sql.join('?'), ...vals]); return []; }),
+    branch: {
+      findFirst: vi.fn(async ({ where }) => match(branches, where)),
+      create: vi.fn(async ({ data }) => { const b = { id: `b${++n}`, ...data }; branches.push(b); calls.push(['branch', b.name]); return b; }),
+    },
+    warehouse: {
+      findFirst: vi.fn(async ({ where }) => match(warehouses, where)),
+      create: vi.fn(async ({ data }) => { const w = { id: `w${++n}`, type: 'normal', isDefault: false, ...data }; warehouses.push(w); calls.push(['warehouse', w.name]); return w; }),
+    },
+  };
+}
+
+describe('ensureWarehouses', () => {
+  it('empresa sin nada: bloquea y crea sucursal Principal, almacén Principal y En tránsito', async () => {
+    const tx = companyTx();
+    await ensureWarehouses(tx, 'c9');
+    expect(tx.calls.map((c) => c.slice(0, 2))).toEqual([['lock', expect.stringContaining('pg_advisory_xact_lock(hashtext(')], ['branch', 'Principal'], ['warehouse', 'Principal'], ['warehouse', 'En tránsito']]);
+    expect(tx.calls[0][2]).toBe('warehouses:c9');
+    expect(tx.branches[0]).toMatchObject({ companyId: 'c9', name: 'Principal', isDefault: true });
+    expect(tx.warehouses).toEqual([
+      expect.objectContaining({ companyId: 'c9', branchId: tx.branches[0].id, name: 'Principal', type: 'normal', isDefault: true }),
+      expect.objectContaining({ companyId: 'c9', branchId: tx.branches[0].id, name: 'En tránsito', type: 'transito', isDefault: false }),
+    ]);
+  });
+  it('si ya existe todo no crea nada', async () => {
+    const tx = companyTx({
+      branches: [{ id: 'b', companyId: 'c9', isDefault: true }],
+      warehouses: [{ id: 'p', companyId: 'c9', isDefault: true, type: 'normal' }, { id: 't', companyId: 'c9', isDefault: false, type: 'transito' }],
+    });
+    await ensureWarehouses(tx, 'c9');
+    expect(tx.branch.create).not.toHaveBeenCalled();
+    expect(tx.warehouse.create).not.toHaveBeenCalled();
+  });
+  it('falta solo el de tránsito: lo crea en la sucursal existente', async () => {
+    const tx = companyTx({ branches: [{ id: 'b', companyId: 'c9', isDefault: true }], warehouses: [{ id: 'p', companyId: 'c9', isDefault: true, type: 'normal' }] });
+    await ensureWarehouses(tx, 'c9');
+    expect(tx.warehouse.create).toHaveBeenCalledTimes(1);
+    expect(tx.warehouses[1]).toMatchObject({ branchId: 'b', type: 'transito' });
+  });
+  it('defaultWarehouse y transitWarehouse crean al primer uso y no vuelven a bloquear después', async () => {
+    const tx = companyTx();
+    expect(await defaultWarehouse(tx, 'c9')).toMatchObject({ name: 'Principal', isDefault: true });
+    expect(await transitWarehouse(tx, 'c9')).toMatchObject({ name: 'En tránsito', type: 'transito' });
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('validaciones de entrada', () => {
+  it.each([[0], [-1], ['abc'], [NaN], [Infinity], [undefined]])('addStock rechaza cantidad %s', async (quantity) => {
+    const tx = fakeTx();
+    await expect(addStock(tx, { warehouseId: 'pri', productId: 'p1', quantity })).rejects.toMatchObject({ status: 400 });
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+  });
+  it('addStock convierte a número antes del SQL', async () => {
+    const tx = fakeTx();
+    await addStock(tx, { warehouseId: 'pri', productId: 'p1', quantity: '2.5' });
+    expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual(['pri', 'p1', 2.5]);
+  });
+  it.each([[0], [-3], ['x']])('takeStock rechaza cantidad %s', async (quantity) => {
+    const tx = fakeTx();
+    await expect(takeStock(tx, { warehouseId: 'pri', productId: 'p1', quantity })).rejects.toMatchObject({ status: 400 });
+    expect(tx.warehouseStock.updateMany).not.toHaveBeenCalled();
+  });
+  it('takeStock convierte a número', async () => {
+    const tx = fakeTx();
+    await takeStock(tx, { warehouseId: 'pri', productId: 'p1', quantity: '1.5', label: 'Taza' });
+    expect(tx.warehouseStock.updateMany.mock.calls[0][0].data).toEqual({ quantity: { decrement: 1.5 } });
+  });
+  it.each([[123], [{ in: ['pri'] }], [['pri']]])('resolveWarehouse rechaza requestedId no texto %j', async (requestedId) => {
+    const tx = fakeTx();
+    findWarehouse.mockClear();
+    await expect(resolveWarehouse(tx, { companyId: 'c1', user: {}, requestedId })).rejects.toMatchObject({ status: 400, message: 'Almacén no válido' });
+    expect(findWarehouse).not.toHaveBeenCalled();
   });
 });

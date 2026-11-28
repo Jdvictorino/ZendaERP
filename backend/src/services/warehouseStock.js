@@ -3,12 +3,40 @@
 import { httpError } from './ncfService.js';
 import { formatQty, unitOf } from './units.js';
 
-export const defaultWarehouse = (tx, companyId) => tx.warehouse.findFirst({ where: { companyId, isDefault: true } });
-export const transitWarehouse = (tx, companyId) => tx.warehouse.findFirst({ where: { companyId, type: 'transito' } });
+// Empresas creadas después de la migración (registro, importación) no traen sucursal ni almacenes: se crean al primer uso.
+// El bloqueo por empresa (y los únicos parciales de la migración) evitan duplicados con dos peticiones a la vez.
+export async function ensureWarehouses(tx, companyId) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`warehouses:${companyId}`}))::text`;
+  const [branch, principal, transit] = await Promise.all([
+    tx.branch.findFirst({ where: { companyId, isDefault: true } }),
+    tx.warehouse.findFirst({ where: { companyId, isDefault: true } }),
+    tx.warehouse.findFirst({ where: { companyId, type: 'transito' } }),
+  ]);
+  const branchId = (branch || await tx.branch.create({ data: { companyId, name: 'Principal', isDefault: true } })).id;
+  if (!principal) await tx.warehouse.create({ data: { companyId, branchId, name: 'Principal', type: 'normal', isDefault: true } });
+  if (!transit) await tx.warehouse.create({ data: { companyId, branchId, name: 'En tránsito', type: 'transito' } });
+}
+
+async function findOrEnsure(tx, companyId, where) {
+  const found = await tx.warehouse.findFirst({ where });
+  if (found) return found;
+  await ensureWarehouses(tx, companyId);
+  return tx.warehouse.findFirst({ where });
+}
+
+export const defaultWarehouse = (tx, companyId) => findOrEnsure(tx, companyId, { companyId, isDefault: true });
+export const transitWarehouse = (tx, companyId) => findOrEnsure(tx, companyId, { companyId, type: 'transito' });
+
+function positiveQty(quantity) {
+  const q = Number(quantity);
+  if (!Number.isFinite(q) || q <= 0) throw httpError(400, 'La cantidad debe ser un número mayor que 0.');
+  return q;
+}
 
 // El pedido (aunque esté inactivo: documentos ya creados y ventas en cola), si no el del usuario activo, si no el Principal.
 export async function resolveWarehouse(tx, { companyId, user, requestedId }) {
-  if (requestedId) {
+  if (requestedId != null && requestedId !== '') {
+    if (typeof requestedId !== 'string') throw httpError(400, 'Almacén no válido');
     const w = await tx.warehouse.findFirst({ where: { id: requestedId, companyId } });
     if (!w || w.type === 'transito') throw httpError(400, 'Almacén no válido');
     return w;
@@ -22,7 +50,8 @@ export async function resolveWarehouse(tx, { companyId, user, requestedId }) {
 
 // Un solo INSERT … ON CONFLICT: los únicos son parciales (Prisma no hace upsert con ellos) y en Postgres un create que
 // choca (P2002) aborta la transacción entera, así que "create y reintentar" no sirve dentro de un $transaction.
-export async function addStock(tx, { warehouseId, productId, variantId = null, quantity }) {
+export async function addStock(tx, { warehouseId, productId, variantId = null, quantity: raw }) {
+  const quantity = positiveQty(raw);
   if (variantId) {
     await tx.$executeRaw`INSERT INTO "warehouse_stock" ("id", "warehouseId", "productId", "variantId", "quantity", "updatedAt")
       VALUES (gen_random_uuid()::text, ${warehouseId}, ${productId}, ${variantId}, ${quantity}, now())
@@ -37,7 +66,8 @@ export async function addStock(tx, { warehouseId, productId, variantId = null, q
 }
 
 // Nunca deja negativo: la condición quantity >= cantidad va en el mismo UPDATE (vale con dos ventas a la vez).
-export async function takeStock(tx, { warehouseId, productId, variantId = null, quantity, label }) {
+export async function takeStock(tx, { warehouseId, productId, variantId = null, quantity: raw, label }) {
+  const quantity = positiveQty(raw);
   const { count } = await tx.warehouseStock.updateMany({
     where: { warehouseId, productId, variantId, quantity: { gte: quantity } },
     data: { quantity: { decrement: quantity } },

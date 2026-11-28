@@ -35,6 +35,14 @@ BEGIN
   INSERT INTO "warehouses" ("id", "companyId", "branchId", "name", "isDefault", "updatedAt") VALUES (w1, co, br, 'Principal', true, CURRENT_TIMESTAMP);
   INSERT INTO "warehouses" ("id", "companyId", "branchId", "name", "updatedAt") VALUES (w2, co, br, 'Sur', CURRENT_TIMESTAMP);
 
+  -- Un segundo almacén por defecto para la misma empresa choca con el único parcial
+  ok := false;
+  BEGIN
+    INSERT INTO "warehouses" ("id", "companyId", "branchId", "name", "isDefault", "updatedAt") VALUES (gen_random_uuid()::text, co, br, 'Otro', true, CURRENT_TIMESTAMP);
+  EXCEPTION WHEN unique_violation THEN ok := true;
+  END;
+  IF NOT ok THEN RAISE EXCEPTION 'FALLO: se aceptó un segundo almacén por defecto para la misma empresa'; END IF;
+
   -- 5. INSERT de un producto con stock 0 funciona (y de una variante)
   INSERT INTO "products" ("id", "companyId", "name", "updatedAt") VALUES (pa, co, 'Taza', CURRENT_TIMESTAMP);
   INSERT INTO "products" ("id", "companyId", "name", "updatedAt") VALUES (pb, co, 'Plato', CURRENT_TIMESTAMP);
