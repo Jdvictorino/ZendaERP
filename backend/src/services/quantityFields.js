@@ -7,6 +7,8 @@ export const QUANTITY_FIELDS = {
   productPackaging: ['factor'],
   categoryPrice: ['minQuantity'],
   purchaseOrderItem: ['quantity', 'receivedQuantity', 'invoicedQuantity', 'packagingFactor'],
+  warehouseStock: ['quantity'],
+  stockTransferLine: ['quantity'],
 };
 
 export function resultExtension(fields) {

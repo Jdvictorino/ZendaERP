@@ -83,6 +83,9 @@ model Company {
   ecfDocuments      EcfDocument[]
   alerts            Alert[]
   billingEvents     CompanyBillingEvent[]
+  branches          Branch[]
+  warehouses        Warehouse[]
+  stockTransfers    StockTransfer[]
 
   @@map("companies")
 }
@@ -110,6 +113,8 @@ model User {
   emailVerified Boolean   @default(false)
   status        String    @default("active")
   lastLogin     DateTime?
+  warehouseId   String?   // almacén de trabajo
+  warehouse     Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
   
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -127,6 +132,9 @@ model User {
   cashShifts           CashShift[]
   cashMovements        CashMovement[]
   passwordResetTokens  PasswordResetToken[]
+  transfersCreated     StockTransfer[]      @relation("TransferCreatedBy")
+  transfersSent        StockTransfer[]      @relation("TransferSentBy")
+  transfersReceived    StockTransfer[]      @relation("TransferReceivedBy")
 
   @@unique([companyId, employeeId])
   @@index([companyId])
@@ -274,6 +282,8 @@ model Product {
   categoryPrices CategoryPrice[]
   purchaseOrderItems PurchaseOrderItem[]
   countLines    InventoryCountLine[]
+  warehouseStock WarehouseStock[]
+  transferLines StockTransferLine[]
 
   @@index([companyId])
   @@index([barcode])
@@ -314,6 +324,8 @@ model ProductVariant {
   // Relaciones
   invoiceItems InvoiceItem[]
   countLines   InventoryCountLine[]
+  warehouseStock WarehouseStock[]
+  transferLines StockTransferLine[]
 
   @@map("product_variants")
 }
@@ -333,6 +345,8 @@ model InventoryCount {
   appliedById   String?
   appliedBy     User?     @relation("CountAppliedBy", fields: [appliedById], references: [id], onDelete: SetNull)
   appliedAt     DateTime?
+  warehouseId   String?
+  warehouse     Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -441,6 +455,8 @@ model Invoice {
   userId      String?
   user        User?    @relation(fields: [userId], references: [id])
   shiftId     String?
+  warehouseId String?
+  warehouse   Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
   
   orderNumber   String
   invoiceNumber String?
@@ -940,6 +956,8 @@ model PurchaseOrder {
   itbis        Decimal   @default(0) @db.Decimal(12, 2)
   total        Decimal   @default(0) @db.Decimal(12, 2)
   sentAt       DateTime?
+  warehouseId  String?   // almacén que recibe
+  warehouse    Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
@@ -984,4 +1002,109 @@ model PurchaseReceipt {
 
   @@index([purchaseOrderId])
   @@map("purchase_receipts")
+}
+
+model Branch {
+  id        String   @id @default(uuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String
+  address   Json?
+  phone     String?
+  isDefault Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  warehouses Warehouse[]
+
+  @@index([companyId])
+  @@map("branches")
+}
+
+model Warehouse {
+  id        String   @id @default(uuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branchId  String
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: NoAction)
+  name      String
+  type      String   @default("normal") // normal, transito
+  isDefault Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  stock           WarehouseStock[]
+  users           User[]
+  invoices        Invoice[]
+  purchaseOrders  PurchaseOrder[]
+  inventoryCounts InventoryCount[]
+  transfersOut    StockTransfer[]  @relation("TransferFrom")
+  transfersIn     StockTransfer[]  @relation("TransferTo")
+
+  @@index([companyId])
+  @@map("warehouses")
+}
+
+// products.stock / product_variants.stock son la suma de estas filas (disparadores de la migración 20261203000000_almacenes).
+// Los dos índices de abajo son únicos parciales en el SQL ((warehouseId, productId) WHERE variantId IS NULL y
+// (warehouseId, variantId) WHERE variantId IS NOT NULL); Prisma no los expresa, por eso van como @@index y no hay upsert.
+model WarehouseStock {
+  id          String          @id @default(uuid())
+  warehouseId String
+  warehouse   Warehouse       @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId   String?
+  variant     ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  quantity    Decimal         @default(0) @db.Decimal(14, 3)
+  updatedAt   DateTime        @updatedAt
+
+  @@index([warehouseId, productId], map: "warehouse_stock_warehouseId_productId_key")
+  @@index([warehouseId, variantId], map: "warehouse_stock_warehouseId_variantId_key")
+  @@index([productId])
+  @@map("warehouse_stock")
+}
+
+model StockTransfer {
+  id              String    @id @default(uuid())
+  companyId       String
+  company         Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  number          Int
+  fromWarehouseId String
+  fromWarehouse   Warehouse @relation("TransferFrom", fields: [fromWarehouseId], references: [id], onDelete: NoAction)
+  toWarehouseId   String
+  toWarehouse     Warehouse @relation("TransferTo", fields: [toWarehouseId], references: [id], onDelete: NoAction)
+  status          String    @default("borrador") // borrador, enviada, recibida, cancelada
+  notes           String?
+  createdById     String?
+  createdBy       User?     @relation("TransferCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  sentById        String?
+  sentBy          User?     @relation("TransferSentBy", fields: [sentById], references: [id], onDelete: SetNull)
+  sentAt          DateTime?
+  receivedById    String?
+  receivedBy      User?     @relation("TransferReceivedBy", fields: [receivedById], references: [id], onDelete: SetNull)
+  receivedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  lines StockTransferLine[]
+
+  @@unique([companyId, number])
+  @@map("stock_transfers")
+}
+
+model StockTransferLine {
+  id         String          @id @default(uuid())
+  transferId String
+  transfer   StockTransfer   @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId  String?
+  variant    ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  quantity   Decimal         @db.Decimal(14, 3)
+
+  @@index([transferId])
+  @@map("stock_transfer_lines")
 }
