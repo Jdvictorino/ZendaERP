@@ -90,3 +90,19 @@ describe('planApply', () => {
     expect(r.updates[0].difference).toBe(-0.25);
   });
 });
+
+describe('seguimiento de la revisión', () => {
+  it('planApply sin existencia actual -> error claro', () => {
+    const l = { productId: 'a', variantId: null, name: 'Pan', countedQty: 8, systemQty: 10 };
+    expect(() => planApply([l], {}, {})).toThrow('No se encontró la existencia de «Pan»');
+    expect(() => planApply([l], { 'a:': NaN }, {})).toThrow('No se encontró la existencia de «Pan»');
+  });
+  it('overlapError en singular', () => {
+    const r = overlapError([{ productId: 'a', variantId: null }], [{ productId: 'a', variantId: null, countNumber: 4 }]);
+    expect(r).toBe('1 producto ya está en el Conteo #4');
+  });
+  it('maskCount también oculta uncounted', () => {
+    const r = maskCount({ status: 'abierto', lines: [], uncounted: [{ countedQty: null, systemQty: 5, unitCost: 1 }] }, 'admin');
+    expect(r.uncounted[0]).toEqual({ countedQty: null });
+  });
+});

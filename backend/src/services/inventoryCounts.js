@@ -1,7 +1,7 @@
 // Reglas puras de los conteos cíclicos (sin base de datos).
 import { roundQty } from './units.js';
+import { round2 } from './tax.js';
 
-const round2 = (x) => Math.round((Number(x) + Number.EPSILON) * 100) / 100;
 const keyOf = (l) => `${l.productId}:${l.variantId || ''}`;
 
 export function countLinesFor(products, scope) {
@@ -23,17 +23,15 @@ export function overlapError(newLines, openLines) {
   const hits = newLines.filter((l) => open.has(keyOf(l)));
   if (!hits.length) return null;
   const min = Math.min(...hits.flatMap((l) => open.get(keyOf(l))));
-  return `${hits.length} productos ya están en el Conteo #${min}`;
+  return `${hits.length} ${hits.length === 1 ? 'producto ya está' : 'productos ya están'} en el Conteo #${min}`;
 }
 
 export function maskCount(count, role) {
   const hide = count.status === 'abierto' || (count.status === 'en_revision' && !['admin', 'manager'].includes(role));
   if (!hide) return count;
   const { shortageValue, surplusValue, ...rest } = count;
-  return {
-    ...rest,
-    lines: (count.lines || []).map(({ systemQty, difference, unitCost, value, ...l }) => l),
-  };
+  const strip = (ls) => (ls || []).map(({ systemQty, difference, unitCost, value, ...l }) => l);
+  return { ...rest, lines: strip(count.lines), ...(count.uncounted ? { uncounted: strip(count.uncounted) } : {}) };
 }
 
 const valued = (counted, system, unitCost) => {
@@ -62,7 +60,9 @@ export function planApply(lines, currentByKey, costByProduct) {
     const unitCost = Number(costByProduct[l.productId] || 0);
     const { difference, value } = valued(Number(l.countedQty), Number(l.systemQty), unitCost);
     if (difference === 0) continue;
-    const previous = Number(currentByKey[keyOf(l)]);
+    const raw = currentByKey[keyOf(l)];
+    const previous = raw == null ? NaN : Number(raw);
+    if (!Number.isFinite(previous)) throw new Error(`No se encontró la existencia de «${l.name}»`);
     const next = roundQty(previous + difference);
     if (next < 0) throw new Error(`«${l.name}» quedaría en negativo; vuelve a contarlo`);
     updates.push({ productId: l.productId, variantId: l.variantId || null, previous, next, difference, unitCost });

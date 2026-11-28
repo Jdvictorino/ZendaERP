@@ -23,6 +23,7 @@ export const VIEW_PERMISSIONS = {
   products: ['admin', 'manager', 'supervisor'],
   purchases: ['admin', 'manager', 'supervisor'],
   'purchases-view': ['admin', 'manager', 'supervisor', 'accountant'],
+  'inventory-counts': ['admin', 'manager', 'supervisor'],
   customers: ['admin', 'manager', 'supervisor', 'cashier', 'accountant'],
   suppliers: ['admin', 'manager', 'accountant'],
   'finance-sales-reports': ['admin', 'manager', 'accountant'],
