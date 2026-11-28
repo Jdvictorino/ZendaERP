@@ -37,6 +37,9 @@ import PageSkeleton from '../components/ui/Skeleton.jsx';
 import FilterBar, { FilterField, SearchField } from '../components/ui/FilterBar.jsx';
 import { printInSandbox } from '../utils/printer.js';
 
+// Un kit no tiene existencia propia: se muestra lo que se puede armar con sus componentes.
+const shownStock = (p) => (p.isKit ? p.available : p.stock);
+
 const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
     // ============================================
     // CAMBIO PRINCIPAL: Usar useApiCrud en lugar de props de Firebase
@@ -271,6 +274,7 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
             <div>
                 <ProductModal
                     product={editingProduct}
+                    products={products || []}
                     suppliers={suppliers || []}
                     categories={categories || []}
                     onSave={handleSave}
@@ -288,7 +292,7 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
     
     const filteredProducts = (products || []).filter(p => {
         const statusMatch = showInactive ? p.status === 'inactive' : p.status !== 'inactive';
-        const lowStockMatch = filterLowStock ? (Number(p.stock) <= Number(p.minStock || 0)) : true;
+        const lowStockMatch = filterLowStock ? (!p.isKit && Number(p.stock) <= Number(p.minStock || 0)) : true;
         const term = q.trim().toLowerCase();
         const textMatch = !term || [p.name, p.sku, p.barcode, p.code, p.category].some(v => v && String(v).toLowerCase().includes(term));
         return statusMatch && lowStockMatch && textMatch;
@@ -378,8 +382,8 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
                                             <td className="px-4 py-3 text-sm text-ink-muted dark:text-gray-400">{product.code || product.barcode}</td>
                                             <td className="px-4 py-3 text-right text-sm font-medium dark:text-gray-100">{formatCurrency(product.salePrice || 0, currency)}<div className="text-xs font-normal text-ink-muted">{productRate(product) > 0 ? `Con ITBIS: ${formatCurrency(round2((product.salePrice || 0) * (1 + productRate(product) / 100)), currency)}` : 'Exento'}</div></td>
                                             <td className="px-4 py-3 text-right">
-                                                <span className={badgeClass(Number(product.stock) <= Number(product.minStock || 0) ? 'danger' : 'success')}>
-                                                    {formatQty(product.stock || 0, product.allowFractions ? unitOf(product.unit).abbr : '')}
+                                                <span className={badgeClass(Number(shownStock(product)) <= (product.isKit ? 0 : Number(product.minStock || 0)) ? 'danger' : 'success')}>
+                                                    {formatQty(shownStock(product) || 0, product.allowFractions ? unitOf(product.unit).abbr : '')}
                                                 </span>
                                             </td>
                                             <td className="px-4 py-3 text-center">
@@ -387,9 +391,9 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
                                                     <Button size="sm" variant="ghost" onClick={() => setEditingProduct(product)} title="Editar" aria-label="Editar">
                                                         <Settings size={16} />
                                                     </Button>
-                                                    <Button size="sm" variant="ghost" onClick={() => setShowStockModal(product)} title="Ajustar Stock" aria-label="Ajustar Stock">
+                                                    {!product.isKit && <Button size="sm" variant="ghost" onClick={() => setShowStockModal(product)} title="Ajustar Stock" aria-label="Ajustar Stock">
                                                         <PackagePlus size={16} />
-                                                    </Button>
+                                                    </Button>}
                                                     <Button size="sm" variant="ghost" onClick={() => printLabel(product)} title="Imprimir Etiqueta" aria-label="Imprimir Etiqueta">
                                                         <Printer size={16} />
                                                     </Button>
@@ -436,8 +440,8 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
                                                     <span className="text-xs font-mono text-ink-muted bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded">
                                                         {product.sku || product.code || 'S/C'}
                                                     </span>
-                                                    <span className={badgeClass(Number(product.stock) <= Number(product.minStock || 0) ? 'danger' : 'success')}>
-                                                        Stock: {formatQty(product.stock || 0, product.allowFractions ? unitOf(product.unit).abbr : '')}
+                                                    <span className={badgeClass(Number(shownStock(product)) <= (product.isKit ? 0 : Number(product.minStock || 0)) ? 'danger' : 'success')}>
+                                                        Stock: {formatQty(shownStock(product) || 0, product.allowFractions ? unitOf(product.unit).abbr : '')}
                                                     </span>
                                                 </div>
                                             </div>
@@ -446,9 +450,9 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
                                         {/* Acciones móviles */}
                                         <div className="flex justify-between items-center mt-4 pt-3 border-t border-gray-50 dark:border-gray-800">
                                             <div className="flex gap-1">
-                                                <button onClick={() => setShowStockModal(product)} aria-label="Ajustar stock" className="p-2 text-ink-muted hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors">
+                                                {!product.isKit && <button onClick={() => setShowStockModal(product)} aria-label="Ajustar stock" className="p-2 text-ink-muted hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors">
                                                     <PackagePlus size={18} />
-                                                </button>
+                                                </button>}
                                                 <button onClick={() => printLabel(product)} aria-label="Imprimir etiqueta" className="p-2 text-ink-muted hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors">
                                                     <Printer size={18} />
                                                 </button>

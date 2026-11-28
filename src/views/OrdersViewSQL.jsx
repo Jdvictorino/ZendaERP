@@ -32,6 +32,7 @@ import { useScanner } from '../context/ScannerContext.jsx';
 import { PLACEHOLDER_IMG } from '../utils/placeholderImage.js';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import { formatQty } from '../utils/units.js';
+import { withKitStock, kitUnavailable } from './pos/catalogEntries.js';
 
 const getColorClass = (colorName) => {
     const colors = {
@@ -121,7 +122,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     const safeCustomers = customers || [];
     
     // Transformar productos para agregar taxStatus basado en taxRate/isTaxable
-    const products = rawProducts.map(p => ({
+    const products = rawProducts.map(withKitStock).map(p => ({
         ...p,
         taxStatus: p.taxStatus || (p.isTaxable || p.taxRate > 0 ? `Gravado (${p.taxRate || 18}%)` : 'Exento'),
     }));
@@ -206,6 +207,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     const handleAddToCart = (customizedItem) => {
         const { product, variant } = customizedItem.source;
         const requestedQuantity = customizedItem.quantity || 1;
+        if (kitUnavailable(product)) { toast.error(kitUnavailable(product)); return; }
         
         // Verificar stock usando el carrito actual
         const currentQty = cart.filter(item => item.productId === product.id).reduce((sum, item) => sum + item.quantity, 0);

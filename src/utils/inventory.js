@@ -6,6 +6,7 @@ export const getInventoryAlerts = (products = [], companyProfile = {}) => {
   const locationImbalances = [];
 
   products.forEach((product) => {
+    if (product.isKit) return; // el kit no lleva existencia propia
     const stock = Number(product.stock || 0);
     const threshold = Number(product.stockThreshold ?? defaultThreshold);
     if (stock <= 0) {

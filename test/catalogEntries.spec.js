@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { catalogEntries } from '../src/views/pos/catalogEntries.js';
+import { catalogEntries, withKitStock } from '../src/views/pos/catalogEntries.js';
 
 const box = { id: 'k1', name: 'Caja de 24', factor: 24, unitCode: 'unidad', barcode: '777', salePrice: null, status: 'active' };
 
@@ -31,5 +31,14 @@ describe('catalogEntries precios por categoría', () => {
     expect(e[0]).toMatchObject({ basePrice: 50, categoryPrices: cp });
     expect(e[1]).toMatchObject({ basePrice: 1200, categoryPrices: cp });
     expect(e[0].options.map((o) => o.basePrice)).toEqual([50, 1200]);
+  });
+});
+
+describe('withKitStock', () => {
+  it('el kit usa su disponible como stock y un producto normal no cambia', () => {
+    expect(withKitStock({ id: 'k', isKit: true, stock: 0, available: 4 }).stock).toBe(4);
+    expect(withKitStock({ id: 'k', isKit: true }).stock).toBe(0);
+    const n = { id: 'p', stock: 7 };
+    expect(withKitStock(n)).toBe(n);
   });
 });

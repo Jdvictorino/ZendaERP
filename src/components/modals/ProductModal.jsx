@@ -8,8 +8,9 @@ import api from '../../api/client.js';
 import { formatCurrency } from '../../utils/formatCurrency.js';
 import { productRate } from '../../utils/productRate.js';
 import { round2 } from '../../utils/tax.js';
-import { BASE_UNITS, unitOf } from '../../utils/units.js';
+import { BASE_UNITS, unitOf, quantityError } from '../../utils/units.js';
 import PackagingsEditor from '../products/PackagingsEditor.jsx';
+import KitComponentsEditor from '../products/KitComponentsEditor.jsx';
 import CategoryPricesEditor, { isCompletePriceRow } from '../products/CategoryPricesEditor.jsx';
 
 // --- Componente: Modal para Gestionar Categorías ---
@@ -35,13 +36,15 @@ const ManageCategoriesModal = ({ onClose, categories, handleDeleteCategory, isMa
 );
 
 
-const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMasterUser, onCategoryAdded, onSupplierAdded, currency = 'DOP', fullPage = false, customerCategories }) => {
+const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMasterUser, onCategoryAdded, onSupplierAdded, currency = 'DOP', fullPage = false, customerCategories, products = [] }) => {
     const [formData, setFormData] = useState({ 
         name: '', salePrice: 0, purchasePrice: 0, stock: 0, stockThreshold: 5,
         code: '', imageUrl: '', supplierId: '', supplierName: '',
         categoryId: '', categoryName: '',
         taxStatus: 'Gravado (18%)', unit: 'unidad', allowFractions: false
     });
+    const [isKit, setIsKit] = useState(false);
+    const [kitComponents, setKitComponents] = useState([]);
     const [packagings, setPackagings] = useState([]);
     const [packagingsTouched, setPackagingsTouched] = useState(false);
     const [categoryPrices, setCategoryPrices] = useState([]);
@@ -67,6 +70,8 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                 taxStatus: product.taxStatus || 'Gravado (18%)',
                 unit: product.unit || 'unidad', allowFractions: !!product.allowFractions,
             });
+            setIsKit(!!product.isKit);
+            setKitComponents((product.components || []).map(({ componentId, quantity, name }) => ({ componentId, quantity, name })));
             setPackagings((product.packagings || []).map(k => ({ ...k, salePrice: k.salePrice ?? '' })));
             setPackagingsTouched(false);
             setCategoryPrices((product.categoryPrices || []).map(r => ({ ...r, packagingId: r.packagingId ?? null })));
@@ -106,13 +111,25 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
         setIsLoading(true);
         try {
             const { id, ...dataToSave } = formData;
+            if (isKit) {
+                const byId = Object.fromEntries(products.map((p) => [p.id, p]));
+                if (kitComponents.length === 0) { toast.error('Agrega al menos un componente al kit.'); return; }
+                const bad = kitComponents.find((r) => quantityError({ quantity: r.quantity, allowFractions: !!byId[r.componentId]?.allowFractions }));
+                if (bad) { toast.error('Revisa las cantidades de los componentes.'); return; }
+            }
             // Solo se mandan los empaques si se tocaron o el producto es nuevo: editar otro campo no los reescribe.
-            if (packagingsTouched || !product?.id) {
+            if (!isKit && (packagingsTouched || !product?.id)) {
                 dataToSave.packagings = packagings.map(({ id: pid, name, factor, unitCode, barcode, salePrice }) => ({
                     ...(pid ? { id: pid } : {}), name: String(name).trim(), factor: Number(factor), unitCode,
                     barcode: String(barcode ?? '').trim(),
                     salePrice: salePrice === '' || salePrice == null ? null : Number(salePrice),
                 }));
+            }
+            if (isKit) {
+                dataToSave.isKit = true;
+                dataToSave.allowFractions = false; // un kit se vende por unidades enteras
+                if (!product?.id) dataToSave.stock = 0; // un kit nuevo no lleva existencia propia
+                dataToSave.components = kitComponents.map(({ componentId, quantity }) => ({ componentId, quantity: Number(quantity) }));
             }
             // Igual que los empaques: solo se reescriben los precios por categoría si se tocaron.
             if (categoryPricesTouched) {
@@ -190,7 +207,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             <input type="text" name="name" value={formData.name} onChange={handleChange} className="input-base" required />
                         </div>
                         <div className="grid grid-cols-2 gap-4">
-                            <div><label className="block text-ink-soft mb-1">Precio Compra</label><input type="number" name="purchasePrice" value={formData.purchasePrice} onChange={handleChange} className="input-base" required min="0" step="any" /></div>
+                            <div><label className="block text-ink-soft mb-1">Precio Compra</label><input type="number" name="purchasePrice" value={formData.purchasePrice} onChange={handleChange} className="input-base" required={!isKit} min="0" step="any" /></div>
                             <div>
                                 <label className="block text-ink-soft mb-1">Precio de venta (sin ITBIS)</label>
                                 <input type="number" name="salePrice" value={formData.salePrice} onChange={handleChange} className="input-base" required min="0" step="0.01" />
@@ -198,10 +215,10 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             </div>
                         </div>
                         <div className="grid grid-cols-2 gap-4">
-                            <div>
+                            {!(isKit && !product?.id) && <div>
                                 <label className="block text-ink-soft mb-1">Stock Inicial</label>
                                 <input type="number" name="stock" value={formData.stock} onChange={handleChange} className="input-base" required min="0" step={formData.allowFractions ? '0.01' : '1'} />
-                            </div>
+                            </div>}
                             <div>
                                 <label className="block text-ink-soft mb-1">Alerta Stock Mínimo</label>
                                 <input type="number" name="stockThreshold" value={formData.stockThreshold} onChange={handleChange} className="input-base" required min="0" step={formData.allowFractions ? '0.01' : '1'} />
@@ -213,18 +230,31 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             <select id="unit" name="unit" value={formData.unit} onChange={handleChange} className="input-base">
                                 {BASE_UNITS.map(u => <option key={u.code} value={u.code}>{u.label} ({u.abbr})</option>)}
                             </select>
-                            <label className="flex items-center gap-2 mt-2 text-ink-soft">
+                            {!isKit && <label className="flex items-center gap-2 mt-2 text-ink-soft">
                                 <input type="checkbox" checked={formData.allowFractions} onChange={(e) => setFormData(prev => ({ ...prev, allowFractions: e.target.checked }))} />
                                 Permite fracciones (vender por peso o medida)
-                            </label>
+                            </label>}
                         </div>
 
                         <div>
+                            <label className="flex items-center gap-2 text-ink-soft">
+                                <input type="checkbox" checked={isKit} disabled={!!product?.isKit} onChange={(e) => setIsKit(e.target.checked)} />
+                                Es un kit (combo)
+                            </label>
+                            {isKit && !!product?.id && !product.isKit && Number(formData.stock) > 0 && <p role="alert" className="text-sm text-danger-600 mt-1">Este producto tiene existencia; déjala en 0 (ajuste de inventario) para convertirlo en kit.</p>}
+                            {isKit && !product?.isKit && packagings.length > 0 && <p role="alert" className="text-sm text-danger-600 mt-1">Este producto tiene empaques; quítalos para convertirlo en kit.</p>}
+                            {isKit && <div className="mt-2">
+                                <h4 className="block text-ink-soft mb-1">Componentes</h4>
+                                <KitComponentsEditor value={kitComponents} onChange={setKitComponents} products={products} kitId={product?.id} />
+                            </div>}
+                        </div>
+
+                        {!isKit && <div>
                             <h4 className="block text-ink-soft mb-1">Empaques</h4>
                             <PackagingsEditor value={packagings} onChange={(v) => { setPackagings(v); setPackagingsTouched(true); }}
                                 baseUnitAbbr={unitOf(formData.unit).abbr} basePrice={Number(formData.salePrice) || 0} />
-                        </div>
-                        
+                        </div>}
+
                         <div>
                             <h4 className="block text-ink-soft mb-1">Precios por categoría de cliente</h4>
                             <CategoryPricesEditor value={categoryPrices} onChange={(v) => { setCategoryPrices(v); setCategoryPricesTouched(true); }}

@@ -6,6 +6,7 @@ import { authenticate, authorize } from '../middleware/auth.js';
 import { assertSameCompany } from '../services/ownership.js';
 import { BASE_UNITS, quantityError, roundQty } from '../services/units.js';
 import { savePackagings, assertBarcodeNotInPackagings } from '../services/packagings.js';
+import { validateKit, kitAvailable } from '../services/kits.js';
 import { saveCategoryPrices, DEFAULT_CUSTOMER_CATEGORIES } from '../services/categoryPrices.js';
 
 const router = Router();
@@ -51,6 +52,53 @@ async function saveProductCategoryPrices(tx, { companyId, productId, rows, allow
     packagingIds: new Set(packs.map((p) => p.id))
   });
 }
+const bad = (message) => Object.assign(new Error(message), { status: 400 });
+
+// Valida la receta y la guarda (reemplaza la anterior). existing = null al crear.
+async function saveKit(tx, { companyId, kitId, components, existing, data, packagings }) {
+  const ids = (components || []).map((c) => c.componentId);
+  const found = await tx.product.findMany({
+    where: { id: { in: ids }, companyId },
+    select: { id: true, name: true, isKit: true, status: true, allowFractions: true, _count: { select: { variants: true } } }
+  });
+  const productsById = Object.fromEntries(found.map((p) => [p.id, { ...p, hasVariants: p._count.variants > 0 }]));
+  const [variants, activePacks, elsewhere] = existing ? await Promise.all([
+    tx.productVariant.count({ where: { productId: kitId } }),
+    tx.productPackaging.count({ where: { productId: kitId, status: 'active' } }),
+    tx.productComponent.count({ where: { componentId: kitId } })
+  ]) : [0, 0, 0];
+  const error = validateKit({
+    kit: {
+      // La existencia 0 solo se exige al crear o convertir; un kit con historial puede traer existencia sin usar
+      stock: existing?.isKit ? 0 : (data.stock ?? existing?.stock ?? 0),
+      hasVariants: variants > 0,
+      hasPackagings: packagings ? packagings.length > 0 : activePacks > 0,
+      isComponentElsewhere: elsewhere > 0
+    },
+    components, productsById, kitId
+  });
+  if (error) throw bad(error);
+  await tx.productComponent.deleteMany({ where: { kitId } });
+  await tx.productComponent.createMany({ data: components.map((c) => ({ kitId, componentId: c.componentId, quantity: c.quantity })) });
+}
+
+// Agrega components (con nombre) y available a los kits; una sola consulta para toda la lista
+async function attachKits(products) {
+  const kitIds = products.filter((p) => p.isKit).map((p) => p.id);
+  if (!kitIds.length) return products;
+  const rows = await prisma.productComponent.findMany({
+    where: { kitId: { in: kitIds } },
+    select: { kitId: true, componentId: true, quantity: true, component: { select: { name: true, stock: true, status: true } } }
+  });
+  return products.map((p) => {
+    if (!p.isKit) return p;
+    const mine = rows.filter((r) => r.kitId === p.id);
+    const components = mine.map((r) => ({ componentId: r.componentId, quantity: Number(r.quantity), name: r.component.name }));
+    const stockById = Object.fromEntries(mine.map((r) => [r.componentId, r.component.status === 'active' ? Number(r.component.stock) : 0]));
+    return { ...p, components, available: kitAvailable(components, stockById) };
+  });
+}
+
 const activePackagings = { where: { status: 'active' }, orderBy: { factor: 'asc' } };
 const productInclude = {
   category: { select: { id: true, name: true } },
@@ -89,6 +137,8 @@ const productSchemaBase = z.object({
   unit: z.preprocess(toUnit, z.enum(UNIT_CODES).default('unidad')),
   allowFractions: z.preprocess((v) => (v === undefined ? undefined : v === true || v === 'true'), z.boolean().default(false)),
   packagings: z.array(packagingSchema).optional(),
+  isKit: z.boolean().optional(),
+  components: z.array(z.object({ componentId: z.string().uuid(), quantity: z.coerce.number() })).optional(),
   categoryPrices: z.array(categoryPriceSchema).optional(),
   taxRate: z.preprocess(toNumber, z.number().min(0).max(100).default(18)),
   taxStatus: z.string().optional(), // Frontend envía taxStatus
@@ -99,6 +149,13 @@ const productSchemaBase = z.object({
 
 // Helper para transformar campos del frontend al modelo
 // create=true solo al crear: en un PUT parcial no se inventan costo ni mínimo (borrarían el costo promedio).
+// Un kit (o un producto que se vuelve kit) no acepta `stock` del cuerpo: la regla de existencia 0 se valida con la guardada.
+export const dropStockForKit = (existing, data) => {
+  if (!(existing?.isKit || data.isKit === true)) return data;
+  const { stock, ...rest } = data;
+  return rest;
+};
+
 export const transformProductData = (data, create = false) => {
   const result = { ...data };
   
@@ -185,7 +242,7 @@ router.get('/', async (req, res, next) => {
     ]);
 
     res.json({
-      data: products.map(mapProductForFrontend),
+      data: (await attachKits(products)).map(mapProductForFrontend),
       pagination: {
         page: parseInt(page),
         limit: take ?? total,
@@ -226,7 +283,7 @@ router.get('/:id', async (req, res, next) => {
       return res.status(404).json({ error: 'Producto no encontrado' });
     }
 
-    res.json(mapProductForFrontend(product));
+    res.json(mapProductForFrontend((await attachKits([product]))[0]));
   } catch (error) {
     next(error);
   }
@@ -238,8 +295,9 @@ router.get('/:id', async (req, res, next) => {
  */
 router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
-    const { packagings, categoryPrices, ...data } = productSchema.parse(req.body);
+    const { packagings, categoryPrices, components, ...data } = productSchema.parse(req.body);
     await assertSameCompany(prisma, req.companyId, data);
+    if (data.isKit && data.allowFractions) throw bad('Un kit se vende por unidades enteras.');
     assertWholeQuantities(data.allowFractions, data);
     const product = await prisma.$transaction(async (tx) => {
       const created = await tx.product.create({
@@ -264,13 +322,14 @@ router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
         });
       }
 
+      if (data.isKit) await saveKit(tx, { companyId: req.companyId, kitId: created.id, components, existing: null, data, packagings });
       if (packagings) await savePackagings(tx, { companyId: req.companyId, productId: created.id, packagings, productBarcode: data.barcode, allowFractions: data.allowFractions });
       if (categoryPrices) await saveProductCategoryPrices(tx, { companyId: req.companyId, productId: created.id, rows: categoryPrices, allowFractions: data.allowFractions });
       await assertBarcodeNotInPackagings(tx, req.companyId, data.barcode);
       return tx.product.findUnique({ where: { id: created.id }, include: productInclude });
     });
 
-    res.status(201).json(mapProductForFrontend(product));
+    res.status(201).json(mapProductForFrontend((await attachKits([product]))[0]));
   } catch (error) {
     next(error);
   }
@@ -282,7 +341,7 @@ router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
  */
 router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
-    const { packagings, categoryPrices, ...data } = updateProductSchema.parse(req.body);
+    let { packagings, categoryPrices, components, ...data } = updateProductSchema.parse(req.body);
     await assertSameCompany(prisma, req.companyId, data);
     // Verificar que existe y pertenece a la empresa
     const existing = await prisma.product.findFirst({
@@ -293,7 +352,19 @@ router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) =>
       return res.status(404).json({ error: 'Producto no encontrado' });
     }
 
+    // shortcut: un kit no vuelve a ser producto normal (habría que revisar las ventas con foto de receta)
+    if (existing.isKit && data.isKit === false) throw bad('Un kit no se puede convertir en producto normal');
+    if (existing.isKit && packagings?.length) throw bad('Un kit no puede tener empaques.');
+    // La existencia de un kit con historial no se toca (dropStockForKit la descarta) y no lo traba
+    if ((existing.isKit && data.allowFractions === true) || (!existing.isKit && data.isKit === true && (data.allowFractions ?? existing.allowFractions))) throw bad('Un kit se vende por unidades enteras.');
+    if (!existing.isKit && data.isKit === true) {
+      const pending = await prisma.purchaseOrderItem.count({ where: { productId: existing.id, purchaseOrder: { status: { in: ['enviada', 'parcial'] } } } });
+      if (pending > 0) throw bad('Este producto tiene órdenes de compra pendientes de recibir; recíbelas o cancélalas antes de convertirlo en kit.');
+    }
+    data = dropStockForKit(existing, data);
     assertWholeQuantities(data.allowFractions ?? existing.allowFractions, data);
+    // Un producto normal sin isKit no toca sus componentes; un kit sin components conserva su receta
+    const saveRecipe = data.isKit === true && (!existing.isKit || components !== undefined);
     const product = await prisma.$transaction(async (tx) => {
       // Si cambia el stock, registrar el movimiento
       if (data.stock !== undefined && data.stock !== existing.stock) {
@@ -311,6 +382,7 @@ router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) =>
       }
 
       await tx.product.update({ where: { id: req.params.id }, data });
+      if (saveRecipe) await saveKit(tx, { companyId: req.companyId, kitId: existing.id, components, existing, data, packagings });
       // Sin `packagings` en el cuerpo no se tocan los empaques existentes
       if (packagings) await savePackagings(tx, { companyId: req.companyId, productId: existing.id, packagings, productBarcode: data.barcode, allowFractions: data.allowFractions ?? existing.allowFractions });
       // Ídem `categoryPrices`: sin la llave (apps viejas) no se tocan
@@ -319,7 +391,7 @@ router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) =>
       return tx.product.findUnique({ where: { id: existing.id }, include: productInclude });
     });
 
-    res.json(mapProductForFrontend(product));
+    res.json(mapProductForFrontend((await attachKits([product]))[0]));
   } catch (error) {
     next(error);
   }
@@ -339,6 +411,8 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res, next) => {
       return res.status(404).json({ error: 'Producto no encontrado' });
     }
 
+    const usedBy = await prisma.productComponent.findFirst({ where: { componentId: req.params.id }, select: { kit: { select: { name: true } } } });
+    if (usedBy) return res.status(400).json({ error: `Este producto es componente del kit «${usedBy.kit.name}»; quítalo del kit primero.` });
     await prisma.product.delete({ where: { id: req.params.id } });
     
     res.json({ message: 'Producto eliminado' });
@@ -369,6 +443,7 @@ router.patch('/:id/stock', authorize(...rolesFor('products')), async (req, res, 
       return res.status(404).json({ error: 'Producto no encontrado' });
     }
 
+    if (product.isKit) return res.status(400).json({ error: 'Un kit no lleva existencia propia; ajusta sus componentes' });
     const qtyError = quantityError({ quantity: qty, allowFractions: product.allowFractions, hasPackaging: false });
     if (qtyError) return res.status(400).json({ error: qtyError });
 
@@ -643,6 +718,8 @@ router.post('/:id/variants', authorize(...rolesFor('products')), async (req, res
       return res.status(404).json({ error: 'Producto no encontrado' });
     }
 
+    if (product.isKit) return res.status(400).json({ error: 'Un kit no puede tener variantes.' });
+    if (await prisma.productComponent.count({ where: { componentId: product.id } }) > 0) return res.status(400).json({ error: `«${product.name}» es componente de un kit y no puede tener variantes.` });
     const data = variantSchema.parse(req.body);
     await assertBarcodeNotInPackagings(prisma, req.companyId, data.barcode);
 

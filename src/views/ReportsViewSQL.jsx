@@ -387,7 +387,7 @@ const ReportsViewSQL = ({ companyProfile }) => {
                 title: 'Valor del inventario (hoy)',
                 headers: ['Producto', 'Existencia', 'Costo unitario', 'Valor'],
                 numeric: ['Existencia', 'Costo unitario', 'Valor'],
-                rows: [...products].sort((a, b) => num(b.stock) * unitCost(b.id) - num(a.stock) * unitCost(a.id)).map(p => ({
+                rows: products.filter((p) => !p.isKit).sort((a, b) => num(b.stock) * unitCost(b.id) - num(a.stock) * unitCost(a.id)).map(p => ({
                     Producto: p.name, Existencia: num(p.stock), 'Costo unitario': money(unitCost(p.id)), Valor: money(num(p.stock) * unitCost(p.id)),
                 })),
             },

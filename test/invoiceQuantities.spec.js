@@ -17,6 +17,7 @@ function fakeTx(stock = 100) {
     p, logs,
     product: {
       updateMany: async ({ where, data }) => {
+        if (data.stock.increment) { p.stock += data.stock.increment; return { count: 1 }; }
         if (p.stock < where.stock.gte) return { count: 0 };
         p.stock -= data.stock.decrement; return { count: 1 };
       },

@@ -87,7 +87,7 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
             try {
                 const [ps, ss] = await Promise.all([productsApi.list(), suppliersApi.list()]);
                 const rows = (r) => (Array.isArray(r) ? r : r?.data || []);
-                setProducts(rows(ps).filter((p) => p.status !== 'inactive' && !p.variants?.length));
+                setProducts(rows(ps).filter((p) => p.status !== 'inactive' && !p.isKit && !p.variants?.length));
                 setSuppliers(rows(ss).filter((s) => s.status !== 'inactive'));
             } catch (e) { toast.error(errMsg(e)); }
         })();
@@ -103,7 +103,7 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
         try {
             await fn(); toast.success(okMsg); setModal(null); await load();
             // la recepción cambia el costo: un borrador nuevo debe tomarlo
-            if (refreshProducts) { const r = await productsApi.list(); setProducts((Array.isArray(r) ? r : r?.data || []).filter((p) => p.status !== 'inactive' && !p.variants?.length)); }
+            if (refreshProducts) { const r = await productsApi.list(); setProducts((Array.isArray(r) ? r : r?.data || []).filter((p) => p.status !== 'inactive' && !p.isKit && !p.variants?.length)); }
             return true; } catch (e) { toast.error(errMsg(e)); return false; }
     };
     // la lista trae solo el resumen; el detalle (líneas, recepciones) se pide al abrir cada modal

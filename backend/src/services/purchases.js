@@ -137,7 +137,7 @@ export function purchaseSuggestions({ products, pendingByProduct = {}, lastPacka
   const out = { bySupplier: {}, noSupplier: [], reviewByHand: [] };
   for (const p of products) {
     const min = Number(p.minStock || 0), stock = Number(p.stock || 0);
-    if (p.status === 'inactive' || min <= 0 || stock > min) continue;
+    if (p.isKit || p.status === 'inactive' || min <= 0 || stock > min) continue;
     if (p.hasVariants || p.variants?.length) { out.reviewByHand.push(p); continue; }
     const target = Number(p.maxStock) > 0 ? Number(p.maxStock) : 2 * min;
     const need = target - stock - Number(pendingByProduct[p.id] || 0);
@@ -165,6 +165,7 @@ export function validateOrderLines(lines, productsById) {
   for (const l of lines) {
     const p = productsById[l.productId];
     if (!p || p.status !== 'active') return { error: 'Uno de los productos no existe o está inactivo.' };
+    if (p.isKit) return { error: 'Los kits no se compran; compra sus componentes.' };
     if (p.hasVariants) return { error: 'Las compras de productos con variantes se hacen a mano por ahora.' };
     const pack = l.packagingId ? p.packagings?.find((k) => k.id === l.packagingId && k.status === 'active') : null;
     if (l.packagingId && !pack) return { error: `El empaque de "${p.name}" no existe o está inactivo.` };

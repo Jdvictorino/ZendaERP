@@ -10,7 +10,7 @@ import EmptyState from '../components/ui/EmptyState.jsx';
 import { badgeClass } from '../components/ui/Badge.jsx';
 import { formatCurrency } from '../utils/formatCurrency.js';
 import toast from 'react-hot-toast';
-import { catalogEntries } from './pos/catalogEntries.js';
+import { catalogEntries, kitUnavailable } from './pos/catalogEntries.js';
 import { repriceRow } from './pos/linePricing.js';
 import { sameCategory } from '../utils/categoryPricing.js';
 import { baseQuantity, quantityError, formatQty, roundQty, unitOf } from '../utils/units.js';
@@ -208,7 +208,7 @@ function SearchBar({ productRef, onAdd, catalog = [], barcodeScan, setBarcodeSca
                   <span className="text-sm font-semibold text-ink">{p.name}</span>
                   {i === highlightIdx && <Check size={14} className="text-brand-600" />}
                 </div>
-                <span className="text-xs text-ink-muted dark:text-gray-400">{p.sku || p.code || p.barcode || '-'} — {fmt(p.salePrice || p.price)} · Existencia: {formatQty(p.stock ?? 0, p.unitAbbr)}</span>
+                <span className="text-xs text-ink-muted dark:text-gray-400">{p.sku || p.code || p.barcode || '-'} — {fmt(p.salePrice || p.price)} · {p.isKit ? 'Disponible' : 'Existencia'}: {formatQty(p.stock ?? 0, p.unitAbbr)}</span>
               </div>
             ))}
           </div>
@@ -657,6 +657,8 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   const addProduct = (p) => {
     if (!p) {
       setRows(r => [...r, { id: uuidv4(), desc: "", code: "", price: 0, qty: 1, disc: 0, taxable: true }]);
+    } else if (kitUnavailable(p)) {
+      toast.error(kitUnavailable(p));
     } else {
       setRows(r => {
         // la misma línea se suma (key distingue variantes del mismo producto)
