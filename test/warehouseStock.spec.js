@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 
 vi.mock('../backend/src/db.js', () => ({ default: {} }));
 
-const { resolveWarehouse, addStock, takeStock, moveStock, stockIn, ensureWarehouses, defaultWarehouse, transitWarehouse } = await import('../backend/src/services/warehouseStock.js');
+const { resolveWarehouse, addStock, takeStock, moveStock, stockIn, ensureWarehouses, defaultWarehouse, transitWarehouse, setTotal } = await import('../backend/src/services/warehouseStock.js');
 
 const W = {
   pri: { id: 'pri', companyId: 'c1', name: 'Principal', type: 'normal', isDefault: true, isActive: true },
@@ -191,5 +191,28 @@ describe('validaciones de entrada', () => {
     findWarehouse.mockClear();
     await expect(resolveWarehouse(tx, { companyId: 'c1', user: {}, requestedId })).rejects.toMatchObject({ status: 400, message: 'Almacén no válido' });
     expect(findWarehouse).not.toHaveBeenCalled();
+  });
+});
+
+describe('setTotal (ajuste manual al total)', () => {
+  it('sube: suma la diferencia al almacén', async () => {
+    const tx = fakeTx();
+    await setTotal(tx, { warehouseId: 'pri', productId: 'p1', current: 4, target: 10 });
+    expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual(['pri', 'p1', 6]);
+  });
+  it('baja: resta la diferencia (takeStock)', async () => {
+    const tx = fakeTx();
+    await setTotal(tx, { warehouseId: 'pri', productId: 'p1', current: 10, target: 4 });
+    expect(tx.warehouseStock.updateMany.mock.calls[0][0].data).toEqual({ quantity: { decrement: 6 } });
+  });
+  it('igual: no toca nada', async () => {
+    const tx = fakeTx();
+    await setTotal(tx, { warehouseId: 'pri', productId: 'p1', current: 3, target: 3 });
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+    expect(tx.warehouseStock.updateMany).not.toHaveBeenCalled();
+  });
+  it('si el almacén no alcanza -> 409 con su nombre', async () => {
+    const tx = fakeTx({ updateCounts: [0] });
+    await expect(setTotal(tx, { warehouseId: 'pri', productId: 'p1', current: 10, target: 0 })).rejects.toMatchObject({ status: 409, message: expect.stringContaining('Principal') });
   });
 });

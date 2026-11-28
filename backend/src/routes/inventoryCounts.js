@@ -4,6 +4,7 @@ import prisma from '../db.js';
 import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { quantityError } from '../services/units.js';
+import { resolveWarehouse, defaultWarehouse, addStock, takeStock, stockIn } from '../services/warehouseStock.js';
 import { countLinesFor, overlapError, maskCount, reviewLines, planApply, splitCounted } from '../services/inventoryCounts.js';
 
 const router = Router();
@@ -21,7 +22,8 @@ const createSchema = z.object({
     z.object({ type: z.literal('todos') }),
     z.object({ type: z.literal('categoria'), categoryId: z.string().min(1) }),
     z.object({ type: z.literal('productos'), productIds: z.array(z.string().min(1)).min(1) })
-  ])
+  ]),
+  warehouseId: z.string().optional().nullable()
 });
 
 const lineInclude = {
@@ -42,6 +44,7 @@ const flatLine = (l) => ({
 
 const flatCount = (c, lines) => ({
   id: c.id, number: c.number, name: c.name, scope: c.scope, status: c.status,
+  warehouseId: c.warehouseId, warehouseName: c.warehouse?.name ?? null,
   shortageValue: num(c.shortageValue), surplusValue: num(c.surplusValue),
   createdAt: c.createdAt, appliedAt: c.appliedAt, lines
 });
@@ -61,10 +64,10 @@ router.get('/', authorize(...rolesFor('inventory-counts')), async (req, res, nex
   try {
     const counts = await prisma.inventoryCount.findMany({
       where: { companyId: req.companyId },
-      select: { id: true, number: true, name: true, status: true, createdAt: true, appliedAt: true, lines: { select: { countedQty: true } } },
+      select: { id: true, number: true, name: true, status: true, createdAt: true, appliedAt: true, warehouseId: true, warehouse: { select: { name: true } }, lines: { select: { countedQty: true } } },
       orderBy: { number: 'desc' }
     });
-    res.json(counts.map(({ lines, ...c }) => ({ ...c, totalLines: lines.length, countedLines: lines.filter((l) => l.countedQty != null).length })));
+    res.json(counts.map(({ lines, warehouse, ...c }) => ({ ...c, warehouseName: warehouse?.name ?? null, totalLines: lines.length, countedLines: lines.filter((l) => l.countedQty != null).length })));
   } catch (error) { next(error); }
 });
 
@@ -84,7 +87,7 @@ router.get('/:id', authorize(...rolesFor('inventory-counts')), async (req, res, 
   try {
     const count = await prisma.inventoryCount.findFirst({
       where: { id: req.params.id, companyId: req.companyId },
-      include: { lines: { include: lineInclude } }
+      include: { lines: { include: lineInclude }, warehouse: { select: { name: true } } }
     });
     if (!count) throw bad('Conteo no encontrado', 404);
     const lines = count.lines.map(flatLine).sort((a, b) => a.name.localeCompare(b.name, 'es'));
@@ -109,8 +112,10 @@ router.post('/', authorize(...rolesFor('inventory-counts')), async (req, res, ne
       });
       let newLines;
       try { newLines = countLinesFor(products, data.scope); } catch (e) { throw bad(e.message); }
+      const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
+      // El solapamiento es por almacén: el mismo producto se puede contar en dos almacenes a la vez
       const open = await tx.inventoryCountLine.findMany({
-        where: { count: { companyId: req.companyId, status: { in: ['abierto', 'en_revision'] } } },
+        where: { count: { companyId: req.companyId, warehouseId: warehouse.id, status: { in: ['abierto', 'en_revision'] } } },
         select: { productId: true, variantId: true, count: { select: { number: true } } }
       });
       const overlap = overlapError(newLines, open.map((l) => ({ productId: l.productId, variantId: l.variantId, countNumber: l.count.number })));
@@ -118,7 +123,7 @@ router.post('/', authorize(...rolesFor('inventory-counts')), async (req, res, ne
       const { _max } = await tx.inventoryCount.aggregate({ where: { companyId: req.companyId }, _max: { number: true } });
       const made = await tx.inventoryCount.create({
         data: {
-          companyId: req.companyId, number: (_max.number || 0) + 1, name: data.name, scope: data.scope, createdById: req.user.id,
+          companyId: req.companyId, number: (_max.number || 0) + 1, name: data.name, scope: data.scope, warehouseId: warehouse.id, createdById: req.user.id,
         }
       });
       await tx.inventoryCountLine.createMany({ data: newLines.map((l) => ({ ...l, countId: made.id })) });
@@ -132,7 +137,7 @@ router.patch('/:id/lines/:lineId', authorize(...rolesFor('inventory-counts')), a
   try {
     const { countedQty } = z.object({ countedQty: z.number().finite().min(0, 'La cantidad no puede ser negativa').max(99999999999, 'La cantidad es demasiado grande').nullable() }).parse(req.body);
     const line = await prisma.$transaction(async (tx) => {
-      await lockCount(tx, req, ['abierto']);
+      const count = await lockCount(tx, req, ['abierto']);
       const cur = await tx.inventoryCountLine.findFirst({ where: { id: req.params.lineId, countId: req.params.id }, include: lineInclude });
       if (!cur) throw bad('Línea no encontrada', 404);
       let data = { countedQty: null, systemQty: null, countedById: null, countedAt: null };
@@ -140,18 +145,13 @@ router.patch('/:id/lines/:lineId', authorize(...rolesFor('inventory-counts')), a
         // 0 es un conteo válido; quantityError solo se aplica a cantidades positivas
         const err = countedQty > 0 ? quantityError({ quantity: countedQty, allowFractions: cur.product.allowFractions, hasPackaging: false }) : null;
         if (err) throw bad(err);
-        // Lectura puntual de la existencia; al aplicar se vuelve a leer con bloqueo, por eso el ajuste final es correcto
-        await tx.$queryRaw`SELECT id FROM products WHERE id = ${cur.productId} AND "companyId" = ${req.companyId} FOR UPDATE`;
-        let stock;
-        if (cur.variantId) {
-          const v = await tx.productVariant.findFirst({ where: { id: cur.variantId, productId: cur.productId, product: { companyId: req.companyId } }, select: { stock: true } });
-          stock = v?.stock;
-        } else {
-          const p = await tx.product.findFirst({ where: { id: cur.productId, companyId: req.companyId }, select: { stock: true } });
-          stock = p?.stock;
-        }
-        if (stock == null) throw bad('No se encontró la existencia del producto', 404);
-        data = { countedQty, systemQty: Number(stock), countedById: req.user.id, countedAt: new Date() };
+        // Lectura puntual de la existencia del almacén del conteo; al aplicar se vuelve a leer con bloqueo, por eso el ajuste final es correcto
+        const owned = await tx.product.count({ where: { id: cur.productId, companyId: req.companyId } });
+        if (!owned) throw bad('No se encontró la existencia del producto', 404);
+        const warehouseId = count.warehouseId ?? (await defaultWarehouse(tx, req.companyId)).id;
+        const key = `${cur.productId}:${cur.variantId || ''}`;
+        const stock = (await stockIn(tx, warehouseId, [{ productId: cur.productId, variantId: cur.variantId }])).get(key);
+        data = { countedQty, systemQty: stock, countedById: req.user.id, countedAt: new Date() };
       }
       return tx.inventoryCountLine.update({ where: { id: cur.id }, data, include: lineInclude });
     });
@@ -179,34 +179,28 @@ router.post('/:id/apply', authorize(...staff), async (req, res, next) => {
       const all = (await tx.inventoryCountLine.findMany({ where: { countId: count.id }, include: lineInclude })).map(flatLine);
       const { counted, changed } = splitCounted(all);
       // Solo se bloquea lo que cambia, en lote y por id: dos aplicaciones nunca se esperan entre sí
-      const productIds = [...new Set(changed.map((l) => l.productId))].sort();
+      const warehouseId = count.warehouseId ?? (await defaultWarehouse(tx, req.companyId)).id;
+      const productIds = [...new Set(changed.filter((l) => !l.variantId).map((l) => l.productId))].sort();
       const variantIds = [...new Set(changed.filter((l) => l.variantId).map((l) => l.variantId))].sort();
-      const current = {};
+      // Los productos del conteo son de la empresa: se revisa antes de tocar existencias
       const cost = {};
-      if (productIds.length) {
-        const rows = await tx.$queryRaw`SELECT id, stock, "costPrice" FROM products WHERE id = ANY(${productIds}) AND "companyId" = ${req.companyId} ORDER BY id FOR UPDATE`;
-        for (const r of rows) { cost[r.id] = Number(r.costPrice); current[`${r.id}:`] = Number(r.stock); }
-      }
-      if (variantIds.length) {
-        const rows = await tx.$queryRaw`SELECT v.id, v."productId", v.stock FROM product_variants v JOIN products p ON p.id = v."productId" WHERE v.id = ANY(${variantIds}) AND p."companyId" = ${req.companyId} ORDER BY v.id FOR UPDATE OF v`;
-        for (const r of rows) current[`${r.productId}:${r.id}`] = Number(r.stock);
-      }
-      // Líneas sin diferencia: solo se guarda su costo, sin bloquear
-      const rest = [...new Set(counted.map((l) => l.productId))].filter((id) => !(id in cost));
-      if (rest.length) {
-        for (const p of await tx.product.findMany({ where: { id: { in: rest }, companyId: req.companyId }, select: { id: true, costPrice: true } })) cost[p.id] = Number(p.costPrice);
-      }
+      for (const p of await tx.product.findMany({ where: { id: { in: [...new Set(counted.map((l) => l.productId))] }, companyId: req.companyId }, select: { id: true, costPrice: true } })) cost[p.id] = Number(p.costPrice);
+      if (counted.some((l) => !(l.productId in cost))) throw bad('Uno de los productos del conteo ya no existe.', 409);
+      // Una fila faltante equivale a 0; el bloqueo es sobre las filas de warehouse_stock del almacén
+      const current = Object.fromEntries(changed.map((l) => [`${l.productId}:${l.variantId || ''}`, 0]));
+      const rows = await tx.$queryRaw`SELECT id, "productId", "variantId", quantity FROM warehouse_stock
+        WHERE "warehouseId" = ${warehouseId} AND (("variantId" IS NULL AND "productId" = ANY(${productIds}::text[])) OR "variantId" = ANY(${variantIds}::text[]))
+        ORDER BY id FOR UPDATE`;
+      for (const r of rows) current[`${r.productId}:${r.variantId || ''}`] = Number(r.quantity);
       const lines = changed;
       let plan;
       try { plan = planApply(lines, current, cost); } catch (e) { throw bad(e.message); }
       const byKey = Object.fromEntries(lines.map((l) => [`${l.productId}:${l.variantId || ''}`, l]));
       for (const u of plan.updates) {
         const l = byKey[`${u.productId}:${u.variantId || ''}`];
-        if (u.variantId) {
-          await tx.productVariant.updateMany({ where: { id: u.variantId, productId: u.productId, product: { companyId: req.companyId } }, data: { stock: u.next } });
-        } else {
-          await tx.product.updateMany({ where: { id: u.productId, companyId: req.companyId }, data: { stock: u.next } });
-        }
+        const move = { warehouseId, productId: u.productId, variantId: u.variantId, quantity: Math.abs(u.difference), label: l.name };
+        if (u.difference > 0) await addStock(tx, move);
+        else await takeStock(tx, move);
         await tx.inventoryLog.create({
           data: {
             productId: u.productId, userId: req.user.id, type: u.difference > 0 ? 'entrada' : 'salida',

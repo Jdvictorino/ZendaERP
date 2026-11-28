@@ -1,7 +1,7 @@
 // Existencia por almacén (warehouse_stock). products.stock y product_variants.stock son totales que mantienen los
 // disparadores de la base: el código nunca los escribe, todo movimiento pasa por aquí.
 import { httpError } from './ncfService.js';
-import { formatQty, unitOf } from './units.js';
+import { formatQty, unitOf, roundQty } from './units.js';
 
 // Empresas creadas después de la migración (registro, importación) no traen sucursal ni almacenes: se crean al primer uso.
 // El bloqueo por empresa (y los únicos parciales de la migración) evitan duplicados con dos peticiones a la vez.
@@ -88,6 +88,13 @@ export async function takeStock(tx, { warehouseId, productId, variantId = null, 
 export async function moveStock(tx, { fromId, toId, productId, variantId = null, quantity, label }) {
   await takeStock(tx, { warehouseId: fromId, productId, variantId, quantity, label });
   await addStock(tx, { warehouseId: toId, productId, variantId, quantity });
+}
+
+// Ajuste manual: deja el total de la empresa en `target` moviendo la diferencia en un solo almacén (el de trabajo).
+export async function setTotal(tx, { warehouseId, productId, variantId = null, current, target, label }) {
+  const diff = roundQty(Number(target) - Number(current));
+  if (diff > 0) await addStock(tx, { warehouseId, productId, variantId, quantity: diff });
+  else if (diff < 0) await takeStock(tx, { warehouseId, productId, variantId, quantity: -diff, label });
 }
 
 const keyOf = (k) => `${k.productId}:${k.variantId || ''}`;

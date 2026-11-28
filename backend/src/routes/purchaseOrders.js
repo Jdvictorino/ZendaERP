@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
+import { resolveWarehouse, defaultWarehouse, addStock } from '../services/warehouseStock.js';
 import prisma from '../db.js';
 import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
@@ -15,6 +16,7 @@ const orderSchema = z.object({
   supplierId: z.string().min(1),
   expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha esperada inválida').refine((v) => !isNaN(new Date(v)), 'Fecha esperada inválida').optional().nullable().or(z.literal('')),
   notes: z.string().optional().nullable(),
+  warehouseId: z.string().optional().nullable(),
   items: z.array(z.object({
     productId: z.string().min(1),
     packagingId: z.string().optional().nullable(),
@@ -44,6 +46,7 @@ async function prepare(tx, companyId, data) {
 
 const detailInclude = {
   supplier: { select: { id: true, name: true } },
+  warehouse: { select: { id: true, name: true } },
   items: { include: { product: { select: { id: true, name: true, unit: true } } }, orderBy: { id: 'asc' } },
   receipts: { orderBy: { receivedAt: 'desc' } },
   expenses: { select: { id: true, ncf: true, invoiceDate: true, montoFacturado: true } }
@@ -111,6 +114,7 @@ router.get('/:id', authorize(...rolesFor('purchases-view')), async (req, res, ne
 function createOrder(req, data) {
   return prisma.$transaction(async (tx) => {
     const { lines, totals } = await prepare(tx, req.companyId, data);
+    const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
     const last = await tx.purchaseOrder.findFirst({ where: { companyId: req.companyId }, orderBy: { number: 'desc' }, select: { number: true } });
     const next = (last ? parseInt(last.number.slice(3), 10) : 0) + 1;
     return tx.purchaseOrder.create({
@@ -118,6 +122,7 @@ function createOrder(req, data) {
         companyId: req.companyId,
         number: `OC-${String(next).padStart(5, '0')}`,
         supplierId: data.supplierId,
+        warehouseId: warehouse.id,
         expectedDate: data.expectedDate ? new Date(data.expectedDate) : null,
         notes: data.notes || null,
         createdById: req.user.id,
@@ -154,11 +159,14 @@ router.put('/:id', authorize(...rolesFor('purchases')), async (req, res, next) =
         throw bad(exists ? 'Solo se puede editar una orden en borrador.' : 'Orden no encontrada', exists ? 409 : 404);
       }
       const { lines, totals } = await prepare(tx, req.companyId, data);
+      // Sin warehouseId en el cuerpo (apps 1.1.23) se conserva el de la orden
+      const warehouseId = data.warehouseId ? (await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId })).id : undefined;
       await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrderId: req.params.id } });
       return tx.purchaseOrder.update({
         where: { id: req.params.id },
         data: {
           supplierId: data.supplierId,
+          warehouseId,
           expectedDate: data.expectedDate ? new Date(data.expectedDate) : null,
           notes: data.notes || null,
           ...totals,
@@ -240,6 +248,8 @@ router.post('/:id/receive', authorize(...rolesFor('purchases')), async (req, res
       const plan = planReceipt(items, data.lines, productsById, data.charges);
       if (plan.error) throw bad(plan.error);
 
+      // Órdenes anteriores a los almacenes no traen uno: entran al Principal
+      const warehouseId = cur.warehouseId ?? (await defaultWarehouse(tx, req.companyId)).id;
       const receipt = await tx.purchaseReceipt.create({
         data: {
           purchaseOrderId: cur.id, userId: req.user.id, notes: data.notes || null, charges: data.charges ? normalizeCharges(data.charges) : undefined,
@@ -254,10 +264,11 @@ router.post('/:id/receive', authorize(...rolesFor('purchases')), async (req, res
         const added = new Prisma.Decimal(c.baseQuantity);
         // Una bonificación (costo 0) también entra al promedio
         const costPrice = averageCost(Number(prev.stock), Number(prev.costPrice), c.baseQuantity, c.unitCostFinal);
-        // Incremento atómico: no pisa una venta que confirme a la vez
-        const { stock } = await tx.product.update({ where: { id: c.productId }, data: { stock: { increment: added }, costPrice }, select: { stock: true } });
-        const newStock = new Prisma.Decimal(stock);
-        const previous = newStock.minus(added);
+        // El costo promedio usa el total de la empresa; la existencia entra al almacén de la orden (el costo se escribe aparte)
+        await tx.product.update({ where: { id: c.productId }, data: { costPrice } });
+        await addStock(tx, { warehouseId, productId: c.productId, quantity: c.baseQuantity });
+        const previous = new Prisma.Decimal(prev.stock);
+        const newStock = previous.plus(added);
         await tx.inventoryLog.create({
           data: {
             productId: c.productId, userId: req.user.id, type: 'entrada', quantity: added,
