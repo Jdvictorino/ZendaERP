@@ -1,0 +1,72 @@
+// Reglas puras de los conteos cíclicos (sin base de datos).
+import { roundQty } from './units.js';
+
+const round2 = (x) => Math.round((Number(x) + Number.EPSILON) * 100) / 100;
+const keyOf = (l) => `${l.productId}:${l.variantId || ''}`;
+
+export function countLinesFor(products, scope) {
+  const out = [];
+  for (const p of products) {
+    if (p.isKit || p.status !== 'active') continue;
+    if (scope.type === 'categoria' && p.categoryId !== scope.categoryId) continue;
+    if (scope.type === 'productos' && !(scope.productIds || []).includes(p.id)) continue;
+    if (p.variants?.length) for (const v of p.variants) out.push({ productId: p.id, variantId: v.id });
+    else out.push({ productId: p.id, variantId: null });
+  }
+  if (!out.length) throw new Error('El conteo no tiene productos');
+  return out;
+}
+
+export function overlapError(newLines, openLines) {
+  const open = new Map(openLines.map((l) => [keyOf(l), []]));
+  for (const l of openLines) open.get(keyOf(l)).push(l.countNumber);
+  const hits = newLines.filter((l) => open.has(keyOf(l)));
+  if (!hits.length) return null;
+  const min = Math.min(...hits.flatMap((l) => open.get(keyOf(l))));
+  return `${hits.length} productos ya están en el Conteo #${min}`;
+}
+
+export function maskCount(count, role) {
+  const hide = count.status === 'abierto' || (count.status === 'en_revision' && !['admin', 'manager'].includes(role));
+  if (!hide) return count;
+  const { shortageValue, surplusValue, ...rest } = count;
+  return {
+    ...rest,
+    lines: (count.lines || []).map(({ systemQty, difference, unitCost, value, ...l }) => l),
+  };
+}
+
+const valued = (counted, system, unitCost) => {
+  const difference = roundQty(counted - system);
+  return { difference, value: round2(difference * unitCost) };
+};
+const totals = (rows) => ({
+  shortageValue: round2(rows.filter((r) => r.value < 0).reduce((s, r) => s - r.value, 0)),
+  surplusValue: round2(rows.filter((r) => r.value > 0).reduce((s, r) => s + r.value, 0)),
+});
+
+export function reviewLines(lines, costByProduct) {
+  const uncounted = lines.filter((l) => l.countedQty == null);
+  const rows = lines.filter((l) => l.countedQty != null).map((l) => {
+    const unitCost = Number(costByProduct[l.productId] || 0);
+    return { ...l, ...valued(Number(l.countedQty), Number(l.systemQty), unitCost), unitCost, noCost: unitCost === 0 };
+  });
+  return { lines: rows, uncounted, ...totals(rows) };
+}
+
+export function planApply(lines, currentByKey, costByProduct) {
+  const updates = [];
+  const rows = [];
+  for (const l of lines) {
+    if (l.countedQty == null) continue;
+    const unitCost = Number(costByProduct[l.productId] || 0);
+    const { difference, value } = valued(Number(l.countedQty), Number(l.systemQty), unitCost);
+    if (difference === 0) continue;
+    const previous = Number(currentByKey[keyOf(l)]);
+    const next = roundQty(previous + difference);
+    if (next < 0) throw new Error(`«${l.name}» quedaría en negativo; vuelve a contarlo`);
+    updates.push({ productId: l.productId, variantId: l.variantId || null, previous, next, difference, unitCost });
+    rows.push({ value });
+  }
+  return { updates, ...totals(rows) };
+}
