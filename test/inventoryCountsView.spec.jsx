@@ -71,6 +71,27 @@ describe('InventoryCountsView', () => {
     });
 });
 
+describe('correcciones de revisión', () => {
+    it('conteo aplicado: el supervisor ve la tabla de solo lectura', async () => {
+        setup({ ...review, status: 'aplicado', appliedAt: '2026-11-28T10:00:00Z' }, 'supervisor');
+        await openIt();
+        expect(await screen.findByText('Faltantes')).toBeTruthy();
+        expect(screen.queryByText(/un gerente o administrador lo aplicará/)).toBeNull();
+    });
+
+    it('un guardado fallido se reintenta al volver a salir del campo', async () => {
+        inventoryCounts.count.mockRejectedValueOnce(new Error('Sin red')).mockResolvedValue({ ...line, countedQty: 8 });
+        setup(open, 'supervisor');
+        await openIt();
+        const input = await screen.findByLabelText('Cantidad de Aceite');
+        fireEvent.change(input, { target: { value: '8' } });
+        fireEvent.blur(input);
+        await waitFor(() => expect(inventoryCounts.count).toHaveBeenCalledTimes(1));
+        fireEvent.keyDown(input, { key: 'Enter' });
+        await waitFor(() => expect(inventoryCounts.count).toHaveBeenCalledTimes(2));
+    });
+});
+
 describe('menú', () => {
     const labels = (role) => renderHook(() => useNavigationItems(role, false)).result.current
         .flatMap((i) => [i, ...(i.children || [])]).map((i) => i.label);

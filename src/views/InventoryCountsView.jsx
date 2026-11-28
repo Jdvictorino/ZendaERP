@@ -110,10 +110,12 @@ const PrintSheet = ({ count }) => (
 const CountLine = ({ line, inputRef, onSave }) => {
     const [draft, setDraft] = useState(line.countedQty == null ? '' : String(line.countedQty));
     const sent = useRef(draft);
-    const save = () => {
+    const save = async () => {
         if (draft === sent.current) return;
+        const prev = sent.current;
         sent.current = draft;
-        onSave(line, draft === '' ? null : Number(draft));
+        // Si falla, se restaura para que el próximo blur/Enter reintente
+        if (!(await onSave(line, draft === '' ? null : Number(draft)))) sent.current = prev;
     };
     return (
         <li className="flex items-center justify-between gap-3 py-3 border-b border-line">
@@ -150,7 +152,7 @@ const OpenCount = ({ count, onSave }) => {
 };
 
 const Review = ({ count, canSee }) => {
-    if (!canSee) return <p className="text-ink py-4">En revisión: un gerente o administrador lo aplicará.</p>;
+    if (count.status === 'en_revision' && !canSee) return <p className="text-ink py-4">En revisión: un gerente o administrador lo aplicará.</p>;
     const counted = count.lines.filter((l) => l.countedQty != null);
     const uncounted = count.uncounted || count.lines.filter((l) => l.countedQty == null);
     // Aplicado no trae "value": se calcula con el costo guardado
@@ -207,7 +209,8 @@ const InventoryCountsView = ({ currentUserProfile }) => {
         try {
             const saved = await inventoryCounts.count(count.id, line.id, qty);
             setCount((c) => ({ ...c, lines: c.lines.map((l) => (l.id === line.id ? { ...l, countedQty: saved?.countedQty ?? qty } : l)) }));
-        } catch (e) { toast.error(errMsg(e)); }
+            return true;
+        } catch (e) { toast.error(errMsg(e)); return false; }
     };
 
     // Cambia de estado y recarga el conteo (también tras un error: pudo cambiar en otro equipo)
@@ -280,7 +283,8 @@ const InventoryCountsView = ({ currentUserProfile }) => {
                         const [label, tone] = STATUS[c.status] || [c.status, 'neutral'];
                         return (
                             <li key={c.id}>
-                                <Card className="p-3 flex items-center justify-between gap-2 cursor-pointer" onClick={() => openCount(c.id)}>
+                                <Card className="p-3 flex items-center justify-between gap-2 cursor-pointer" role="button" tabIndex={0} onClick={() => openCount(c.id)}
+                                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCount(c.id); } }}>
                                     <div className="min-w-0">
                                         <p className="font-medium text-ink">#{c.number}</p>
                                         <p className="text-sm text-ink break-words">{c.name}</p>
