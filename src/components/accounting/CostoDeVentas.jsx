@@ -32,6 +32,7 @@ export default function CostoDeVentas({ invoices = [], expenses = [], products =
 
     // Inventario actual (valor total a costo)
     const inventoryValue = products.reduce((s, p) => {
+      if (p.isKit) return s; // sus componentes ya están contados
       const cost = Number(p.costPrice || 0);
       const stock = Number(p.stock || 0);
       const variantsValue = (p.variants || []).reduce((vs, v) => {

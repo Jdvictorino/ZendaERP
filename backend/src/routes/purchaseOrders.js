@@ -31,7 +31,7 @@ async function prepare(tx, companyId, data) {
   const found = await tx.product.findMany({
     where: { id: { in: ids }, companyId },
     select: {
-      id: true, name: true, allowFractions: true, isTaxable: true, taxRate: true, status: true,
+      id: true, name: true, isKit: true, allowFractions: true, isTaxable: true, taxRate: true, status: true,
       _count: { select: { variants: true } },
       packagings: { select: { id: true, name: true, factor: true, status: true } }
     }
@@ -67,7 +67,7 @@ router.get('/', authorize(...rolesFor('purchases-view')), async (req, res, next)
 router.get('/suggestions', authorize(...rolesFor('purchases')), async (req, res, next) => {
   try {
     const rows = await prisma.product.findMany({
-      where: { companyId: req.companyId, status: 'active', minStock: { gt: 0 } },
+      where: { companyId: req.companyId, status: 'active', isKit: false, minStock: { gt: 0 } },
       select: { id: true, name: true, unit: true, supplierId: true, minStock: true, maxStock: true, stock: true, costPrice: true, status: true, _count: { select: { variants: true } } }
     });
     const products = rows.map(({ _count, ...p }) => ({ ...p, hasVariants: _count.variants > 0 }));

@@ -51,3 +51,23 @@ describe('kitAvailable', () => {
 describe('kitCost', () => {
   it('suma con 4 decimales', () => expect(kitCost([{ componentId: 'a', quantity: 2 }, { componentId: 'b', quantity: 1 }], { a: 1.2345, b: 3 })).toBe(5.469));
 });
+
+import { purchaseSuggestions, validateOrderLines } from '../backend/src/services/purchases.js';
+import { getInventoryAlerts } from '../src/utils/inventory.js';
+
+describe('kits fuera de compras y alertas', () => {
+  const k = { id: 'k', name: 'Combo', isKit: true, status: 'active', stock: 0, minStock: 5, supplierId: null };
+  it('purchaseSuggestions no sugiere kits', () => {
+    const r = purchaseSuggestions({ products: [k] });
+    expect(r.noSupplier).toEqual([]);
+    expect(r.reviewByHand).toEqual([]);
+  });
+  it('validateOrderLines rechaza un kit', () => {
+    const r = validateOrderLines([{ productId: 'k', quantity: 1, unitCost: 5 }], { k });
+    expect(r.error).toBe('Los kits no se compran; compra sus componentes.');
+  });
+  it('las alertas de existencia omiten los kits', () => {
+    const a = getInventoryAlerts([{ id: 'k', isKit: true, stock: 0, stockThreshold: 5 }, { id: 'p', stock: 0, stockThreshold: 5 }]);
+    expect(a.outOfStock.map((p) => p.id)).toEqual(['p']);
+  });
+});
