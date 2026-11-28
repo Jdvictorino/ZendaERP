@@ -17,7 +17,8 @@ import {
     CreditCard,
     Clock3,
     Settings,
-    ShoppingBag
+    ShoppingBag,
+    ClipboardList
 } from 'lucide-react';
 import { filterNavItemsByRole } from '../utils/permissions.js';
 
@@ -42,6 +43,7 @@ export const useNavigationItems = (role, isMasterUser) => {
             { id: 'finance', label: 'Finanzas', icon: PiggyBank, children: financeChildren },
             { id: 'warehouse', label: 'Gestión de Almacén', icon: Package, children: [
                 { id: 'products', label: 'Inventario de Productos', icon: Package },
+                { id: 'inventory-counts', label: 'Conteos de inventario', icon: ClipboardList },
                 { id: 'shipments', label: 'Envíos', icon: Truck },
                 { id: 'purchases-view', label: 'Compras', icon: ShoppingBag }
             ] },
