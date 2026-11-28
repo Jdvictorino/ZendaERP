@@ -345,6 +345,7 @@ router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) =>
 
     // shortcut: un kit no vuelve a ser producto normal (habría que revisar las ventas con foto de receta)
     if (existing.isKit && data.isKit === false) throw bad('Un kit no se puede convertir en producto normal');
+    if (existing.isKit && packagings?.length) throw bad('Un kit no puede tener empaques.');
     if (existing.isKit && data.stock !== undefined && Number(data.stock) !== 0) throw bad('Un kit no lleva existencia propia; ajusta sus componentes');
     assertWholeQuantities(data.allowFractions ?? existing.allowFractions, data);
     // Un producto normal sin isKit no toca sus componentes; un kit sin components conserva su receta
@@ -395,6 +396,8 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res, next) => {
       return res.status(404).json({ error: 'Producto no encontrado' });
     }
 
+    const usedBy = await prisma.productComponent.findFirst({ where: { componentId: req.params.id }, select: { kit: { select: { name: true } } } });
+    if (usedBy) return res.status(400).json({ error: `Este producto es componente del kit «${usedBy.kit.name}»; quítalo del kit primero.` });
     await prisma.product.delete({ where: { id: req.params.id } });
     
     res.json({ message: 'Producto eliminado' });
@@ -700,6 +703,7 @@ router.post('/:id/variants', authorize(...rolesFor('products')), async (req, res
       return res.status(404).json({ error: 'Producto no encontrado' });
     }
 
+    if (product.isKit) return res.status(400).json({ error: 'Un kit no puede tener variantes.' });
     const data = variantSchema.parse(req.body);
     await assertBarcodeNotInPackagings(prisma, req.companyId, data.barcode);
 

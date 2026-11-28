@@ -30,9 +30,10 @@ export const expandKitLine = ({ quantity, packagingFactor = 1 }, components) => 
 };
 
 // Cuántos kits se pueden armar con la existencia actual.
-export const kitAvailable = (components, stockById) => Math.max(0, Math.min(
-  ...components.map((c) => (c.componentId in stockById ? Math.floor(Number(stockById[c.componentId]) / Number(c.quantity)) : 0)),
-));
+export const kitAvailable = (components, stockById) => {
+  const n = Math.min(...components.map((c) => (c.componentId in stockById ? Math.floor(Number(stockById[c.componentId]) / Number(c.quantity)) : 0)));
+  return Number.isFinite(n) ? Math.max(0, n) : 0; // lista vacía: Infinity -> 0
+};
 
 export const kitCost = (components, costById) =>
   Math.round(components.reduce((s, c) => s + Number(costById[c.componentId] ?? 0) * Number(c.quantity), 0) * 1e4) / 1e4;

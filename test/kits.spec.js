@@ -55,6 +55,10 @@ describe('kitCost', () => {
 import { purchaseSuggestions, validateOrderLines } from '../backend/src/services/purchases.js';
 import { getInventoryAlerts } from '../src/utils/inventory.js';
 
+describe('kitAvailable sin componentes', () => {
+  it('lista vacía -> 0', () => { expect(kitAvailable([], {})).toBe(0); });
+});
+
 describe('kits fuera de compras y alertas', () => {
   const k = { id: 'k', name: 'Combo', isKit: true, status: 'active', stock: 0, minStock: 5, supplierId: null };
   it('purchaseSuggestions no sugiere kits', () => {
