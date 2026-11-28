@@ -1,4 +1,4 @@
-import { countLinesFor, overlapError, maskCount, reviewLines, planApply } from '../backend/src/services/inventoryCounts.js';
+import { countLinesFor, overlapError, maskCount, reviewLines, planApply, splitCounted } from '../backend/src/services/inventoryCounts.js';
 
 const p = (id, o = {}) => ({ id, isKit: false, status: 'active', categoryId: 'c1', variants: [], ...o });
 
@@ -104,5 +104,16 @@ describe('seguimiento de la revisión', () => {
   it('maskCount también oculta uncounted', () => {
     const r = maskCount({ status: 'abierto', lines: [], uncounted: [{ countedQty: null, systemQty: 5, unitCost: 1 }] }, 'admin');
     expect(r.uncounted[0]).toEqual({ countedQty: null });
+  });
+});
+
+describe('splitCounted', () => {
+  it('solo bloquea líneas contadas con diferencia', () => {
+    const r = splitCounted([
+      { id: 1, countedQty: 5, systemQty: 5 }, { id: 2, countedQty: 3, systemQty: 4 },
+      { id: 3, countedQty: null, systemQty: null }, { id: 4, countedQty: 1.25, systemQty: 1 }
+    ]);
+    expect(r.counted.map((l) => l.id)).toEqual([1, 2, 4]);
+    expect(r.changed.map((l) => [l.id, l.difference])).toEqual([[2, -1], [4, 0.25]]);
   });
 });

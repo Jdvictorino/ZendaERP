@@ -3,8 +3,8 @@ import { z } from 'zod';
 import prisma from '../db.js';
 import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
-import { quantityError, roundQty } from '../services/units.js';
-import { countLinesFor, overlapError, maskCount, reviewLines, planApply } from '../services/inventoryCounts.js';
+import { quantityError } from '../services/units.js';
+import { countLinesFor, overlapError, maskCount, reviewLines, planApply, splitCounted } from '../services/inventoryCounts.js';
 
 const router = Router();
 router.use(authenticate);
@@ -116,12 +116,13 @@ router.post('/', authorize(...rolesFor('inventory-counts')), async (req, res, ne
       const overlap = overlapError(newLines, open.map((l) => ({ productId: l.productId, variantId: l.variantId, countNumber: l.count.number })));
       if (overlap) throw bad(overlap, 409);
       const { _max } = await tx.inventoryCount.aggregate({ where: { companyId: req.companyId }, _max: { number: true } });
-      return tx.inventoryCount.create({
+      const made = await tx.inventoryCount.create({
         data: {
           companyId: req.companyId, number: (_max.number || 0) + 1, name: data.name, scope: data.scope, createdById: req.user.id,
-          lines: { create: newLines }
         }
       });
+      await tx.inventoryCountLine.createMany({ data: newLines.map((l) => ({ ...l, countId: made.id })) });
+      return made;
     }, { timeout: 30000 });
     res.status(201).json({ id: created.id, number: created.number, name: created.name, status: created.status });
   } catch (error) { next(error); }
@@ -129,7 +130,7 @@ router.post('/', authorize(...rolesFor('inventory-counts')), async (req, res, ne
 
 router.patch('/:id/lines/:lineId', authorize(...rolesFor('inventory-counts')), async (req, res, next) => {
   try {
-    const { countedQty } = z.object({ countedQty: z.number().finite().min(0, 'La cantidad no puede ser negativa').nullable() }).parse(req.body);
+    const { countedQty } = z.object({ countedQty: z.number().finite().min(0, 'La cantidad no puede ser negativa').max(99999999999, 'La cantidad es demasiado grande').nullable() }).parse(req.body);
     const line = await prisma.$transaction(async (tx) => {
       await lockCount(tx, req, ['abierto']);
       const cur = await tx.inventoryCountLine.findFirst({ where: { id: req.params.lineId, countId: req.params.id }, include: lineInclude });
@@ -139,7 +140,7 @@ router.patch('/:id/lines/:lineId', authorize(...rolesFor('inventory-counts')), a
         // 0 es un conteo válido; quantityError solo se aplica a cantidades positivas
         const err = countedQty > 0 ? quantityError({ quantity: countedQty, allowFractions: cur.product.allowFractions, hasPackaging: false }) : null;
         if (err) throw bad(err);
-        // La existencia se lee con el producto bloqueado: coincide con lo que verá la aplicación
+        // Lectura puntual de la existencia; al aplicar se vuelve a leer con bloqueo, por eso el ajuste final es correcto
         await tx.$queryRaw`SELECT id FROM products WHERE id = ${cur.productId} AND "companyId" = ${req.companyId} FOR UPDATE`;
         let stock;
         if (cur.variantId) {
@@ -175,24 +176,27 @@ router.post('/:id/apply', authorize(...staff), async (req, res, next) => {
   try {
     const result = await prisma.$transaction(async (tx) => {
       const count = await lockCount(tx, req, ['en_revision']);
-      const lines = (await tx.inventoryCountLine.findMany({ where: { countId: count.id }, include: lineInclude }))
-        .map((l) => ({ ...flatLine(l), costPrice: Number(l.product.costPrice) }))
-        .filter((l) => l.countedQty != null)
-        .sort((a, b) => (a.productId + (a.variantId || '')).localeCompare(b.productId + (b.variantId || '')));
-      // Bloqueo en orden por id: dos aplicaciones nunca se esperan entre sí
-      for (const l of lines) {
-        await tx.$queryRaw`SELECT id FROM products WHERE id = ${l.productId} AND "companyId" = ${req.companyId} FOR UPDATE`;
-        if (l.variantId) await tx.$queryRaw`SELECT v.id FROM product_variants v JOIN products p ON p.id = v."productId" WHERE v.id = ${l.variantId} AND p."companyId" = ${req.companyId} FOR UPDATE OF v`;
-      }
+      const all = (await tx.inventoryCountLine.findMany({ where: { countId: count.id }, include: lineInclude })).map(flatLine);
+      const { counted, changed } = splitCounted(all);
+      // Solo se bloquea lo que cambia, en lote y por id: dos aplicaciones nunca se esperan entre sí
+      const productIds = [...new Set(changed.map((l) => l.productId))].sort();
+      const variantIds = [...new Set(changed.filter((l) => l.variantId).map((l) => l.variantId))].sort();
       const current = {};
-      for (const l of lines) {
-        const key = `${l.productId}:${l.variantId || ''}`;
-        const row = l.variantId
-          ? await tx.productVariant.findFirst({ where: { id: l.variantId, productId: l.productId, product: { companyId: req.companyId } }, select: { stock: true } })
-          : await tx.product.findFirst({ where: { id: l.productId, companyId: req.companyId }, select: { stock: true } });
-        if (row) current[key] = Number(row.stock);
+      const cost = {};
+      if (productIds.length) {
+        const rows = await tx.$queryRaw`SELECT id, stock, "costPrice" FROM products WHERE id = ANY(${productIds}) AND "companyId" = ${req.companyId} ORDER BY id FOR UPDATE`;
+        for (const r of rows) { cost[r.id] = Number(r.costPrice); current[`${r.id}:`] = Number(r.stock); }
       }
-      const cost = Object.fromEntries(lines.map((l) => [l.productId, l.costPrice]));
+      if (variantIds.length) {
+        const rows = await tx.$queryRaw`SELECT v.id, v."productId", v.stock FROM product_variants v JOIN products p ON p.id = v."productId" WHERE v.id = ANY(${variantIds}) AND p."companyId" = ${req.companyId} ORDER BY v.id FOR UPDATE OF v`;
+        for (const r of rows) current[`${r.productId}:${r.id}`] = Number(r.stock);
+      }
+      // Líneas sin diferencia: solo se guarda su costo, sin bloquear
+      const rest = [...new Set(counted.map((l) => l.productId))].filter((id) => !(id in cost));
+      if (rest.length) {
+        for (const p of await tx.product.findMany({ where: { id: { in: rest }, companyId: req.companyId }, select: { id: true, costPrice: true } })) cost[p.id] = Number(p.costPrice);
+      }
+      const lines = changed;
       let plan;
       try { plan = planApply(lines, current, cost); } catch (e) { throw bad(e.message); }
       const byKey = Object.fromEntries(lines.map((l) => [`${l.productId}:${l.variantId || ''}`, l]));
@@ -212,11 +216,8 @@ router.post('/:id/apply', authorize(...staff), async (req, res, next) => {
           }
         });
       }
-      for (const l of lines) {
-        await tx.inventoryCountLine.update({
-          where: { id: l.id },
-          data: { unitCost: l.costPrice, difference: roundQty(l.countedQty - l.systemQty) }
-        });
+      for (const l of counted) {
+        await tx.inventoryCountLine.update({ where: { id: l.id }, data: { unitCost: cost[l.productId] ?? 0, difference: l.difference } });
       }
       return tx.inventoryCount.update({
         where: { id: count.id },

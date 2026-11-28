@@ -46,6 +46,21 @@ describe('InventoryCountsView', () => {
         await waitFor(() => expect(inventoryCounts.count).toHaveBeenCalledWith('c1', 'l1', 8));
     });
 
+    it('abierto: el gerente puede cancelar y el supervisor no', async () => {
+        inventoryCounts.cancel.mockResolvedValue({});
+        setup(open, 'manager');
+        await openIt();
+        await act(async () => { fireEvent.click(await screen.findByText('Cancelar conteo')); });
+        await waitFor(() => expect(inventoryCounts.cancel).toHaveBeenCalledWith('c1'));
+    });
+
+    it('abierto: el supervisor no ve Cancelar conteo', async () => {
+        setup(open, 'supervisor');
+        await openIt();
+        await screen.findByText('Cerrar conteo');
+        expect(screen.queryByText('Cancelar conteo')).toBeNull();
+    });
+
     it('en revisión: el gerente ve diferencia y faltantes', async () => {
         setup(review, 'manager');
         await openIt();

@@ -70,3 +70,10 @@ export function planApply(lines, currentByKey, costByProduct) {
   }
   return { updates, ...totals(rows) };
 }
+
+// Líneas contadas con su diferencia; solo las que cambian la existencia necesitan bloqueo.
+// La diferencia no depende de la existencia actual (contado - existencia guardada al contar).
+export function splitCounted(lines) {
+  const counted = lines.filter((l) => l.countedQty != null).map((l) => ({ ...l, difference: roundQty(Number(l.countedQty) - Number(l.systemQty)) }));
+  return { counted, changed: counted.filter((l) => l.difference !== 0) };
+}

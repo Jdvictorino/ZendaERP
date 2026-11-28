@@ -248,6 +248,7 @@ const InventoryCountsView = ({ currentUserProfile }) => {
                             <div className="flex flex-wrap gap-2">
                                 <Button variant="secondary" onClick={() => window.print()}><Printer size={16} className="mr-1" /> Imprimir hoja</Button>
                                 <Button onClick={close}>Cerrar conteo</Button>
+                                {canApply && <Button variant="danger" onClick={cancel}>Cancelar conteo</Button>}
                             </div>
                             <OpenCount count={count} onSave={saveLine} />
                         </>
