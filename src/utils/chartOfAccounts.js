@@ -37,6 +37,7 @@ export const ACCOUNTS = {
   UTILITIES:          { code: '5104', name: 'Servicios Públicos',       type: 'gasto' },
   DEPRECIATION:       { code: '5105', name: 'Depreciación',             type: 'gasto' },
   ABSORBED_TAX:       { code: '5106', name: 'ITBIS asumido (notas de crédito tardías)', type: 'gasto' },
+  INVENTORY_SHRINKAGE: { code: '5107', name: 'Faltantes de inventario', type: 'gasto' },
 
   // Costo de Ventas
   COGS:               { code: '6101', name: 'Costo de Mercancías Vendidas', type: 'costo' },
@@ -200,6 +201,25 @@ export function debitNoteToJournalEntries(note) {
   ];
 }
 
+/** Conteo aplicado: faltantes (gasto contra Inventario) y sobrantes (Inventario contra el mismo gasto). */
+export function inventoryCountToJournalEntries(count) {
+  const date = new Date(count.appliedAt);
+  const ref = `Conteo #${count.number}`;
+  const base = { date, ref, sourceType: 'inventoryCount', sourceId: count.id };
+  const shortage = Math.round(Number(count.shortageValue || 0) * 100) / 100;
+  const surplus = Math.round(Number(count.surplusValue || 0) * 100) / 100;
+  const entries = [];
+  if (shortage > 0) {
+    const desc = 'Faltantes de inventario';
+    entries.push({ ...base, account: ACCOUNTS.INVENTORY_SHRINKAGE, debit: shortage, credit: 0, desc }, { ...base, account: ACCOUNTS.INVENTORY, debit: 0, credit: shortage, desc });
+  }
+  if (surplus > 0) {
+    const desc = 'Sobrantes de inventario';
+    entries.push({ ...base, account: ACCOUNTS.INVENTORY, debit: surplus, credit: 0, desc }, { ...base, account: ACCOUNTS.INVENTORY_SHRINKAGE, debit: 0, credit: surplus, desc });
+  }
+  return entries;
+}
+
 // Anulada por /cancel (sin notas): la mercancía volvió al almacén y la venta no cuenta. Con nota total, la nota la compensa y sigue.
 export const isVoidedWithoutNotes = (inv) => isVoidInvoice(inv) && !(inv._count?.creditNotes > 0);
 
@@ -207,12 +227,13 @@ export const isVoidedWithoutNotes = (inv) => isVoidInvoice(inv) && !(inv._count?
  * Genera TODOS los asientos del diario a partir de los datos disponibles.
  */
 
-export function generateAllJournalEntries({ invoices = [], expenses = [], creditNotes = [], debitNotes = [] }) {
+export function generateAllJournalEntries({ invoices = [], expenses = [], creditNotes = [], debitNotes = [], inventoryCounts = [] }) {
   const entries = [];
   invoices.filter(inv => !isVoidedWithoutNotes(inv)).forEach(inv => entries.push(...invoiceToJournalEntries(inv)));
   expenses.forEach(exp => entries.push(...expenseToJournalEntries(exp)));
   creditNotes.forEach(cn => entries.push(...creditNoteToJournalEntries(cn)));
   debitNotes.forEach(dn => entries.push(...debitNoteToJournalEntries(dn)));
+  inventoryCounts.forEach(c => entries.push(...inventoryCountToJournalEntries(c)));
   return entries.sort((a, b) => (a.date || 0) - (b.date || 0));
 }
 

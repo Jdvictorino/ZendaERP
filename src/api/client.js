@@ -362,6 +362,18 @@ export const purchaseOrders = {
   suggestions: () => get('/purchase-orders/suggestions')
 };
 
+export const inventoryCounts = {
+  list: (params) => get('/inventory-counts', params),
+  get: (id) => get(`/inventory-counts/${id}`),
+  create: (data) => post('/inventory-counts', data),
+  count: (id, lineId, countedQty) => patch(`/inventory-counts/${id}/lines/${lineId}`, { countedQty }),
+  close: (id) => post(`/inventory-counts/${id}/close`, {}),
+  reopen: (id) => post(`/inventory-counts/${id}/reopen`, {}),
+  cancel: (id) => post(`/inventory-counts/${id}/cancel`, {}),
+  apply: (id) => post(`/inventory-counts/${id}/apply`, {}),
+  applied: () => get('/inventory-counts/applied')
+};
+
 export const alerts = {
   list: (params) => get('/alerts', params),
   create: (data) => post('/alerts', data),
@@ -640,6 +652,7 @@ const api = {
   offers,
   settings,
   alerts,
+  inventoryCounts,
   billing,
   platformBilling,
   ecf,

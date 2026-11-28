@@ -77,6 +77,8 @@ const AccountingViewSQL = ({ companyProfile }) => {
   // Las notas se piden todas y generateAllJournalEntries/filterByPeriod las limitan al período, igual que las facturas
   const [creditNotes, setCreditNotes] = useState([]);
   useEffect(() => { api.invoices.creditNotes().then((r) => setCreditNotes(Array.isArray(r) ? r : [])).catch(() => { setCreditNotes([]); toast.error('No se pudieron cargar las notas de crédito; el diario puede estar incompleto.'); }); }, []);
+  const [inventoryCounts, setInventoryCounts] = useState([]);
+  useEffect(() => { api.inventoryCounts.applied().then((r) => setInventoryCounts(Array.isArray(r) ? r : [])).catch(() => { setInventoryCounts([]); toast.error('No se pudieron cargar los conteos de inventario; el diario puede estar incompleto.'); }); }, []);
   const debitNotes = [];
   
   const loading = loadingInvoices || loadingExpenses || loadingProducts;
@@ -85,8 +87,8 @@ const AccountingViewSQL = ({ companyProfile }) => {
 
   // Generate journal entries and filter by period
   const allJournalEntries = useMemo(() =>
-    generateAllJournalEntries({ invoices, expenses, creditNotes, debitNotes }),
-    [invoices, expenses, creditNotes, debitNotes]
+    generateAllJournalEntries({ invoices, expenses, creditNotes, debitNotes, inventoryCounts }),
+    [invoices, expenses, creditNotes, debitNotes, inventoryCounts]
   );
 
   const filteredJournalEntries = useMemo(() =>
