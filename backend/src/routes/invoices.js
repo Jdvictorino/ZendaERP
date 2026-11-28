@@ -15,6 +15,7 @@ import { ECF_RECEIVED, emitEcf, emitNoteEcf, retryEcfSend, syncInvoiceWithEcf } 
 import { httpError, issueChannel, reserveEncf, takeNcf } from '../services/ncfService.js';
 import { requireApproval } from '../services/approvals.js';
 import { readLineCost } from '../services/saleCost.js';
+import { kitCost, kitRestoreLines, planSaleTakes } from '../services/kits.js';
 import { priceInvoiceLines } from '../services/invoiceAmounts.js';
 import { discountedAmounts } from '../services/ecfXmlBuilder.js';
 import { isTaxExempt, todayRD, voucherError } from '../services/tax.js';
@@ -61,7 +62,8 @@ export function noteVoucher(invoice, company, paperCode) {
 
 // Devuelve a inventario las líneas de una factura (anulación, nota de crédito total, pedido eliminado)
 export async function restoreStock(tx, invoice, userId, reason, referenceType, referenceId = invoice.id) {
-  for (const item of invoice.items) {
+  // Una línea de kit vuelve a sus componentes según la foto de la venta; item.quantity ya es lo que se devuelve ahora
+  for (const item of invoice.items.flatMap((i) => kitRestoreLines(i, i.quantity))) {
     if (!item.productId) continue;
     const quantity = baseQuantity({ quantity: item.quantity, factor: item.packagingFactor ?? 1 });
     if (item.variantId) await tx.productVariant.update({ where: { id: item.variantId }, data: { stock: { increment: quantity } } });
@@ -91,6 +93,7 @@ export function validateInvoiceLines(items, productsById, maxDiscount, ctx = {})
     if (item.productId && !product) return { error: 'Uno de los productos del pedido no existe.' };
     const variant = item.variantId ? product?.variants.find((v) => v.id === item.variantId) : null;
     if (item.packagingId && !product) return { error: 'El empaque no pertenece al producto.' };
+    if (product?.isKit && (item.packagingId || item.variantId)) return { error: `"${product.name}" es un kit: no admite empaque ni variante.` };
     const packaging = item.packagingId ? product.packagings.find((k) => k.id === item.packagingId) : null;
     if (item.packagingId && !packaging) return { error: 'El empaque no pertenece al producto.' };
     const qtyError = quantityError({ quantity: item.quantity, allowFractions: !!product?.allowFractions, hasPackaging: !!packaging });
@@ -294,13 +297,15 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
     const category = customer?.category?.trim() || null;
     const products = await prisma.product.findMany({
       where: { id: { in: productIds }, companyId: req.companyId },
-      include: { variants: true, packagings: { where: { status: 'active' } }, ...(category && { categoryPrices: { where: { category: { equals: category, mode: 'insensitive' } } } }) }
+      include: { variants: true, packagings: { where: { status: 'active' } }, kitComponents: { include: { component: { select: { name: true, status: true } } } }, ...(category && { categoryPrices: { where: { category: { equals: category, mode: 'insensitive' } } } }) }
     });
     const byId = new Map(products.map((p) => [p.id, p]));
     const ctx = { category, categoryDiscountPercent: categoryDiscount(category || 'Sin categoría', pricing?.categoryDiscounts), maxDiscountNoCategory: allowedDiscountPercent(pricing, customer, { withCategory: false }) };
     const checked = validateInvoiceLines(data.items, byId, maxDiscount, ctx);
     if (checked.error) return res.status(400).json({ error: checked.error });
     const { needsApproval } = checked;
+    const sale = planSaleTakes(data.items, byId);
+    if (sale.error) return res.status(400).json({ error: sale.error });
 
     // Apps nuevas mandan precios sin ITBIS; las 1.1.x no mandan la marca y siguen con ITBIS incluido
     const pricesExcludeTax = data.pricesExcludeTax === true;
@@ -340,9 +345,18 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
 
       // Primero se descuenta la existencia y luego se lee el costo: así una recepción simultánea no deja un costo viejo
       const costs = [];
-      for (const item of data.items) {
-        if (item.productId) await takeStock(tx, req.companyId, item);
-        costs.push(await readLineCost(tx, req.companyId, item));
+      for (const [n, item] of data.items.entries()) {
+        for (const take of sale.plans[n].takes) {
+          try { await takeStock(tx, req.companyId, take); } catch (e) {
+            if (sale.plans[n].kitName && e.status === 409) e.message = `${e.message} Es componente del kit "${sale.plans[n].kitName}".`;
+            throw e;
+          }
+        }
+        if (sale.plans[n].kitName) {
+          const byComponent = {};
+          for (const c of sale.plans[n].snapshot) byComponent[c.componentId] = await readLineCost(tx, req.companyId, { productId: c.componentId });
+          costs.push(kitCost(sale.plans[n].snapshot, byComponent));
+        } else costs.push(await readLineCost(tx, req.companyId, item));
       }
 
       const newInvoice = await tx.invoice.create({
@@ -372,6 +386,7 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
             create: itemsWithTotals.map((i, n) => ({
               ...i,
               costPrice: costs[n],
+              kitComponents: sale.plans[n].snapshot ?? undefined,
               customizationNotes: i.customizationNotes || null,
               customImageUrls: i.customImageUrls || [],
               variantInfo: i.variantInfo || null
@@ -391,6 +406,11 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
       // Registro de inventario de la venta (el stock ya se descontó arriba)
       for (const item of data.items) {
         if (item.productId) {
+          const { kitName, takes } = sale.plans[data.items.indexOf(item)];
+          if (kitName) {
+            for (const t of takes) await tx.inventoryLog.create({ data: { productId: t.productId, userId: req.user.id, type: 'venta', quantity: t.quantity, reason: `Venta de kit «${kitName}»`, referenceId: newInvoice.id, referenceType: 'invoice' } });
+            continue;
+          }
           await tx.inventoryLog.create({
             data: {
               productId: item.productId,
