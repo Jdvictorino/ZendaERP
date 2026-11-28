@@ -7,49 +7,32 @@ vi.mock('../backend/src/middleware/auth.js', () => ({ authenticate: (q, s, n) =>
 vi.mock('../backend/src/routes/alerts.js', () => ({ createAlert: vi.fn() }));
 vi.mock('../backend/src/services/ecfService.js', () => ({ ECF_RECEIVED: ['enviado', 'aceptado'] }));
 
+const { takeSvc, addSvc } = vi.hoisted(() => ({ takeSvc: vi.fn(), addSvc: vi.fn() }));
+vi.mock('../backend/src/services/warehouseStock.js', () => ({ takeStock: takeSvc, addStock: addSvc, defaultWarehouse: async () => ({ id: 'pri' }) }));
+
 const { takeStock, restoreStock, unreturnedLines, validateInvoiceLines } = await import('../backend/src/routes/invoices.js');
 const { checkLinePrice } = await import('../backend/src/services/pricing.js');
 
-function fakeTx(stock = 100) {
-  const p = { name: 'Agua', stock };
+function fakeTx() {
   const logs = [];
-  return {
-    p, logs,
-    product: {
-      updateMany: async ({ where, data }) => {
-        if (data.stock.increment) { p.stock += data.stock.increment; return { count: 1 }; }
-        if (p.stock < where.stock.gte) return { count: 0 };
-        p.stock -= data.stock.decrement; return { count: 1 };
-      },
-      findFirst: async () => p,
-      update: async ({ data }) => { p.stock += data.stock.increment; },
-    },
-    inventoryLog: { create: async ({ data }) => { logs.push(data); } },
-  };
+  return { logs, product: { findMany: async () => [{ id: 'p1' }] }, productVariant: { findMany: async () => [] }, inventoryLog: { create: async ({ data }) => { logs.push(data); } } };
 }
 
 describe('existencias en unidad base', () => {
+  beforeEach(() => { takeSvc.mockReset(); addSvc.mockReset(); });
   it('2 cajas de 24 descuentan 48', async () => {
-    const tx = fakeTx();
-    await takeStock(tx, 'c1', { productId: 'p1', quantity: 2, packagingFactor: 24 });
-    expect(tx.p.stock).toBe(52);
-  });
-  it('una caja que no alcanza se rechaza con la cantidad en unidad base', async () => {
-    const tx = fakeTx(30);
-    await expect(takeStock(tx, 'c1', { productId: 'p1', quantity: 2, packagingFactor: 24 })).rejects.toMatchObject({ status: 409, message: expect.stringContaining('pedido: 48') });
-    expect(tx.p.stock).toBe(30);
+    await takeStock({}, 'pri', { productId: 'p1', quantity: 2, packagingFactor: 24 });
+    expect(takeSvc.mock.calls[0][1].quantity).toBe(48);
   });
   it('app 1.1.x: cantidad 3 sin empaque descuenta 3', async () => {
-    const tx = fakeTx();
-    await takeStock(tx, 'c1', { productId: 'p1', quantity: 3 });
-    expect(tx.p.stock).toBe(97);
+    await takeStock({}, 'pri', { productId: 'p1', quantity: 3 });
+    expect(takeSvc.mock.calls[0][1].quantity).toBe(3);
   });
   it('restoreStock devuelve fracciones y multiplica por el empaque guardado', async () => {
-    const tx = fakeTx(0);
+    const tx = fakeTx();
     await restoreStock(tx, { id: 'i1', items: [{ productId: 'p1', quantity: 2.25, packagingFactor: 1 }] }, 'u1', 'x', 'credit_note');
-    expect(tx.p.stock).toBe(2.25);
     await restoreStock(tx, { id: 'i1', items: [{ productId: 'p1', quantity: 2, packagingFactor: 24 }, { productId: 'p1', quantity: 1 }] }, 'u1', 'x', 'credit_note');
-    expect(tx.p.stock).toBe(2.25 + 48 + 1);
+    expect(addSvc.mock.calls.map(([, x]) => x.quantity)).toEqual([2.25, 48, 1]);
     expect(tx.logs.map((l) => l.quantity)).toEqual([2.25, 48, 1]);
   });
 });

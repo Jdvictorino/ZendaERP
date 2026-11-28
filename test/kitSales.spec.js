@@ -7,6 +7,9 @@ vi.mock('../backend/src/middleware/auth.js', () => ({ authenticate: (q, s, n) =>
 vi.mock('../backend/src/routes/alerts.js', () => ({ createAlert: vi.fn() }));
 vi.mock('../backend/src/services/ecfService.js', () => ({ ECF_RECEIVED: ['enviado', 'aceptado'] }));
 
+const { takeSvc, addSvc } = vi.hoisted(() => ({ takeSvc: vi.fn(), addSvc: vi.fn() }));
+vi.mock('../backend/src/services/warehouseStock.js', () => ({ takeStock: takeSvc, addStock: addSvc, defaultWarehouse: async () => ({ id: 'pri' }) }));
+
 const { kitRestoreLines, planSaleTakes } = await import('../backend/src/services/kits.js');
 const { restoreStock, validateInvoiceLines } = await import('../backend/src/routes/invoices.js');
 
@@ -61,20 +64,20 @@ describe('validateInvoiceLines con kits', () => {
 });
 
 describe('restoreStock con kits', () => {
-  it('devuelve a los componentes según la foto y deja un registro por componente', async () => {
-    const stock = { a: 0, b: 0, p: 0 };
+  const txWith = (alive, logs) => ({ product: { findMany: async () => alive.map((id) => ({ id })) }, productVariant: { findMany: async () => [] }, inventoryLog: { create: async ({ data }) => { logs.push(data); } } });
+  const restored = () => addSvc.mock.calls.map(([, x]) => [x.warehouseId, x.productId, x.quantity]);
+  beforeEach(() => addSvc.mockReset());
+
+  it('devuelve los componentes al almacén de la factura según la foto, con un registro por componente', async () => {
     const logs = [];
-    const tx = { product: { updateMany: async ({ where, data }) => { if (!(where.id in stock)) return { count: 0 }; stock[where.id] += data.stock.increment; return { count: 1 }; } }, inventoryLog: { create: async ({ data }) => { logs.push(data); } } };
-    await restoreStock(tx, { id: 'i', items: [{ productId: 'k', quantity: 3, kitComponents: foto }, { productId: 'p', quantity: 1 }] }, 'u', 'Anulación', 'invoice_cancel');
-    expect(stock).toEqual({ a: 6, b: 3, p: 1 });
+    await restoreStock(txWith(['a', 'b', 'p'], logs), { id: 'i', warehouseId: 'almB', items: [{ productId: 'k', quantity: 3, kitComponents: foto }, { productId: 'p', quantity: 1 }] }, 'u', 'Anulación', 'invoice_cancel');
+    expect(restored()).toEqual([['almB', 'a', 6], ['almB', 'b', 3], ['almB', 'p', 1]]);
     expect(logs.map((l) => l.productId)).toEqual(['a', 'b', 'p']);
   });
   it('salta un componente borrado después de la venta, sin error ni registro', async () => {
-    const stock = { b: 0 };
     const logs = [];
-    const tx = { product: { updateMany: async ({ where, data }) => { if (!(where.id in stock)) return { count: 0 }; stock[where.id] += data.stock.increment; return { count: 1 }; } }, inventoryLog: { create: async ({ data }) => { logs.push(data); } } };
-    await restoreStock(tx, { id: 'i', companyId: 'c', items: [{ productId: 'k', quantity: 1, kitComponents: foto }] }, 'u', 'Anulación', 'invoice_cancel');
-    expect(stock).toEqual({ b: 1 });
+    await restoreStock(txWith(['b'], logs), { id: 'i', companyId: 'c', items: [{ productId: 'k', quantity: 1, kitComponents: foto }] }, 'u', 'Anulación', 'invoice_cancel');
+    expect(restored()).toEqual([['pri', 'b', 1]]);
     expect(logs.map((l) => l.productId)).toEqual(['b']);
   });
 });

@@ -7,70 +7,60 @@ vi.mock('../backend/src/middleware/auth.js', () => ({ authenticate: (q, s, n) =>
 vi.mock('../backend/src/routes/alerts.js', () => ({ createAlert: vi.fn() }));
 vi.mock('../backend/src/services/ecfService.js', () => ({ ECF_RECEIVED: ['enviado', 'aceptado'] }));
 
+const { takeSvc, addSvc } = vi.hoisted(() => ({ takeSvc: vi.fn(), addSvc: vi.fn() }));
+vi.mock('../backend/src/services/warehouseStock.js', () => ({ takeStock: takeSvc, addStock: addSvc, defaultWarehouse: async () => ({ id: 'pri' }) }));
+
 const { takeStock, restoreStock, unreturnedLines, takeNcf, noteVoucher, stockToRestoreOnDelete } = await import('../backend/src/routes/invoices.js');
 
-// Base de datos en memoria con la misma condición que el UPDATE real: solo descuenta si stock >= cantidad
-function fakeTx() {
-  const products = { p1: { name: 'Taza', stock: 2 } };
-  const variants = { v1: { name: 'Roja', stock: 1, productId: 'p1' } };
-  const take = (row, data) => { row.stock -= data.stock.decrement; };
+// tx con los productos y variantes que sobreviven (restoreStock salta lo borrado después de la venta)
+function fakeTx({ products = ['p1'], variants = ['v1'] } = {}) {
+  const logs = [];
   return {
-    products, variants, logs: [],
-    product: {
-      updateMany: async ({ where, data }) => {
-        const p = products[where.id];
-        if (data.stock.increment) { if (!p) return { count: 0 }; p.stock += data.stock.increment; return { count: 1 }; }
-        if (!p || p.stock < where.stock.gte) return { count: 0 };
-        take(p, data); return { count: 1 };
-      },
-      findFirst: async ({ where }) => products[where.id] || null,
-      update: async ({ where, data }) => { products[where.id].stock += data.stock.increment; },
-    },
-    productVariant: {
-      updateMany: async ({ where, data }) => {
-        const v = variants[where.id];
-        if (data.stock.increment) { if (!v) return { count: 0 }; v.stock += data.stock.increment; return { count: 1 }; }
-        if (!v || v.productId !== where.productId || v.stock < where.stock.gte) return { count: 0 };
-        take(v, data); return { count: 1 };
-      },
-      findFirst: async ({ where }) => (variants[where.id] ? { ...variants[where.id], product: products.p1 } : null),
-      update: async ({ where, data }) => { variants[where.id].stock += data.stock.increment; },
-    },
-    inventoryLog: { create: async function ({ data }) { this.parent.logs.push(data); } },
+    logs,
+    product: { findMany: async () => products.map((id) => ({ id })) },
+    productVariant: { findMany: async () => variants.map((id) => ({ id })) },
+    inventoryLog: { create: async ({ data }) => { logs.push(data); } },
   };
 }
 
+beforeEach(() => { takeSvc.mockReset(); addSvc.mockReset(); });
+
 describe('takeStock', () => {
-  it('descuenta mientras alcance y luego rechaza sin dejar negativo', async () => {
-    const tx = fakeTx();
-    await takeStock(tx, 'c1', { productId: 'p1', quantity: 2 });
-    expect(tx.products.p1.stock).toBe(0);
-    await expect(takeStock(tx, 'c1', { productId: 'p1', quantity: 1 })).rejects.toMatchObject({ status: 409, message: expect.stringContaining('Stock insuficiente para "Taza"') });
-    expect(tx.products.p1.stock).toBe(0);
+  it('descuenta en el almacén de la venta, en unidad base', async () => {
+    await takeStock({}, 'almB', { productId: 'p1', quantity: 2, packagingFactor: 12 });
+    expect(takeSvc).toHaveBeenCalledWith({}, { warehouseId: 'almB', productId: 'p1', variantId: null, quantity: 24 });
   });
 
-  it('una línea de variante descuenta la variante, no el producto', async () => {
-    const tx = fakeTx();
-    await takeStock(tx, 'c1', { productId: 'p1', variantId: 'v1', quantity: 1 });
-    expect(tx.variants.v1.stock).toBe(0);
-    expect(tx.products.p1.stock).toBe(2);
-    await expect(takeStock(tx, 'c1', { productId: 'p1', variantId: 'v1', quantity: 1 })).rejects.toThrow('"Taza (Roja)"');
+  it('una línea de variante pasa la variante', async () => {
+    await takeStock({}, 'almB', { productId: 'p1', variantId: 'v1', quantity: 1 });
+    expect(takeSvc).toHaveBeenCalledWith({}, { warehouseId: 'almB', productId: 'p1', variantId: 'v1', quantity: 1 });
   });
 
-  it('un producto que no es de la empresa no se vende', async () => {
-    await expect(takeStock(fakeTx(), 'c1', { productId: 'otro', quantity: 1 })).rejects.toMatchObject({ status: 409, message: 'Uno de los productos del pedido no existe.' });
+  it('propaga el rechazo por existencia insuficiente', async () => {
+    takeSvc.mockRejectedValue(Object.assign(new Error('Stock insuficiente'), { status: 409 }));
+    await expect(takeStock({}, 'almB', { productId: 'p1', quantity: 1 })).rejects.toMatchObject({ status: 409 });
   });
 });
 
 describe('restoreStock', () => {
-  it('devuelve producto y variante y deja el registro en el historial', async () => {
+  it('devuelve al almacén de la factura y deja el registro en el historial', async () => {
     const tx = fakeTx();
-    tx.inventoryLog.parent = tx;
-    const invoice = { id: 'i1', items: [{ productId: 'p1', quantity: 3 }, { productId: 'p1', variantId: 'v1', quantity: 2 }, { productId: null, quantity: 9 }] };
+    const invoice = { id: 'i1', warehouseId: 'almB', items: [{ productId: 'p1', quantity: 3 }, { productId: 'p1', variantId: 'v1', quantity: 2 }, { productId: null, quantity: 9 }] };
     await restoreStock(tx, invoice, 'u1', 'Anulación', 'invoice_cancel');
-    expect(tx.products.p1.stock).toBe(5);
-    expect(tx.variants.v1.stock).toBe(3);
+    expect(addSvc.mock.calls.map(([, x]) => [x.warehouseId, x.variantId ?? null, x.quantity])).toEqual([['almB', null, 3], ['almB', 'v1', 2]]);
     expect(tx.logs).toHaveLength(2);
+  });
+
+  it('una factura vieja (sin almacén) vuelve al Principal', async () => {
+    await restoreStock(fakeTx(), { id: 'i1', warehouseId: null, items: [{ productId: 'p1', quantity: 1 }] }, 'u1', 'x', 'invoice_cancel');
+    expect(addSvc.mock.calls[0][1].warehouseId).toBe('pri');
+  });
+
+  it('salta un producto borrado después de la venta, sin registro', async () => {
+    const tx = fakeTx({ products: [] });
+    await restoreStock(tx, { id: 'i1', items: [{ productId: 'p1', quantity: 1 }] }, 'u1', 'x', 'invoice_cancel');
+    expect(addSvc).not.toHaveBeenCalled();
+    expect(tx.logs).toHaveLength(0);
   });
 });
 
