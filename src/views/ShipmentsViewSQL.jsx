@@ -1,3 +1,4 @@
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 import React, { useState, useMemo, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { useApiCrud } from '../hooks/useApi.js';
@@ -20,9 +21,10 @@ import { printInSandbox } from '../utils/printer.js';
 
 const ShipmentsViewSQL = ({ companyProfile, setView, isMasterUser, currentUserProfile, onProfileUpdate }) => {
   // Fetch data using API hooks
-  const { data: shipmentsRaw, loading: loadingShipments, refetch: refetchShipments } = useApiCrud('/shipments');
+  const [branchId, setBranchId] = useBranchFilter('shipments');
+  const { data: shipmentsRaw, loading: loadingShipments, refetch: refetchShipments } = useApiCrud('/shipments', { params: branchId ? { branchId } : undefined });
   const { data: teamUsersRaw, loading: loadingUsers } = useApiCrud('/users');
-  const { data: invoicesRaw, loading: loadingInvoices } = useApiCrud('/invoices');
+  const { data: invoicesRaw, loading: loadingInvoices } = useApiCrud('/invoices', { params: branchId ? { branchId } : undefined });
   const { data: customersRaw, loading: loadingCustomers } = useApiCrud('/customers');
   
   // Ensure arrays are never null
@@ -701,6 +703,7 @@ const ShipmentsViewSQL = ({ companyProfile, setView, isMasterUser, currentUserPr
       <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center gap-3">
         <h2 className="page-title">Gestión de Envíos</h2>
         <div className="flex flex-wrap items-center gap-2">
+          <BranchFilter value={branchId} onChange={setBranchId} />
           <Button variant="secondary" onClick={downloadCSV} size="md">Exportar CSV</Button>
           <Button 
             variant="primary"

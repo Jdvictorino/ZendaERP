@@ -12,6 +12,7 @@ import EmptyState from '../components/ui/EmptyState.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
 
 const STATUS = { borrador: ['Borrador', 'neutral'], enviada: ['Enviada', 'info'], recibida: ['Recibida', 'success'], cancelada: ['Cancelada', 'neutral'] };
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 const errMsg = (e) => e?.message || e?.error || 'No se pudo completar la acción.';
 const rows = (r) => (Array.isArray(r) ? r : r?.data || []);
 const day = (d) => (d ? new Date(d).toLocaleDateString('es-DO') : '');
@@ -19,6 +20,7 @@ const keyOf = (l) => `${l.productId}:${l.variantId || ''}`;
 
 const NewTransfer = ({ onCancel, onCreated }) => {
     const [warehouses, setWarehouses] = useState([]);
+    const [destinations, setDestinations] = useState([]);
     const [products, setProducts] = useState([]);
     const [from, setFrom] = useState('');
     const [to, setTo] = useState('');
@@ -29,6 +31,8 @@ const NewTransfer = ({ onCancel, onCreated }) => {
     useEffect(() => {
         warehousesApi.list().then((r) => {
             setWarehouses((r?.warehouses || []).filter((w) => w.isActive));
+            // Un usuario de sucursal recibe aparte todos los almacenes que pueden ser destino
+            setDestinations(r?.allWarehouses || (r?.warehouses || []).filter((w) => w.isActive));
             setFrom(r?.workWarehouseId || '');
         }).catch((e) => toast.error(errMsg(e)));
         productsApi.list().then((r) => setProducts(rows(r).filter((p) => p.status !== 'inactive' && !p.isKit))).catch((e) => toast.error(errMsg(e)));
@@ -73,7 +77,7 @@ const NewTransfer = ({ onCancel, onCreated }) => {
                 </Select>
                 <Select aria-label="Destino" value={to} onChange={(e) => setTo(e.target.value)}>
                     <option value="">Destino…</option>
-                    {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                    {destinations.map((w) => <option key={w.id} value={w.id}>{w.branchName ? `${w.name} (${w.branchName})` : w.name}</option>)}
                 </Select>
             </div>
             <Input aria-label="Buscar producto" placeholder="Buscar producto…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -103,14 +107,15 @@ const NewTransfer = ({ onCancel, onCreated }) => {
 const StockTransfersView = ({ currentUserProfile }) => {
     const role = currentUserProfile?.role || 'viewer';
     const canCancel = role === 'admin' || role === 'manager';
+    const [branchId, setBranchId] = useBranchFilter('stock-transfers');
     const [list, setList] = useState([]);
     const [loading, setLoading] = useState(true);
     const [transfer, setTransfer] = useState(null);
     const [creating, setCreating] = useState(false);
 
     const loadList = useCallback(async () => {
-        try { setList(rows(await stockTransfers.list())); } catch (e) { toast.error(errMsg(e)); } finally { setLoading(false); }
-    }, []);
+        try { setList(rows(await stockTransfers.list({ branchId: branchId || undefined }))); } catch (e) { toast.error(errMsg(e)); } finally { setLoading(false); }
+    }, [branchId]);
     useEffect(() => { loadList(); }, [loadList]);
 
     const open = async (id) => {
@@ -171,6 +176,7 @@ const StockTransfersView = ({ currentUserProfile }) => {
         <div className="space-y-4 max-w-3xl mx-auto p-4">
             <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xl font-semibold text-ink flex items-center gap-2"><ArrowLeftRight size={20} /> Transferencias</h2>
+                <BranchFilter value={branchId} onChange={setBranchId} />
                 <Button onClick={() => setCreating(true)}><Plus size={16} className="mr-1" /> Nueva transferencia</Button>
             </div>
             {loading ? <Spinner /> : !list.length ? <EmptyState title="Sin transferencias" description="Mueve existencia de un almacén a otro." /> : (

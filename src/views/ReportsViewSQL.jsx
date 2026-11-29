@@ -10,6 +10,7 @@ import Card, { CardBody } from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import { useApiCrud } from '../hooks/useApi.js';
 import { storedUserIsLimited } from '../hooks/useBranchScope.js';
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 import { loadScript } from '../utils/loadScript.js';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import { baseQuantity, roundQty } from '../utils/units.js';
@@ -106,8 +107,10 @@ function StackedBar({ segments, format, empty }) {
 }
 
 const ReportsViewSQL = ({ companyProfile }) => {
-    const { data: invoicesRaw, loading: loadingInvoices } = useApiCrud('/invoices');
-    const { data: expensesRaw, loading: loadingExpenses } = useApiCrud('/expenses', { autoFetch: !storedUserIsLimited() });
+    const limited = storedUserIsLimited();
+    const [branchId, setBranchId] = useBranchFilter('reports');
+    const { data: invoicesRaw, loading: loadingInvoices } = useApiCrud('/invoices', { params: branchId ? { branchId } : undefined });
+    const { data: expensesRaw, loading: loadingExpenses } = useApiCrud('/expenses', { autoFetch: !limited });
     const { data: productsRaw, loading: loadingProducts } = useApiCrud('/products');
     const { data: customersRaw, loading: loadingCustomers } = useApiCrud('/customers');
 
@@ -451,6 +454,7 @@ const ReportsViewSQL = ({ companyProfile }) => {
                     <h2 className="page-title">Reportes</h2>
                     <p className="page-subtitle first-letter:uppercase">{period.label}</p>
                 </div>
+                <BranchFilter value={branchId} onChange={setBranchId} />
                 <Button variant="secondary" onClick={handleExportFiltered}><Download size={16} className="mr-2" /> Exportar a Excel</Button>
             </div>
 
@@ -554,6 +558,7 @@ const ReportsViewSQL = ({ companyProfile }) => {
                             <StackedBar segments={paymentSegments} format={money} empty="Sin cobros en el período." />
                         </CardBody>
                     </Card>
+                    {!limited && (
                     <Card>
                         <CardBody>
                             <PanelTitle title="ITBIS del período" />
@@ -568,6 +573,7 @@ const ReportsViewSQL = ({ companyProfile }) => {
                             <p className="mt-3 text-xs text-ink-muted">Estimado con las ventas y compras registradas; no sustituye la declaración.</p>
                         </CardBody>
                     </Card>
+                    )}
                 </div>
             </section>
 
@@ -607,19 +613,21 @@ const ReportsViewSQL = ({ companyProfile }) => {
                         <RankedList items={s.team} total={s.revenue} format={money} empty="No hay ventas asignadas a usuarios en el período." />
                     </CardBody>
                 </Card>
+                {!limited && (
                 <Card>
                     <CardBody>
                         <PanelTitle title="Gastos por tipo" aside={s.expenseTotal ? money(s.expenseTotal) : null} />
                         <RankedList items={s.expenses} total={s.expenseTotal} format={money} empty="No hay gastos en el período." barClass="bg-gray-400 dark:bg-gray-500" />
                     </CardBody>
                 </Card>
+                )}
             </section>
 
             <section className="mt-10">
                 <h3 className="text-lg font-semibold text-ink">Detalle</h3>
                 <div className="mt-3 -mx-1 px-1 overflow-x-auto">
                     <div role="tablist" aria-label="Tablas de detalle" className="inline-flex rounded-lg bg-gray-100 dark:bg-gray-800 p-1">
-                        {DETAIL_TABS.map(t => (
+                        {DETAIL_TABS.filter(t => !(limited && t.value === 'profit')).map(t => (
                             <button key={t.value} type="button" role="tab" aria-selected={detailTab === t.value} onClick={() => setDetailTab(t.value)}
                                 className={`h-8 px-3 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${detailTab === t.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft hover:text-ink'}`}>
                                 {t.label}

@@ -19,6 +19,7 @@ export const STATUS = {
     borrador: ['Borrador', 'neutral'], enviada: ['Enviada', 'info'], parcial: ['Recibida parcial', 'warning'],
     recibida: ['Recibida', 'success'], cancelada: ['Cancelada', 'danger']
 };
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 const errMsg = (e) => e?.message || e?.error || 'No se pudo completar la acción.';
 
 const SuggestionGroup = ({ title, lines: initial, needsSupplier, suppliers, onCreate }) => {
@@ -68,6 +69,7 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
     const [tab, setTab] = useState('orders');
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [branchId, setBranchId] = useBranchFilter('purchases');
     const [statusFilter, setStatusFilter] = useState('');
     const [supplierFilter, setSupplierFilter] = useState('');
     const [products, setProducts] = useState([]);
@@ -77,9 +79,9 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
 
     const load = useCallback(async () => {
         try {
-            setOrders(await purchaseOrders.list({ status: statusFilter || undefined, supplierId: supplierFilter || undefined }));
+            setOrders(await purchaseOrders.list({ status: statusFilter || undefined, supplierId: supplierFilter || undefined, branchId: branchId || undefined }));
         } catch (e) { toast.error(errMsg(e)); } finally { setLoading(false); }
-    }, [statusFilter, supplierFilter]);
+    }, [statusFilter, supplierFilter, branchId]);
     useEffect(() => { load(); }, [load]);
 
     useEffect(() => {
@@ -134,6 +136,7 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
         <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <h1 className="text-xl font-semibold text-ink flex items-center gap-2"><ShoppingBag size={22} /> Compras</h1>
+                <BranchFilter value={branchId} onChange={setBranchId} />
                 {canWrite && <Button onClick={() => setModal({ type: 'form' })}><Plus size={16} className="mr-1" /> Nueva orden</Button>}
             </div>
 
