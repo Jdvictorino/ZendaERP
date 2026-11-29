@@ -40,11 +40,12 @@ export function warehouseBlockers({ isDefault, type, stockRows, sentTransfers, o
   return out;
 }
 
-export function branchBlockers({ isDefault, activeWarehouses, users = 0, openShifts = 0 }) {
+export function branchBlockers({ isDefault, activeWarehouses, users = 0, openShifts = 0, registers = 0 }) {
   const out = [];
   if (isDefault) out.push('La sucursal Principal no se puede desactivar.');
   if (activeWarehouses) out.push('La sucursal tiene almacenes activos; desactívalos primero.');
-  if (users) out.push(`La sucursal tiene ${users} usuarios asignados; cámbialos de sucursal primero.`);
+  if (users) out.push(`La sucursal tiene ${users} ${users === 1 ? 'usuario asignado' : 'usuarios asignados'}; cámbialos de sucursal primero.`);
   if (openShifts) out.push('La sucursal tiene turnos de caja abiertos; ciérralos primero.');
+  if (registers) out.push('Hay cajas asignadas a esta sucursal; cámbialas en Ajustes primero.');
   return out;
 }

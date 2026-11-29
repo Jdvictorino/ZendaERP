@@ -6,6 +6,7 @@ import { authenticate, authorize } from '../middleware/auth.js';
 import { createAlert } from './alerts.js';
 import { normalizeSupplierId, legacySupplierId, SUPPLIER_TYPES } from '../services/supplierId.js';
 import { httpError } from '../services/ncfService.js';
+import { isLimited } from '../services/branchScope.js';
 
 const router = Router();
 router.use(authenticate);
@@ -68,10 +69,8 @@ router.get('/:id', async (req, res, next) => {
       where: { id: req.params.id, companyId: req.companyId },
       include: {
         products: { select: { id: true, name: true, stock: true } },
-        expenses: {
-          orderBy: { invoiceDate: 'desc' },
-          take: 20
-        }
+        // Los gastos son información financiera: no se muestran a usuarios de sucursal
+        ...(isLimited(req.user) ? {} : { expenses: { orderBy: { invoiceDate: 'desc' }, take: 20 } })
       }
     });
 

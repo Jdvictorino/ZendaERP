@@ -45,6 +45,8 @@ describe('branchBlockers', () => {
     expect(branchBlockers({ isDefault: false, activeWarehouses: 2 })[0]).toMatch(/almacenes activos/);
     expect(branchBlockers({ isDefault: false, activeWarehouses: 0 })).toEqual([]);
     expect(branchBlockers({ isDefault: false, activeWarehouses: 0, users: 2 })[0]).toMatch(/2 usuarios asignados/);
+    expect(branchBlockers({ isDefault: false, activeWarehouses: 0, users: 1 })[0]).toMatch(/1 usuario asignado;/);
+    expect(branchBlockers({ isDefault: false, activeWarehouses: 0, registers: 1 })[0]).toMatch(/Hay cajas asignadas a esta sucursal/);
     expect(branchBlockers({ isDefault: false, activeWarehouses: 0, openShifts: 1 })[0]).toMatch(/turnos de caja abiertos/);
   });
 });

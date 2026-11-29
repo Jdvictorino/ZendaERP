@@ -241,7 +241,7 @@ router.delete('/sequences/:id', manageEcf, async (req, res, next) => {
 // =============================================
 
 /** GET /api/ecf/documents — Listar documentos e-CF */
-router.get('/documents', async (req, res, next) => {
+router.get('/documents', denyLimited, async (req, res, next) => {
   try {
     const { page = 1, limit = 20, status, tipoEcf, desde, hasta } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -326,7 +326,7 @@ router.post('/emit', manageEcf, async (req, res, next) => {
 });
 
 /** GET /api/ecf/status/:id — Consultar estado DGII de un documento */
-router.get('/status/:id', async (req, res, next) => {
+router.get('/status/:id', denyLimited, async (req, res, next) => {
   try {
     const result = await ecfService.checkTrackIdStatus(req.params.id, req.companyId);
     await ecfService.syncInvoiceWithEcf(req.params.id); // si la DGII lo rechazó, la factura deja de contar como facturada
@@ -352,7 +352,7 @@ router.post('/retry/:id', manageEcf, async (req, res, next) => {
 // =============================================
 
 /** GET /api/ecf/dashboard — Estadísticas del dashboard */
-router.get('/dashboard', async (req, res, next) => {
+router.get('/dashboard', denyLimited, async (req, res, next) => {
   try {
     const companyId = req.companyId;
 

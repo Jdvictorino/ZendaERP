@@ -61,12 +61,15 @@ router.put('/branches/:id', authorize(...staff), async (req, res, next) => {
       await lockRow(tx, 'branches', req.params.id, req.companyId, 'Sucursal');
       const cur = await tx.branch.findFirst({ where: { id: req.params.id, companyId: req.companyId } });
       if (data.isActive === false && cur.isActive) {
-        const [activeWarehouses, users, openShifts] = await Promise.all([
+        const [activeWarehouses, users, openShifts, company] = await Promise.all([
           tx.warehouse.count({ where: { branchId: cur.id, isActive: true } }),
           tx.user.count({ where: { branchId: cur.id } }),
-          tx.cashShift.count({ where: { branchId: cur.id, status: 'open' } })
+          tx.cashShift.count({ where: { branchId: cur.id, status: 'open' } }),
+          tx.company.findUnique({ where: { id: req.companyId }, select: { settings: true } })
         ]);
-        const blockers = branchBlockers({ isDefault: cur.isDefault, activeWarehouses, users, openShifts });
+        // shortcut: las cajas viven en el JSON de ajustes (no hay tabla); se cuentan leyéndolo
+        const registers = (company?.settings?.cash?.registers || []).filter((r) => r?.branchId === cur.id).length;
+        const blockers = branchBlockers({ isDefault: cur.isDefault, activeWarehouses, users, openShifts, registers });
         if (blockers.length) throw bad(blockers.join(' '), 409);
       }
       return tx.branch.update({ where: { id: cur.id }, data: { name: data.name, address: data.address === null ? Prisma.JsonNull : data.address, phone: data.phone, isActive: data.isActive } });

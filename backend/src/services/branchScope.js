@@ -25,6 +25,13 @@ export function denyLimited(req, res, next) {
   next();
 }
 
+// Regla de sucursal de un usuario: 'error' (el cliente pidió un almacén de otra sucursal), 'clear' (cambió la sucursal y su
+// almacén ya no corresponde) o 'keep'. warehouseBranchId es la sucursal del almacén (undefined si no existe).
+export function branchWarehouseDecision({ branchId, warehouseId, warehouseBranchId, warehouseRequested }) {
+  if (!branchId || !warehouseId || warehouseBranchId === branchId) return 'keep';
+  return warehouseRequested ? 'error' : 'clear';
+}
+
 export async function branchOfWarehouse(tx, warehouseId) {
   if (!warehouseId) return null;
   const w = await tx.warehouse.findFirst({ where: { id: warehouseId }, select: { branchId: true } });

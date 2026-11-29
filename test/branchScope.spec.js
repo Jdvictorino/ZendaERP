@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 
 vi.mock('../backend/src/db.js', () => ({ default: {} }));
 
-const { isLimited, branchScope, scopeWhere, assertInScope, denyLimited, branchOfWarehouse, workWarehouseForBranch } = await import('../backend/src/services/branchScope.js');
+const { isLimited, branchScope, scopeWhere, assertInScope, denyLimited, branchOfWarehouse, workWarehouseForBranch, branchWarehouseDecision } = await import('../backend/src/services/branchScope.js');
 const { resolveWarehouse } = await import('../backend/src/services/warehouseStock.js');
 
 const W = {
@@ -94,6 +94,21 @@ describe('almacenes por sucursal', () => {
   it('workWarehouseForBranch: primer normal activo por nombre', async () => {
     expect((await workWarehouseForBranch(tx, 'c1', 'b2')).id).toBe('sur2');
     expect(await workWarehouseForBranch(tx, 'c1', 'b3')).toBeNull();
+  });
+});
+
+describe('branchWarehouseDecision', () => {
+  const base = { branchId: 'b2', warehouseId: 'w', warehouseBranchId: 'b2', warehouseRequested: false };
+  it('mantiene si el almacén es de la sucursal, o si falta sucursal o almacén', () => {
+    expect(branchWarehouseDecision(base)).toBe('keep');
+    expect(branchWarehouseDecision({ ...base, branchId: null, warehouseBranchId: 'b1' })).toBe('keep');
+    expect(branchWarehouseDecision({ ...base, warehouseId: null })).toBe('keep');
+  });
+  it('error si el cliente pidió un almacén de otra sucursal', () => {
+    expect(branchWarehouseDecision({ ...base, warehouseBranchId: 'b1', warehouseRequested: true })).toBe('error');
+  });
+  it('quita el almacén si solo cambió la sucursal', () => {
+    expect(branchWarehouseDecision({ ...base, warehouseBranchId: 'b1' })).toBe('clear');
   });
 });
 

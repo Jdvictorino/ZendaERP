@@ -709,7 +709,6 @@ model CashShift {
   movements CashMovement[]
 
   @@index([companyId, branchId])
-
   @@map("cash_shifts")
 }
 

@@ -85,7 +85,7 @@ export const linkedExpenseChanged = (existing, data) =>
 /**
  * GET /api/expenses
  */
-router.get('/', async (req, res, next) => {
+router.get('/', denyLimited, async (req, res, next) => {
   try {
     const { supplierId, from, to, page = 1, limit } = req.query;
     // Sin ?limit se devuelve la lista completa: las pantallas (caja, reportes, 607) necesitan todos los registros
@@ -131,7 +131,7 @@ router.get('/', async (req, res, next) => {
 /**
  * GET /api/expenses/:id
  */
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', denyLimited, async (req, res, next) => {
   try {
     const expense = await prisma.expense.findFirst({
       where: { id: req.params.id, companyId: req.companyId },
@@ -253,7 +253,7 @@ router.put('/:id', authorize(...rolesFor('finance-expenses')), denyLimited, asyn
 /**
  * DELETE /api/expenses/:id
  */
-router.delete('/:id', authorize('admin', 'manager'), async (req, res, next) => {
+router.delete('/:id', authorize('admin', 'manager'), denyLimited, async (req, res, next) => {
   try {
     const existing = await prisma.expense.findFirst({
       where: { id: req.params.id, companyId: req.companyId }
@@ -291,7 +291,7 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res, next) => {
  * GET /api/expenses/report/606
  * Reporte 606 para DGII
  */
-router.get('/report/606', async (req, res, next) => {
+router.get('/report/606', denyLimited, async (req, res, next) => {
   try {
     const { year, month } = req.query;
 

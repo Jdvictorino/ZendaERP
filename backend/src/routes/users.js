@@ -7,6 +7,7 @@ import { normalizeEmail } from '../services/authService.js';
 import { nextEmployeeId } from '../services/employeeNumber.js';
 import { PASSWORD_MIN } from '../services/security.js';
 import { hashPin } from '../services/pin.js';
+import { branchWarehouseDecision } from '../services/branchScope.js';
 
 const router = Router();
 router.use(authenticate);
@@ -53,8 +54,8 @@ async function branchRules(companyId, data, current = {}) {
   const warehouseId = data.warehouseId !== undefined ? data.warehouseId : current.warehouseId;
   if (!branchId || !warehouseId) return {};
   const w = await prisma.warehouse.findFirst({ where: { id: warehouseId, companyId }, select: { branchId: true } });
-  if (w?.branchId === branchId) return {};
-  return data.warehouseId ? { error: 'Almacén no válido' } : { warehouseId: null };
+  const d = branchWarehouseDecision({ branchId, warehouseId, warehouseBranchId: w?.branchId, warehouseRequested: !!data.warehouseId });
+  return d === 'error' ? { error: 'Almacén no válido' } : d === 'clear' ? { warehouseId: null } : {};
 }
 
 /**
