@@ -6,6 +6,7 @@ import { z } from 'zod';
 import prisma from '../db.js';
 import { rolesFor } from '../permissions.js';
 import { authenticate, authorize, optionalAuth } from '../middleware/auth.js';
+import { branchScope, scopeWhere, isLimited } from '../services/branchScope.js';
 
 const router = Router();
 
@@ -53,7 +54,7 @@ router.get('/', authenticate, async (req, res, next) => {
   try {
     const { status, from, to } = req.query;
     
-    const where = { companyId: req.companyId };
+    const where = { companyId: req.companyId, ...scopeWhere(await branchScope(req)) };
     if (status) where.status = status;
     if (from || to) {
       where.createdAt = {};
@@ -111,7 +112,7 @@ router.get('/public/:token', async (req, res, next) => {
 router.get('/:id', authenticate, async (req, res, next) => {
   try {
     const shipment = await prisma.shipment.findFirst({
-      where: { id: req.params.id, companyId: req.companyId },
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
       include: {
         invoice: {
           include: {
@@ -146,7 +147,7 @@ router.post('/', authenticate, authorize(...rolesFor('shipments')), async (req, 
     // Si viene invoiceId, verificar que existe
     if (invoiceId) {
       invoice = await prisma.invoice.findFirst({
-        where: { id: invoiceId, companyId: req.companyId }
+        where: { id: invoiceId, companyId: req.companyId, ...scopeWhere(await branchScope(req)) }
       });
       if (!invoice) {
         return res.status(404).json({ error: 'Factura no encontrada' });
@@ -174,6 +175,7 @@ router.post('/', authenticate, authorize(...rolesFor('shipments')), async (req, 
     const shipment = await prisma.shipment.create({
       data: {
         companyId: req.companyId,
+        branchId: invoice ? invoice.branchId : (isLimited(req.user) ? req.user.branchId : null),
         invoiceId: invoiceId || null,
         orderNumber: data.orderNumber || data.orderId || null,
         orderId: data.orderId || null,
@@ -227,6 +229,12 @@ router.patch('/:id/status', authenticate, authorize(...rolesFor('shipments')), a
       updateData.deliveredAt = new Date();
     }
 
+    const found = await prisma.shipment.findFirst({
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
+      select: { id: true }
+    });
+    if (!found) return res.status(404).json({ error: 'Envío no encontrado' });
+
     const shipment = await prisma.shipment.update({
       where: { id: req.params.id },
       data: updateData
@@ -257,7 +265,7 @@ router.post('/confirm-delivery', optionalAuth, async (req, res, next) => {
       where: token ? { deliveryToken: String(token) } : { invoiceId }
     });
 
-    if (!canConfirmDelivery({ shipment, token, user: req.user })) {
+    if (!canConfirmDelivery({ shipment, token, user: req.user }) || (!token && isLimited(req.user) && shipment.branchId !== req.user.branchId)) {
       return res.status(404).json({ error: 'Envío no encontrado' });
     }
 
@@ -298,7 +306,7 @@ router.post('/confirm-delivery', optionalAuth, async (req, res, next) => {
 router.delete('/:id', authenticate, authorize('admin', 'manager'), async (req, res, next) => {
   try {
     const shipment = await prisma.shipment.findFirst({
-      where: { id: req.params.id, companyId: req.companyId }
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) }
     });
 
     if (!shipment) {
@@ -331,7 +339,7 @@ router.delete('/:id', authenticate, authorize('admin', 'manager'), async (req, r
 router.put('/:id', authenticate, authorize(...rolesFor('shipments')), async (req, res, next) => {
   try {
     const shipment = await prisma.shipment.findFirst({
-      where: { id: req.params.id, companyId: req.companyId }
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) }
     });
 
     if (!shipment) {
@@ -386,7 +394,7 @@ router.patch('/:id/assign', authenticate, authorize('admin', 'manager'), async (
     const { driverId } = req.body;
     
     const shipment = await prisma.shipment.findFirst({
-      where: { id: req.params.id, companyId: req.companyId }
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) }
     });
 
     if (!shipment) {

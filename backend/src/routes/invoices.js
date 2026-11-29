@@ -22,11 +22,12 @@ import { discountedAmounts } from '../services/ecfXmlBuilder.js';
 import { isTaxExempt, todayRD, voucherError } from '../services/tax.js';
 import { baseQuantity, quantityError, roundQty, formatQty, unitOf } from '../services/units.js';
 import { allowedDiscountPercent, categoryDiscount, anyLineFromCategory, checkLinePrice, couponCap, creditExceeded } from '../services/pricing.js';
-import { denyLimited } from '../services/branchScope.js';
+import { branchOfWarehouse, branchScope, denyLimited, scopeWhere } from '../services/branchScope.js';
 
 export { takeNcf };
 
 const router = Router();
+const BRANCH_SELECT = { select: { id: true, name: true, address: true, phone: true } };
 router.use(authenticate);
 
 // El e-CF de la factura que recibió la DGII: su id basta para pedir el QR al imprimir (GET /ecf/documents/:id)
@@ -149,7 +150,7 @@ router.get('/', async (req, res, next) => {
     // Sin ?limit se devuelve la lista completa: las pantallas (caja, reportes, 607) necesitan todos los registros
     const take = limit ? parseInt(limit) : undefined;
     
-    const where = { companyId: req.companyId };
+    const where = { companyId: req.companyId, ...scopeWhere(await branchScope(req)) };
     if (status) where.status = status;
     if (customerId) where.customerId = customerId;
     if (from || to) {
@@ -163,6 +164,7 @@ router.get('/', async (req, res, next) => {
         where,
         include: {
           customer: { select: { id: true, name: true, rnc: true } },
+          branch: BRANCH_SELECT,
           items: {
             include: {
               product: { select: { id: true, name: true, code: true, sku: true, unit: true, allowFractions: true } }
@@ -205,7 +207,7 @@ router.get('/', async (req, res, next) => {
 router.get('/credit-notes', async (req, res, next) => {
   try {
     const { from, to } = req.query;
-    const where = { companyId: req.companyId };
+    const where = { companyId: req.companyId, invoice: scopeWhere(await branchScope(req)) };
     if (from || to) {
       where.createdAt = {};
       if (from) where.createdAt.gte = new Date(`${from}T00:00:00-04:00`); // hora de RD
@@ -236,7 +238,7 @@ router.get('/credit-notes', async (req, res, next) => {
 router.get('/:id/reminders', authorize(...rolesFor('finance-accounts-receivable')), denyLimited, async (req, res, next) => {
   try {
     res.json(await prisma.collectionReminder.findMany({
-      where: { invoiceId: req.params.id, companyId: req.companyId },
+      where: { invoiceId: req.params.id, companyId: req.companyId, invoice: scopeWhere(await branchScope(req)) },
       orderBy: { createdAt: 'desc' },
     }));
   } catch (error) {
@@ -250,9 +252,10 @@ router.get('/:id/reminders', authorize(...rolesFor('finance-accounts-receivable'
 router.get('/:id', async (req, res, next) => {
   try {
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId },
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
       include: {
         customer: true,
+        branch: BRANCH_SELECT,
         user: { select: { firstName: true, lastName: true } },
         items: {
           include: {
@@ -345,6 +348,8 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
       const nextNumber = lastInvoice ? parseInt(lastInvoice.orderNumber.replace(/\D/g, '')) + 1 : 1;
       const orderNumber = `ORD-${String(nextNumber).padStart(6, '0')}`;
       const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
+      const branchId = (await branchOfWarehouse(tx, warehouse.id))
+        ?? (await tx.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
 
       // Primero se descuenta la existencia y luego se lee el costo: así una recepción simultánea no deja un costo viejo
       const costs = [];
@@ -367,6 +372,7 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
           companyId: req.companyId,
           userId: req.user.id,
           warehouseId: warehouse.id,
+          branchId,
           customerId: data.customerId,
           customerName: data.customerName,
           customerRnc: data.customerRnc,
@@ -465,7 +471,7 @@ router.patch('/:id/status', authorize(...rolesFor('orders', 'invoices')), async 
     const { status } = req.body;
 
     const existing = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId }
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) }
     });
     if (!existing) {
       return res.status(404).json({ error: 'Factura no encontrada' });
@@ -528,7 +534,7 @@ const sendCreditNoteEcf = (reserved, args) => reserved
 router.put('/:id', authorize(...rolesFor('orders', 'invoices')), async (req, res, next) => {
   try {
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId },
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
       include: { items: true }
     });
     if (!invoice) {
@@ -625,7 +631,7 @@ router.put('/:id', authorize(...rolesFor('orders', 'invoices')), async (req, res
 router.post('/:id/early-payment', authorize(...rolesFor('orders', 'invoices')), async (req, res, next) => {
   try {
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId },
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
       include: { items: { include: { packaging: true, product: { select: { allowFractions: true, unit: true } } } }, creditNotes: { select: { kind: true, amount: true, items: true } } }
     });
     if (!invoice) return res.status(404).json({ error: 'Factura no encontrada' });
@@ -762,7 +768,7 @@ router.post('/:id/cancel', authorize('admin', 'manager'), async (req, res, next)
     const { reason } = req.body;
 
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId },
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
       include: { items: true, creditNotes: { select: { items: true } } }
     });
     if (!invoice) {
@@ -802,7 +808,7 @@ router.post('/:id/credit-note', authorize('admin', 'manager'), async (req, res, 
     }
 
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId },
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
       include: { items: { include: { packaging: true, product: { select: { allowFractions: true, isKit: true, unit: true } } } }, creditNotes: { select: { amount: true, items: true } } }
     });
     if (!invoice) {
@@ -864,7 +870,7 @@ router.post('/:id/debit-note', authorize('admin', 'manager'), async (req, res, n
     }
 
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId },
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
       include: { items: { include: { packaging: true, product: { select: { unit: true } } } } }
     });
     if (!invoice) {
@@ -912,7 +918,7 @@ export const stockToRestoreOnDelete = (invoice) =>
 router.delete('/:id', authorize('admin', 'manager'), async (req, res, next) => {
   try {
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId },
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
       include: { items: true, creditNotes: { select: { items: true } }, _count: { select: { ecfDocuments: true } } }
     });
     if (!invoice) {
