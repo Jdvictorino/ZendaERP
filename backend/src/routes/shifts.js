@@ -4,6 +4,8 @@ import prisma from '../db.js';
 import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { requireApproval } from '../services/approvals.js';
+import { branchScope, scopeWhere, isLimited } from '../services/branchScope.js';
+import { shiftBranch } from '../services/branchDocs.js';
 
 const router = Router();
 router.use(authenticate);
@@ -25,10 +27,11 @@ function shiftPayments(invoices, from, shiftId, to = new Date()) {
   }
   return totals;
 }
-// Un cobro dentro del turno actualiza la factura, así que basta con las tocadas desde la apertura
+// Un cobro dentro del turno actualiza la factura, así que basta con las tocadas desde la apertura.
+// Sin alcance de sucursal: los cobros ya van atados al turno por shiftId, y la factura puede ser de otra sucursal.
 const shiftInvoices = (companyId, from) => prisma.invoice.findMany({
   where: { companyId, updatedAt: { gte: from }, status: { notIn: VOID_STATUSES } },
-  select: { id: true, orderNumber: true, invoiceNumber: true, customerName: true, total: true, paymentMethod: true, amountPaid: true, status: true, date: true, billedDate: true, payments: true }
+  select: { id: true, orderNumber: true, invoiceNumber: true, customerName: true, total: true, paymentMethod: true, amountPaid: true, status: true, date: true, billedDate: true, branchId: true, payments: true }
 });
 
 /**
@@ -39,7 +42,7 @@ router.get('/', async (req, res, next) => {
   try {
     const { status, registerId, from, to } = req.query;
     
-    const where = { companyId: req.companyId };
+    const where = { companyId: req.companyId, ...scopeWhere(await branchScope(req)) };
     if (status) where.status = status;
     if (registerId) where.registerId = registerId;
     if (from || to) {
@@ -73,7 +76,8 @@ router.get('/current', async (req, res, next) => {
     
     const where = { 
       companyId: req.companyId,
-      status: 'open'
+      status: 'open',
+      ...scopeWhere(await branchScope(req))
     };
     if (registerId) where.registerId = registerId;
 
@@ -110,6 +114,14 @@ router.post('/open', authorize(...rolesFor('orders', 'finance-cash-shifts')), as
     const approverId = await requireApproval(req, res, 'shift_open');
     if (approverId === false) return;
 
+    const company = await prisma.company.findUnique({ where: { id: req.companyId }, select: { settings: true } });
+    const defaultBranchId = (await prisma.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
+    const branchId = shiftBranch({ settings: company?.settings, registerId, userBranchId: req.user.branchId, defaultBranchId });
+    // Un usuario de sucursal solo abre cajas de su sucursal
+    if (isLimited(req.user) && branchId !== req.user.branchId) {
+      return res.status(403).json({ error: 'Esa caja no pertenece a tu sucursal' });
+    }
+
     // Verificar que no haya turno abierto en esa caja
     const existingOpen = await prisma.cashShift.findFirst({
       where: {
@@ -127,6 +139,7 @@ router.post('/open', authorize(...rolesFor('orders', 'finance-cash-shifts')), as
       data: {
         companyId: req.companyId,
         userId: req.user.id,
+        branchId,
         registerId,
         openingAmount: openingAmount || 0,
         notes: await withApprover(notes, approverId),
@@ -152,7 +165,7 @@ router.post('/:id/close', authorize(...rolesFor('orders', 'finance-cash-shifts')
     const { closingAmount, notes } = req.body;
 
     const shift = await prisma.cashShift.findFirst({
-      where: { id: req.params.id, companyId: req.companyId }
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) }
     });
 
     if (!shift) {
@@ -221,7 +234,7 @@ router.post('/:id/movement', authorize(...rolesFor('orders', 'finance-cash-shift
     }
 
     const shift = await prisma.cashShift.findFirst({
-      where: { id: req.params.id, companyId: req.companyId }
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) }
     });
 
     if (!shift) {
@@ -255,7 +268,7 @@ router.post('/:id/movement', authorize(...rolesFor('orders', 'finance-cash-shift
 router.delete('/:id', authorize('admin'), async (req, res, next) => {
   try {
     const shift = await prisma.cashShift.findFirst({
-      where: { id: req.params.id, companyId: req.companyId }
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) }
     });
 
     if (!shift) {
@@ -284,10 +297,12 @@ router.delete('/:id', authorize('admin'), async (req, res, next) => {
 router.get('/closings', async (req, res, next) => {
   try {
     const { from, to } = req.query;
+    const scope = await branchScope(req);
     
     const where = { 
       companyId: req.companyId,
-      status: 'closed'
+      status: 'closed',
+      ...scopeWhere(scope)
     };
     
     if (from || to) {
@@ -311,7 +326,8 @@ router.get('/closings', async (req, res, next) => {
       const end = shift.closedAt || new Date();
       const touched = await shiftInvoices(req.companyId, shift.openedAt);
       const { efectivo: totalEfectivo, tarjeta: totalTarjeta } = shiftPayments(touched, shift.openedAt, shift.id, end);
-      const invoices = touched.filter(i => i.date >= shift.openedAt && i.date <= end);
+      // Solo la lista que se muestra va por sucursal; los totales nunca
+      const invoices = touched.filter(i => i.date >= shift.openedAt && i.date <= end && (!shift.branchId || i.branchId === shift.branchId));
 
       const totalMovimientos = shift.movements.reduce((sum, m) => {
         return m.type === 'entrada' ? sum + Number(m.amount) : sum - Number(m.amount);
@@ -369,7 +385,7 @@ router.post('/:id/sign', authorize('admin', 'manager'), async (req, res, next) =
     }
 
     const shift = await prisma.cashShift.findFirst({
-      where: { id: req.params.id, companyId: req.companyId }
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) }
     });
 
     if (!shift) {
@@ -400,6 +416,8 @@ router.post('/:id/sign', authorize('admin', 'manager'), async (req, res, next) =
 router.post('/daily-close', authorize(...rolesFor('orders', 'finance-cash-shifts')), async (req, res, next) => {
   try {
     const { totals, invoiceIds, movementData, manualCashCount, lastMinuteExpenses } = req.body;
+    // Quien ve todo, sin ?branchId=, deja el cierre de toda la empresa (branchId null)
+    const scope = await branchScope(req);
 
     // Crear el cierre como un shift cerrado con datos adicionales
     const closingShift = await prisma.$transaction(async (tx) => {
@@ -408,6 +426,7 @@ router.post('/daily-close', authorize(...rolesFor('orders', 'finance-cash-shifts
         data: {
           companyId: req.companyId,
           userId: req.user.id,
+          branchId: scope,
           status: 'closed',
           openingAmount: 0,
           closingAmount: manualCashCount || 0,

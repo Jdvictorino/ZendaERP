@@ -6,6 +6,7 @@ import { authenticate, authorize } from '../middleware/auth.js';
 import { quantityError } from '../services/units.js';
 import { resolveWarehouse, defaultWarehouse, addStock, takeStock, stockIn } from '../services/warehouseStock.js';
 import { countLinesFor, overlapError, maskCount, reviewLines, planApply, splitCounted } from '../services/inventoryCounts.js';
+import { denyLimited, branchScope, scopeWhere, assertInScope } from '../services/branchScope.js';
 
 const router = Router();
 router.use(authenticate);
@@ -54,6 +55,7 @@ async function lockCount(tx, req, expected) {
   const rows = await tx.$queryRaw`SELECT id FROM inventory_counts WHERE id = ${req.params.id} AND "companyId" = ${req.companyId} FOR UPDATE`;
   if (!rows.length) throw bad('Conteo no encontrado', 404);
   const count = await tx.inventoryCount.findFirst({ where: { id: req.params.id, companyId: req.companyId } });
+  assertInScope(count, await branchScope(req, tx), 'Conteo no encontrado');
   if (!expected.includes(count.status)) {
     throw bad(`El conteo ya no está ${expected.map((s) => STATE_LABEL[s]).join(' ni ')}`, 409);
   }
@@ -63,7 +65,7 @@ async function lockCount(tx, req, expected) {
 router.get('/', authorize(...rolesFor('inventory-counts')), async (req, res, next) => {
   try {
     const counts = await prisma.inventoryCount.findMany({
-      where: { companyId: req.companyId },
+      where: { companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
       select: { id: true, number: true, name: true, status: true, createdAt: true, appliedAt: true, warehouseId: true, warehouse: { select: { name: true } }, lines: { select: { countedQty: true } } },
       orderBy: { number: 'desc' }
     });
@@ -72,7 +74,7 @@ router.get('/', authorize(...rolesFor('inventory-counts')), async (req, res, nex
 });
 
 // Antes de /:id para que "applied" no se lea como un id
-router.get('/applied', authorize(...rolesFor('finance-accounting', 'products')), async (req, res, next) => {
+router.get('/applied', authorize(...rolesFor('finance-accounting', 'products')), denyLimited, async (req, res, next) => {
   try {
     const counts = await prisma.inventoryCount.findMany({
       where: { companyId: req.companyId, status: 'aplicado' },
@@ -90,6 +92,7 @@ router.get('/:id', authorize(...rolesFor('inventory-counts')), async (req, res, 
       include: { lines: { include: lineInclude }, warehouse: { select: { name: true } } }
     });
     if (!count) throw bad('Conteo no encontrado', 404);
+    assertInScope(count, await branchScope(req), 'Conteo no encontrado');
     const lines = count.lines.map(flatLine).sort((a, b) => a.name.localeCompare(b.name, 'es'));
     let out = flatCount(count, lines);
     if (count.status === 'en_revision' && canSeeCosts(req.user.role)) {
@@ -123,7 +126,7 @@ router.post('/', authorize(...rolesFor('inventory-counts')), async (req, res, ne
       const { _max } = await tx.inventoryCount.aggregate({ where: { companyId: req.companyId }, _max: { number: true } });
       const made = await tx.inventoryCount.create({
         data: {
-          companyId: req.companyId, number: (_max.number || 0) + 1, name: data.name, scope: data.scope, warehouseId: warehouse.id, createdById: req.user.id,
+          companyId: req.companyId, number: (_max.number || 0) + 1, name: data.name, scope: data.scope, warehouseId: warehouse.id, branchId: warehouse.branchId, createdById: req.user.id,
         }
       });
       await tx.inventoryCountLine.createMany({ data: newLines.map((l) => ({ ...l, countId: made.id })) });

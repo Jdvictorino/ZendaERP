@@ -6,6 +6,8 @@ import prisma from '../db.js';
 import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { averageCost, nextStatus, orderTotals, planInvoice, planReceipt, purchaseSuggestions, normalizeCharges, validateCharges, validateOrderLines } from '../services/purchases.js';
+import { denyLimited, branchScope, scopeWhere } from '../services/branchScope.js';
+import { branchStock } from '../services/branchStock.js';
 
 const router = Router();
 router.use(authenticate);
@@ -55,7 +57,7 @@ const detailInclude = {
 router.get('/', authorize(...rolesFor('purchases-view')), async (req, res, next) => {
   try {
     const { status, supplierId } = req.query;
-    const where = { companyId: req.companyId };
+    const where = { companyId: req.companyId, ...scopeWhere(await branchScope(req)) };
     if (status) where.status = String(status);
     if (supplierId) where.supplierId = String(supplierId);
     const orders = await prisma.purchaseOrder.findMany({
@@ -73,9 +75,19 @@ router.get('/suggestions', authorize(...rolesFor('purchases')), async (req, res,
       where: { companyId: req.companyId, status: 'active', isKit: false, minStock: { gt: 0 } },
       select: { id: true, name: true, unit: true, supplierId: true, minStock: true, maxStock: true, stock: true, costPrice: true, status: true, _count: { select: { variants: true } } }
     });
-    const products = rows.map(({ _count, ...p }) => ({ ...p, hasVariants: _count.variants > 0 }));
+    let products = rows.map(({ _count, ...p }) => ({ ...p, hasVariants: _count.variants > 0 }));
+    // Con vista de sucursal: existencia de sus almacenes normales y solo las órdenes de esa sucursal
+    const scope = await branchScope(req);
+    if (scope) {
+      const whIds = (await prisma.warehouse.findMany({ where: { companyId: req.companyId, branchId: scope, type: 'normal' }, select: { id: true } })).map((w) => w.id);
+      const sums = branchStock(await prisma.warehouseStock.findMany({
+        where: { warehouseId: { in: whIds }, productId: { in: products.map((p) => p.id) }, variantId: null },
+        select: { warehouseId: true, productId: true, variantId: true, quantity: true }
+      }), whIds);
+      products = products.map((p) => ({ ...p, stock: sums.get(`${p.id}:`) ?? 0 }));
+    }
     const items = await prisma.purchaseOrderItem.findMany({
-      where: { productId: { in: products.map((p) => p.id) }, purchaseOrder: { companyId: req.companyId } },
+      where: { productId: { in: products.map((p) => p.id) }, purchaseOrder: { companyId: req.companyId, ...scopeWhere(scope) } },
       select: { productId: true, quantity: true, receivedQuantity: true, packagingId: true, packagingName: true, packagingFactor: true, purchaseOrder: { select: { status: true } } },
       orderBy: [{ purchaseOrder: { createdAt: 'desc' } }, { id: 'desc' }]
     });
@@ -105,7 +117,7 @@ router.get('/suggestions', authorize(...rolesFor('purchases')), async (req, res,
 
 router.get('/:id', authorize(...rolesFor('purchases-view')), async (req, res, next) => {
   try {
-    const order = await prisma.purchaseOrder.findFirst({ where: { id: req.params.id, companyId: req.companyId }, include: detailInclude });
+    const order = await prisma.purchaseOrder.findFirst({ where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) }, include: detailInclude });
     if (!order) return res.status(404).json({ error: 'Orden no encontrada' });
     res.json(order);
   } catch (error) { next(error); }
@@ -123,6 +135,7 @@ function createOrder(req, data) {
         number: `OC-${String(next).padStart(5, '0')}`,
         supplierId: data.supplierId,
         warehouseId: warehouse.id,
+        branchId: warehouse.branchId,
         expectedDate: data.expectedDate ? new Date(data.expectedDate) : null,
         notes: data.notes || null,
         createdById: req.user.id,
@@ -152,21 +165,23 @@ router.put('/:id', authorize(...rolesFor('purchases')), async (req, res, next) =
   try {
     const data = orderSchema.parse(req.body);
     const order = await prisma.$transaction(async (tx) => {
+      const sc = scopeWhere(await branchScope(req, tx));
       // Toma la fila solo si sigue en borrador: un envío simultáneo no se cuela
-      const claimed = await tx.purchaseOrder.updateMany({ where: { id: req.params.id, companyId: req.companyId, status: 'borrador' }, data: { updatedAt: new Date() } });
+      const claimed = await tx.purchaseOrder.updateMany({ where: { id: req.params.id, companyId: req.companyId, status: 'borrador', ...sc }, data: { updatedAt: new Date() } });
       if (!claimed.count) {
-        const exists = await tx.purchaseOrder.count({ where: { id: req.params.id, companyId: req.companyId } });
+        const exists = await tx.purchaseOrder.count({ where: { id: req.params.id, companyId: req.companyId, ...sc } });
         throw bad(exists ? 'Solo se puede editar una orden en borrador.' : 'Orden no encontrada', exists ? 409 : 404);
       }
       const { lines, totals } = await prepare(tx, req.companyId, data);
       // Sin warehouseId en el cuerpo (apps 1.1.23) se conserva el de la orden
-      const warehouseId = data.warehouseId ? (await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId })).id : undefined;
+      const warehouse = data.warehouseId ? await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId }) : null;
       await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrderId: req.params.id } });
       return tx.purchaseOrder.update({
         where: { id: req.params.id },
         data: {
           supplierId: data.supplierId,
-          warehouseId,
+          warehouseId: warehouse?.id,
+          ...(warehouse && { branchId: warehouse.branchId }),
           expectedDate: data.expectedDate ? new Date(data.expectedDate) : null,
           notes: data.notes || null,
           ...totals,
@@ -182,12 +197,13 @@ router.put('/:id', authorize(...rolesFor('purchases')), async (req, res, next) =
 router.post('/:id/send', authorize(...rolesFor('purchases')), async (req, res, next) => {
   try {
     // El estado va en el where: dos envíos a la vez no pasan los dos
+    const sc = scopeWhere(await branchScope(req));
     const r = await prisma.purchaseOrder.updateMany({
-      where: { id: req.params.id, companyId: req.companyId, status: 'borrador' },
+      where: { id: req.params.id, companyId: req.companyId, status: 'borrador', ...sc },
       data: { status: 'enviada', sentAt: new Date() }
     });
     if (!r.count) {
-      const exists = await prisma.purchaseOrder.count({ where: { id: req.params.id, companyId: req.companyId } });
+      const exists = await prisma.purchaseOrder.count({ where: { id: req.params.id, companyId: req.companyId, ...sc } });
       throw bad(exists ? 'Solo se puede enviar una orden en borrador.' : 'Orden no encontrada', exists ? 409 : 404);
     }
     res.json(await prisma.purchaseOrder.findUnique({ where: { id: req.params.id }, include: detailInclude }));
@@ -197,12 +213,13 @@ router.post('/:id/send', authorize(...rolesFor('purchases')), async (req, res, n
 router.post('/:id/cancel', authorize(...rolesFor('purchases')), async (req, res, next) => {
   try {
     const order = await prisma.$transaction(async (tx) => {
+      const sc = scopeWhere(await branchScope(req, tx));
       const claimed = await tx.purchaseOrder.updateMany({
-        where: { id: req.params.id, companyId: req.companyId, status: { in: ['borrador', 'enviada'] }, receipts: { none: {} } },
+        where: { id: req.params.id, companyId: req.companyId, status: { in: ['borrador', 'enviada'] }, receipts: { none: {} }, ...sc },
         data: { updatedAt: new Date() }
       });
       if (!claimed.count) {
-        const cur = await tx.purchaseOrder.findFirst({ where: { id: req.params.id, companyId: req.companyId }, select: { status: true } });
+        const cur = await tx.purchaseOrder.findFirst({ where: { id: req.params.id, companyId: req.companyId, ...sc }, select: { status: true } });
         if (!cur) throw bad('Orden no encontrada', 404);
         throw bad(cur.status === 'cancelada' ? 'La orden ya está cancelada.' : 'Una orden con mercancía recibida no se puede cancelar.', 409);
       }
@@ -240,7 +257,7 @@ router.post('/:id/receive', authorize(...rolesFor('purchases')), async (req, res
       // Bloquea la orden: recepciones y cancelaciones simultáneas se serializan
       await tx.$queryRaw`SELECT id FROM purchase_orders WHERE id = ${req.params.id} AND "companyId" = ${req.companyId} FOR UPDATE`;
       const cur = await tx.purchaseOrder.findFirst({
-        where: { id: req.params.id, companyId: req.companyId },
+        where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req, tx)) },
         include: { items: { include: { product: { select: { id: true, name: true, allowFractions: true, isKit: true } } } } }
       });
       if (!cur) throw bad('Orden no encontrada', 404);
@@ -297,7 +314,7 @@ const invoiceSchema = z.object({
   paymentType: z.enum(['01', '02', '03', '04', '05', '06', '07']).default('04')
 });
 
-router.post('/:id/invoice', authorize(...rolesFor('finance-expenses')), async (req, res, next) => {
+router.post('/:id/invoice', authorize(...rolesFor('finance-expenses')), denyLimited, async (req, res, next) => {
   try {
     const data = invoiceSchema.parse(req.body);
     const expense = await prisma.$transaction(async (tx) => {

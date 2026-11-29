@@ -3,6 +3,7 @@ import { invoiceBalance } from './withholdings.js';
 import { qrSvg } from './ecfPrint.js';
 import { docLine, docTotals, qtyText, customerTaxId, invoiceTitle, isEcfDoc, lineDiscount, modificationInfo, baseSplit, termLines, LATE_NOTE_LEGEND } from './docLines.js';
 import { round2 } from './tax.js';
+import { printBranchLine } from './branchLine.js';
 
 // Montos de las líneas sin símbolo de moneda (caben en 80 mm); el símbolo va en el total
 const amountText = (n) => Number(n || 0).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -25,6 +26,8 @@ export const generateThermalReceiptHTML = (docData, docType, companyProfile, cus
         addressLine ? `<div class="center">${esc(addressLine)}</div>` : '',
         companyProfile?.phone ? `<div class="center">Tel. ${esc(companyProfile.phone)}</div>` : '',
     ].join('');
+    const branchText = printBranchLine(docData);
+    const branchHtml = branchText ? `<div class="center">${esc(branchText)}</div>` : '';
 
     // Comprobante
     let docTitle = 'COTIZACIÓN';
@@ -189,6 +192,7 @@ export const generateThermalReceiptHTML = (docData, docType, companyProfile, cus
     </head>
     <body>
         ${emitterHtml}
+        ${branchHtml}
         <div class="sep"></div>
         ${docHtml}
         ${customerHtml}

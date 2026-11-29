@@ -9,6 +9,8 @@ import ReportDataTable from '../components/ReportDataTable.jsx';
 import Card, { CardBody } from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import { useApiCrud } from '../hooks/useApi.js';
+import { storedUserIsLimited } from '../hooks/useBranchScope.js';
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 import { loadScript } from '../utils/loadScript.js';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import { baseQuantity, roundQty } from '../utils/units.js';
@@ -36,6 +38,8 @@ const PAYMENT_METHODS = [
     { key: 'credito', label: 'Crédito', color: 'bg-warning-500' },
 ];
 
+// Rentabilidad e inventario muestran costos y márgenes: un usuario de sucursal no los ve
+const LIMITED_HIDDEN_TABS = ['profit', 'inventory'];
 const DETAIL_TABS = [
     { value: 'customers', label: 'Clientes' },
     { value: 'employees', label: 'Vendedores' },
@@ -105,8 +109,10 @@ function StackedBar({ segments, format, empty }) {
 }
 
 const ReportsViewSQL = ({ companyProfile }) => {
-    const { data: invoicesRaw, loading: loadingInvoices } = useApiCrud('/invoices');
-    const { data: expensesRaw, loading: loadingExpenses } = useApiCrud('/expenses');
+    const limited = storedUserIsLimited();
+    const [branchId, setBranchId] = useBranchFilter('reports');
+    const { data: invoicesRaw, loading: loadingInvoices } = useApiCrud('/invoices', { params: branchId ? { branchId } : undefined });
+    const { data: expensesRaw, loading: loadingExpenses } = useApiCrud('/expenses', { autoFetch: !limited });
     const { data: productsRaw, loading: loadingProducts } = useApiCrud('/products');
     const { data: customersRaw, loading: loadingCustomers } = useApiCrud('/customers');
 
@@ -405,11 +411,13 @@ const ReportsViewSQL = ({ companyProfile }) => {
                         Tipo: 'Venta', ID: inv.id || '', Fecha: d ? d.toISOString() : '',
                         Cliente: inv.customerName || inv.customerId || 'Invitado',
                         Categoria: customerIndex.get(inv.customerId)?.category || '',
-                        Estado: inv.status || '', Total: num(inv.total), Items: JSON.stringify(inv.items || []),
+                        Estado: inv.status || '', Total: num(inv.total),
+                        // sin costo: un usuario de sucursal no ve márgenes
+                        Items: JSON.stringify(limited ? (inv.items || []).map(({ costPrice, cost, unitCost, ...rest }) => rest) : (inv.items || [])),
                     });
                 });
             }
-            if (reportScope !== 'sales') {
+            if (reportScope !== 'sales' && !limited) {
                 filteredExpenses.forEach(exp => {
                     const d = asDate(exp.date);
                     rows.push({
@@ -450,6 +458,7 @@ const ReportsViewSQL = ({ companyProfile }) => {
                     <h2 className="page-title">Reportes</h2>
                     <p className="page-subtitle first-letter:uppercase">{period.label}</p>
                 </div>
+                <BranchFilter value={branchId} onChange={setBranchId} />
                 <Button variant="secondary" onClick={handleExportFiltered}><Download size={16} className="mr-2" /> Exportar a Excel</Button>
             </div>
 
@@ -460,8 +469,9 @@ const ReportsViewSQL = ({ companyProfile }) => {
                 <FilterField label="Exportar" className="w-full sm:w-36">
                     <select value={reportScope} onChange={e => setReportScope(e.target.value)} className="input-base">
                         <option value="sales">Ventas</option>
-                        <option value="purchases">Compras</option>
-                        <option value="both">Ambos</option>
+                        {/* Las compras son gastos: un usuario de sucursal solo exporta ventas */}
+                        {!limited && <option value="purchases">Compras</option>}
+                        {!limited && <option value="both">Ambos</option>}
                     </select>
                 </FilterField>
                 {/* El mes se usa solo si no hay rango de fechas */}
@@ -512,7 +522,7 @@ const ReportsViewSQL = ({ companyProfile }) => {
             <div className="kpi-grid mt-6">
                 <KpiCard label="Ventas netas" value={money(s.revenue)} icon={DollarSign} tone="brand" trend={s.trend}
                     hint={s.trend !== undefined ? `Período anterior: ${money(s.previousRevenue)}` : 'Sin ventas en el período anterior'} />
-                <KpiCard label="Margen bruto" value={money(s.margin)} icon={Percent} tone="success" hint={`${s.marginRate.toFixed(1)}% sobre ventas, según el costo registrado`} />
+                {!limited && <KpiCard label="Margen bruto" value={money(s.margin)} icon={Percent} tone="success" hint={`${s.marginRate.toFixed(1)}% sobre ventas, según el costo registrado`} />}
                 <KpiCard label="Ventas realizadas" value={s.orders} icon={ShoppingCart} tone="info"
                     hint={s.pending ? `${s.pending} ${s.pending === 1 ? 'pendiente' : 'pendientes'} de cobro o entrega` : 'Ninguna pendiente'} />
                 <KpiCard label="Ticket promedio" value={money(s.avgTicket)} icon={Receipt} tone="neutral" hint={`${s.avgItems.toFixed(1)} artículos por venta`} />
@@ -553,6 +563,7 @@ const ReportsViewSQL = ({ companyProfile }) => {
                             <StackedBar segments={paymentSegments} format={money} empty="Sin cobros en el período." />
                         </CardBody>
                     </Card>
+                    {!limited && (
                     <Card>
                         <CardBody>
                             <PanelTitle title="ITBIS del período" />
@@ -567,6 +578,7 @@ const ReportsViewSQL = ({ companyProfile }) => {
                             <p className="mt-3 text-xs text-ink-muted">Estimado con las ventas y compras registradas; no sustituye la declaración.</p>
                         </CardBody>
                     </Card>
+                    )}
                 </div>
             </section>
 
@@ -606,19 +618,21 @@ const ReportsViewSQL = ({ companyProfile }) => {
                         <RankedList items={s.team} total={s.revenue} format={money} empty="No hay ventas asignadas a usuarios en el período." />
                     </CardBody>
                 </Card>
+                {!limited && (
                 <Card>
                     <CardBody>
                         <PanelTitle title="Gastos por tipo" aside={s.expenseTotal ? money(s.expenseTotal) : null} />
                         <RankedList items={s.expenses} total={s.expenseTotal} format={money} empty="No hay gastos en el período." barClass="bg-gray-400 dark:bg-gray-500" />
                     </CardBody>
                 </Card>
+                )}
             </section>
 
             <section className="mt-10">
                 <h3 className="text-lg font-semibold text-ink">Detalle</h3>
                 <div className="mt-3 -mx-1 px-1 overflow-x-auto">
                     <div role="tablist" aria-label="Tablas de detalle" className="inline-flex rounded-lg bg-gray-100 dark:bg-gray-800 p-1">
-                        {DETAIL_TABS.map(t => (
+                        {DETAIL_TABS.filter(t => !(limited && LIMITED_HIDDEN_TABS.includes(t.value))).map(t => (
                             <button key={t.value} type="button" role="tab" aria-selected={detailTab === t.value} onClick={() => setDetailTab(t.value)}
                                 className={`h-8 px-3 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${detailTab === t.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft hover:text-ink'}`}>
                                 {t.label}

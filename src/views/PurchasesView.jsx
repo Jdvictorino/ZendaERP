@@ -3,6 +3,8 @@ import { ShoppingBag, Plus, FileDown, Send, PackageCheck, Receipt, XCircle, Penc
 import toast from 'react-hot-toast';
 import { purchaseOrders, products as productsApi, suppliers as suppliersApi } from '../api/client.js';
 import { canAccessView } from '../utils/permissions.js';
+import { useLatestRequest } from '../hooks/useApi.js';
+import { isLimitedUser } from '../hooks/useBranchScope.js';
 import { confirmDialog } from '../utils/confirmDialog.jsx';
 import { generatePDF } from '../utils/pdfGenerator.js';
 import { formatCurrency } from '../utils/formatCurrency.js';
@@ -14,6 +16,7 @@ import EmptyState from '../components/ui/EmptyState.jsx';
 import PurchaseOrderForm from '../components/purchases/PurchaseOrderForm.jsx';
 import ReceiveModal from '../components/purchases/ReceiveModal.jsx';
 import SupplierInvoiceModal from '../components/purchases/SupplierInvoiceModal.jsx';
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 
 export const STATUS = {
     borrador: ['Borrador', 'neutral'], enviada: ['Enviada', 'info'], parcial: ['Recibida parcial', 'warning'],
@@ -63,11 +66,13 @@ const SuggestionGroup = ({ title, lines: initial, needsSupplier, suppliers, onCr
 const PurchasesView = ({ companyProfile, currentUserProfile }) => {
     const role = currentUserProfile?.role || 'viewer';
     const canWrite = canAccessView(role, 'purchases');
-    const canInvoice = canAccessView(role, 'finance-expenses');
+    // Registrar la factura crea un gasto: un usuario de sucursal no la registra (el servidor se lo niega)
+    const canInvoice = canAccessView(role, 'finance-expenses') && !isLimitedUser(currentUserProfile);
 
     const [tab, setTab] = useState('orders');
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [branchId, setBranchId] = useBranchFilter('purchases');
     const [statusFilter, setStatusFilter] = useState('');
     const [supplierFilter, setSupplierFilter] = useState('');
     const [products, setProducts] = useState([]);
@@ -75,11 +80,14 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
     const [suggestions, setSuggestions] = useState(null);
     const [modal, setModal] = useState(null); // { type: 'form'|'receive'|'invoice', order?, initial? }
 
+    const nextRequest = useLatestRequest();
     const load = useCallback(async () => {
+        const isLatest = nextRequest();
         try {
-            setOrders(await purchaseOrders.list({ status: statusFilter || undefined, supplierId: supplierFilter || undefined }));
-        } catch (e) { toast.error(errMsg(e)); } finally { setLoading(false); }
-    }, [statusFilter, supplierFilter]);
+            const list = await purchaseOrders.list({ status: statusFilter || undefined, supplierId: supplierFilter || undefined, branchId: branchId || undefined });
+            if (isLatest()) setOrders(list);
+        } catch (e) { if (isLatest()) toast.error(errMsg(e)); } finally { if (isLatest()) setLoading(false); }
+    }, [statusFilter, supplierFilter, branchId, nextRequest]);
     useEffect(() => { load(); }, [load]);
 
     useEffect(() => {
@@ -134,6 +142,7 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
         <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <h1 className="text-xl font-semibold text-ink flex items-center gap-2"><ShoppingBag size={22} /> Compras</h1>
+                <BranchFilter value={branchId} onChange={setBranchId} />
                 {canWrite && <Button onClick={() => setModal({ type: 'form' })}><Plus size={16} className="mr-1" /> Nueva orden</Button>}
             </div>
 

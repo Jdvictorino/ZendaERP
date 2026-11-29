@@ -37,6 +37,9 @@ describe('warehouseBlockers', () => {
   it('existencia, transferencias, conteos y órdenes', () => {
     expect(warehouseBlockers({ ...ok, stockRows: 2, sentTransfers: 1, openCounts: 1, openOrders: 1 })).toHaveLength(4);
   });
+  it('último almacén activo de una sucursal con usuarios', () => {
+    expect(warehouseBlockers({ ...ok, lastForUsers: true })).toEqual(['La sucursal tiene usuarios asignados y este es su último almacén activo.']);
+  });
 });
 
 describe('branchBlockers', () => {
@@ -44,6 +47,10 @@ describe('branchBlockers', () => {
     expect(branchBlockers({ isDefault: true, activeWarehouses: 0 })).toHaveLength(1);
     expect(branchBlockers({ isDefault: false, activeWarehouses: 2 })[0]).toMatch(/almacenes activos/);
     expect(branchBlockers({ isDefault: false, activeWarehouses: 0 })).toEqual([]);
+    expect(branchBlockers({ isDefault: false, activeWarehouses: 0, users: 2 })[0]).toMatch(/2 usuarios asignados/);
+    expect(branchBlockers({ isDefault: false, activeWarehouses: 0, users: 1 })[0]).toMatch(/1 usuario asignado;/);
+    expect(branchBlockers({ isDefault: false, activeWarehouses: 0, registers: 1 })[0]).toMatch(/Hay cajas asignadas a esta sucursal/);
+    expect(branchBlockers({ isDefault: false, activeWarehouses: 0, openShifts: 1 })[0]).toMatch(/turnos de caja abiertos/);
   });
 });
 

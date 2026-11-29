@@ -8,7 +8,9 @@ import { assertSameCompany } from '../services/ownership.js';
 import { BASE_UNITS, quantityError, roundQty } from '../services/units.js';
 import { savePackagings, assertBarcodeNotInPackagings } from '../services/packagings.js';
 import { validateKit, kitAvailable } from '../services/kits.js';
-import { resolveWarehouse, addStock, takeStock, setTotal, lockTotal } from '../services/warehouseStock.js';
+import { resolveWarehouse, resolveWarehouseOrNull, addStock, takeStock, setTotal, lockTotal } from '../services/warehouseStock.js';
+import { branchScope, isLimited } from '../services/branchScope.js';
+import { branchStock } from '../services/branchStock.js';
 import { saveCategoryPrices, DEFAULT_CUSTOMER_CATEGORIES } from '../services/categoryPrices.js';
 
 const router = Router();
@@ -84,8 +86,37 @@ async function saveKit(tx, { companyId, kitId, components, existing, data, packa
   await tx.productComponent.createMany({ data: components.map((c) => ({ kitId, componentId: c.componentId, quantity: c.quantity })) });
 }
 
+// Un limitado pasa la existencia por Ajustar stock (por almacén), nunca por el PUT
+const STOCK_VIA_ADJUST = 'Usa Ajustar stock para cambiar la existencia';
+// previousStock/newStock del historial son totales de la empresa: un limitado no los recibe
+const logsFor = (req, logs) => (isLimited(req.user) ? logs.map(({ previousStock, newStock, ...l }) => l) : logs);
+
+// Almacenes normales de la sucursal que ve la petición (usuario de sucursal, o ?branchId=); null = existencia de toda la empresa
+async function branchWarehouseIds(req) {
+  const scope = await branchScope(req);
+  if (!scope) return null;
+  const ws = await prisma.warehouse.findMany({ where: { companyId: req.companyId, branchId: scope, type: 'normal' }, select: { id: true } });
+  return ws.map((w) => w.id);
+}
+
+// Reemplaza stock (producto y variantes) por la suma de los almacenes de la sucursal; una sola consulta
+async function withBranchStock(products, whIds) {
+  if (!whIds) return products;
+  const rows = await prisma.warehouseStock.findMany({
+    where: { warehouseId: { in: whIds }, productId: { in: products.map((p) => p.id) } },
+    select: { warehouseId: true, productId: true, variantId: true, quantity: true }
+  });
+  const sums = branchStock(rows, whIds);
+  return products.map((p) => {
+    const variants = p.variants?.map((v) => ({ ...v, stock: sums.get(`${p.id}:${v.id}`) ?? 0 }));
+    // products.stock = solo las filas sin variante (igual que el disparador)
+    const stock = sums.get(`${p.id}:`) ?? 0;
+    return { ...p, stock, ...(variants && { variants }) };
+  });
+}
+
 // Agrega components (con nombre) y available a los kits; una sola consulta para toda la lista
-async function attachKits(products, warehouseId = null) {
+async function attachKits(products, warehouseId = null, whIds = null) {
   const kitIds = products.filter((p) => p.isKit).map((p) => p.id);
   if (!kitIds.length) return products;
   const rows = await prisma.productComponent.findMany({
@@ -96,11 +127,16 @@ async function attachKits(products, warehouseId = null) {
     ? await prisma.warehouseStock.findMany({ where: { warehouseId, variantId: null, productId: { in: [...new Set(rows.map((r) => r.componentId))] } }, select: { productId: true, quantity: true } })
     : [];
   const whQty = new Map(whRows.map((r) => [r.productId, Number(r.quantity)]));
+  // Con vista de sucursal, la existencia de cada componente es la de sus almacenes
+  const bRows = whIds
+    ? await prisma.warehouseStock.findMany({ where: { warehouseId: { in: whIds }, variantId: null, productId: { in: [...new Set(rows.map((r) => r.componentId))] } }, select: { warehouseId: true, productId: true, variantId: true, quantity: true } })
+    : [];
+  const bQty = branchStock(bRows, whIds || []);
   return products.map((p) => {
     if (!p.isKit) return p;
     const mine = rows.filter((r) => r.kitId === p.id);
     const components = mine.map((r) => ({ componentId: r.componentId, quantity: Number(r.quantity), name: r.component.name }));
-    const stockById = Object.fromEntries(mine.map((r) => [r.componentId, r.component.status === 'active' ? Number(r.component.stock) : 0]));
+    const stockById = Object.fromEntries(mine.map((r) => [r.componentId, r.component.status === 'active' ? (whIds ? (bQty.get(`${r.componentId}:`) ?? 0) : Number(r.component.stock)) : 0]));
     const whById = Object.fromEntries(mine.map((r) => [r.componentId, r.component.status === 'active' ? (whQty.get(r.componentId) ?? 0) : 0]));
     return { ...p, components, available: kitAvailable(components, stockById), ...(warehouseId ? { warehouseAvailable: kitAvailable(components, whById) } : {}) };
   });
@@ -231,7 +267,9 @@ router.get('/', async (req, res, next) => {
       ];
     }
 
-    const warehouse = await resolveWarehouse(prisma, { companyId: req.companyId, user: req.user, requestedId: req.query.warehouseId });
+    // Sucursal sin almacén activo: warehouseStock 0 en vez de fallar
+    const warehouse = await resolveWarehouseOrNull(prisma, { companyId: req.companyId, user: req.user, requestedId: req.query.warehouseId });
+    const whIds = await branchWarehouseIds(req);
     const [products, total] = await Promise.all([
       prisma.product.findMany({
         where,
@@ -249,12 +287,12 @@ router.get('/', async (req, res, next) => {
       prisma.product.count({ where })
     ]);
 
-    const rows = await prisma.warehouseStock.findMany({
+    const rows = warehouse ? await prisma.warehouseStock.findMany({
       where: { warehouseId: warehouse.id, productId: { in: products.map((p) => p.id) } },
       select: { productId: true, variantId: true, quantity: true }
-    });
+    }) : [];
     const qty = new Map(rows.map((r) => [`${r.productId}:${r.variantId || ''}`, Number(r.quantity)]));
-    const withWarehouse = (await attachKits(products, warehouse.id)).map((p) => ({
+    const withWarehouse = (await withBranchStock(await attachKits(products, warehouse?.id ?? null, whIds), whIds)).map((p) => ({
       ...p,
       warehouseStock: qty.get(`${p.id}:`) ?? 0,
       variants: p.variants.map((v) => ({ ...v, warehouseStock: qty.get(`${p.id}:${v.id}`) ?? 0 }))
@@ -301,8 +339,9 @@ router.get('/:id', async (req, res, next) => {
       return res.status(404).json({ error: 'Producto no encontrado' });
     }
 
+    const whIds = await branchWarehouseIds(req);
     const [warehouse, stockRows] = await Promise.all([
-      resolveWarehouse(prisma, { companyId: req.companyId, user: req.user, requestedId: req.query.warehouseId }),
+      resolveWarehouseOrNull(prisma, { companyId: req.companyId, user: req.user, requestedId: req.query.warehouseId }),
       prisma.warehouseStock.findMany({
         where: { productId: product.id },
         select: { variantId: true, quantity: true, warehouse: { select: { id: true, name: true, type: true } } }
@@ -310,9 +349,10 @@ router.get('/:id', async (req, res, next) => {
     ]);
     // Solo almacenes normales, y el de tránsito si tiene algo
     const stockByWarehouse = stockRows
-      .filter((r) => r.warehouse.type === 'normal' || Number(r.quantity) !== 0)
+      .filter((r) => whIds ? whIds.includes(r.warehouse.id) : (r.warehouse.type === 'normal' || Number(r.quantity) !== 0))
       .map((r) => ({ warehouseId: r.warehouse.id, warehouseName: r.warehouse.name, variantId: r.variantId, quantity: Number(r.quantity) }));
-    res.json({ ...mapProductForFrontend((await attachKits([product], warehouse.id))[0]), stockByWarehouse });
+    const [shown] = await withBranchStock(await attachKits([product], warehouse?.id ?? null, whIds), whIds);
+    res.json({ ...mapProductForFrontend(shown), inventoryLogs: logsFor(req, shown.inventoryLogs), stockByWarehouse });
   } catch (error) {
     next(error);
   }
@@ -375,6 +415,7 @@ router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
 router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
     let { packagings, categoryPrices, components, ...data } = updateProductSchema.parse(req.body);
+    if (data.stock !== undefined && isLimited(req.user)) throw bad(STOCK_VIA_ADJUST);
     await assertSameCompany(prisma, req.companyId, data);
     // Verificar que existe y pertenece a la empresa
     const existing = await prisma.product.findFirst({
@@ -507,7 +548,8 @@ router.patch('/:id/stock', authorize(...rolesFor('products')), async (req, res, 
       return updated;
     });
 
-    res.json(updatedProduct);
+    // La existencia que se devuelve es la de la sucursal que ve la petición (la de la empresa si ve todo)
+    res.json((await withBranchStock([updatedProduct], await branchWarehouseIds(req)))[0]);
   } catch (error) {
     next(error);
   }
@@ -528,7 +570,7 @@ router.get('/:id/inventory-logs', async (req, res, next) => {
       take: 100
     });
 
-    res.json(logs);
+    res.json(logsFor(req, logs));
   } catch (error) {
     next(error);
   }
@@ -738,7 +780,8 @@ router.get('/:id/variants', async (req, res, next) => {
       orderBy: { createdAt: 'desc' }
     });
 
-    res.json({ data: variants });
+    const [shown] = await withBranchStock([{ id: product.id, variants }], await branchWarehouseIds(req));
+    res.json({ data: shown.variants });
   } catch (error) {
     next(error);
   }
@@ -801,6 +844,7 @@ router.put('/:productId/variants/:variantId', authorize(...rolesFor('products'))
     }
 
     const data = variantSchema.partial().parse(req.body);
+    if (data.stock !== undefined && isLimited(req.user)) throw bad(STOCK_VIA_ADJUST);
     await assertBarcodeNotInPackagings(prisma, req.companyId, data.barcode);
 
     const { stock, ...columns } = data;

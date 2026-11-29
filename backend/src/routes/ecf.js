@@ -6,6 +6,7 @@ import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import prisma from '../db.js';
 import ecfService, { xmlTag } from '../services/ecfService.js';
+import { denyLimited, isLimited } from '../services/branchScope.js';
 
 const router = Router();
 
@@ -14,7 +15,7 @@ router.use(authenticate);
 
 // Configurar e-CF (certificado, secuencias, ambiente) y emitir/reintentar a mano es tarea de gerencia.
 // La emisión normal ocurre al facturar (POST /api/invoices/:id/bill), disponible también para cajeros.
-const manageEcf = authorize(...rolesFor('finance-fiscal-management'));
+const manageEcf = [authorize(...rolesFor('finance-fiscal-management')), denyLimited];
 
 // =============================================
 // CONFIGURACIÓN e-CF
@@ -240,7 +241,7 @@ router.delete('/sequences/:id', manageEcf, async (req, res, next) => {
 // =============================================
 
 /** GET /api/ecf/documents — Listar documentos e-CF */
-router.get('/documents', async (req, res, next) => {
+router.get('/documents', denyLimited, async (req, res, next) => {
   try {
     const { page = 1, limit = 20, status, tipoEcf, desde, hasta } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -281,8 +282,13 @@ router.get('/documents', async (req, res, next) => {
 /** GET /api/ecf/documents/:id — Detalle de un documento e-CF */
 router.get('/documents/:id', async (req, res, next) => {
   try {
+    // Un limitado solo ve los de facturas (o notas de facturas) de su sucursal; los de gastos le dan 404
+    const branchId = isLimited(req.user) ? req.user.branchId : null;
     const document = await prisma.ecfDocument.findFirst({
-      where: { id: req.params.id, companyId: req.companyId },
+      where: {
+        id: req.params.id, companyId: req.companyId,
+        ...(branchId ? { OR: [{ invoice: { branchId } }, { creditNote: { invoice: { branchId } } }] } : {}),
+      },
       include: { invoice: { select: { id: true, orderNumber: true, invoiceNumber: true } } },
     });
 
@@ -325,7 +331,7 @@ router.post('/emit', manageEcf, async (req, res, next) => {
 });
 
 /** GET /api/ecf/status/:id — Consultar estado DGII de un documento */
-router.get('/status/:id', async (req, res, next) => {
+router.get('/status/:id', denyLimited, async (req, res, next) => {
   try {
     const result = await ecfService.checkTrackIdStatus(req.params.id, req.companyId);
     await ecfService.syncInvoiceWithEcf(req.params.id); // si la DGII lo rechazó, la factura deja de contar como facturada
@@ -351,7 +357,7 @@ router.post('/retry/:id', manageEcf, async (req, res, next) => {
 // =============================================
 
 /** GET /api/ecf/dashboard — Estadísticas del dashboard */
-router.get('/dashboard', async (req, res, next) => {
+router.get('/dashboard', denyLimited, async (req, res, next) => {
   try {
     const companyId = req.companyId;
 

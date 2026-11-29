@@ -36,4 +36,26 @@ describe('ReportsViewSQL', () => {
     const { container } = render(<ReportsViewSQL companyProfile={{ currency: 'DOP' }} />);
     expect(container.textContent).toContain('RD$980.0083.1% sobre ventas');
   });
+  it('un usuario de sucursal no ve la pestaña de rentabilidad ni lo que sale de los gastos', async () => {
+    localStorage.setItem('user', JSON.stringify({ id: 'u', role: 'cashier', branchId: 'b1' }));
+    try {
+      const { default: ReportsViewSQL } = await import('../src/views/ReportsViewSQL.jsx');
+      render(<ReportsViewSQL companyProfile={{ currency: 'DOP' }} />);
+      expect(screen.getByRole('tab', { name: 'Clientes' })).toBeTruthy();
+      expect(screen.queryByRole('tab', { name: 'Rentabilidad' })).toBeNull();
+      expect(screen.queryByText('ITBIS del período')).toBeNull();
+      expect(screen.queryByText('Gastos por tipo')).toBeNull();
+      expect(screen.queryByText('Margen bruto')).toBeNull();
+      expect(screen.queryByRole('tab', { name: 'Inventario' })).toBeNull();
+      expect(screen.getByRole('option', { name: 'Ventas' })).toBeTruthy();
+      expect(screen.queryByRole('option', { name: 'Compras' })).toBeNull();
+      expect(screen.queryByRole('option', { name: 'Ambos' })).toBeNull();
+    } finally { localStorage.removeItem('user'); }
+  });
+  it('quien ve todo conserva la pestaña de rentabilidad', async () => {
+    const { default: ReportsViewSQL } = await import('../src/views/ReportsViewSQL.jsx');
+    render(<ReportsViewSQL companyProfile={{ currency: 'DOP' }} />);
+    expect(screen.getByRole('tab', { name: 'Rentabilidad' })).toBeTruthy();
+    expect(screen.getByText('Margen bruto')).toBeTruthy();
+  });
 });

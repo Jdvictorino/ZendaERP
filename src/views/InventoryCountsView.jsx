@@ -3,6 +3,7 @@ import { ClipboardList, Plus, Printer, ArrowLeft } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { inventoryCounts, products as productsApi, categories as categoriesApi } from '../api/client.js';
 import { confirmDialog } from '../utils/confirmDialog.jsx';
+import { useLatestRequest } from '../hooks/useApi.js';
 import { formatCurrency } from '../utils/formatCurrency.js';
 import Button from '../components/ui/Button.jsx';
 import Badge from '../components/ui/Badge.jsx';
@@ -13,6 +14,7 @@ import Modal from '../components/ui/Modal.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
 import { useWarehouses } from '../hooks/useWarehouses.js';
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 
 const STATUS = { abierto: ['Abierto', 'info'], en_revision: ['En revisión', 'warning'], aplicado: ['Aplicado', 'success'], cancelado: ['Cancelado', 'neutral'] };
 const errMsg = (e) => e?.message || e?.error || 'No se pudo completar la acción.';
@@ -199,14 +201,18 @@ const Review = ({ count, canSee }) => {
 const InventoryCountsView = ({ currentUserProfile }) => {
     const role = currentUserProfile?.role || 'viewer';
     const canApply = role === 'admin' || role === 'manager';
+    const [branchId, setBranchId] = useBranchFilter('inventory-counts');
     const [list, setList] = useState([]);
     const [loading, setLoading] = useState(true);
     const [count, setCount] = useState(null);
     const [creating, setCreating] = useState(false);
 
+    const nextRequest = useLatestRequest();
     const loadList = useCallback(async () => {
-        try { setList(rows(await inventoryCounts.list())); } catch (e) { toast.error(errMsg(e)); } finally { setLoading(false); }
-    }, []);
+        const isLatest = nextRequest();
+        try { const r = rows(await inventoryCounts.list({ branchId: branchId || undefined })); if (isLatest()) setList(r); }
+        catch (e) { if (isLatest()) toast.error(errMsg(e)); } finally { if (isLatest()) setLoading(false); }
+    }, [branchId, nextRequest]);
     useEffect(() => { loadList(); }, [loadList]);
 
     const openCount = async (id) => {
@@ -286,6 +292,7 @@ const InventoryCountsView = ({ currentUserProfile }) => {
         <div className="space-y-4 max-w-3xl mx-auto p-4">
             <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xl font-semibold text-ink flex items-center gap-2"><ClipboardList size={20} /> Conteos de inventario</h2>
+                <BranchFilter value={branchId} onChange={setBranchId} />
                 <Button onClick={() => setCreating(true)}><Plus size={16} className="mr-1" /> Nuevo conteo</Button>
             </div>
             {loading ? <Spinner /> : !list.length ? <EmptyState title="Sin conteos" description="Crea un conteo para comparar lo que hay con el sistema." /> : (

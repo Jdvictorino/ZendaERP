@@ -18,6 +18,7 @@ import api from '../api/client';
 import { useApiCrud, useApi } from '../hooks/useApi';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import FilterBar, { DateRangeField, FilterField, SearchField } from '../components/ui/FilterBar.jsx';
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 
 const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) => {
     const appId = 'zenda-erp';
@@ -25,8 +26,9 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
     const [billingOrder, setBillingOrder] = useState(null);
 
 
+    const [branchId, setBranchId] = useBranchFilter('invoices');
     // Datos desde API
-    const { data: invoicesData, loading: loadingInvoices, refetch: refetchInvoices } = useApiCrud('/invoices');
+    const { data: invoicesData, loading: loadingInvoices, refetch: refetchInvoices } = useApiCrud('/invoices', { params: branchId ? { branchId } : undefined });
     const { data: customersData } = useApiCrud('/customers');
 
     
@@ -359,9 +361,10 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
                 count={filteredInvoices.length}
                 total={safeInvoices.length}
                 noun="pedidos"
-                active={!!(q || statusFilter || fromDate || toDate) || Object.values(columnFilters).some(v => (Array.isArray(v) ? v.length : v))}
-                onClear={() => { setQ(''); setStatusFilter(''); setFromDate(''); setToDate(''); setColumnFilters(prev => Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, Array.isArray(v) ? [] : '']))); }}
+                active={!!(q || statusFilter || fromDate || toDate || branchId) || Object.values(columnFilters).some(v => (Array.isArray(v) ? v.length : v))}
+                onClear={() => { setQ(''); setStatusFilter(''); setFromDate(''); setToDate(''); setBranchId(''); setColumnFilters(prev => Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, Array.isArray(v) ? [] : '']))); }}
             >
+                <BranchFilter value={branchId} onChange={setBranchId} />
                 <SearchField value={q} onChange={setQ} placeholder="Número de pedido o cliente" />
                 <FilterField label="Estado">
                     <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="input-base">

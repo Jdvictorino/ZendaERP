@@ -5,6 +5,8 @@ import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { moveStock, transitWarehouse } from '../services/warehouseStock.js';
 import { validateTransfer } from '../services/stockTransfers.js';
+import { isLimited, branchScope } from '../services/branchScope.js';
+import { canTransferAction } from '../services/branchStock.js';
 
 const router = Router();
 router.use(authenticate);
@@ -27,8 +29,8 @@ const bodySchema = z.object({
 });
 
 const include = {
-  fromWarehouse: { select: { name: true } },
-  toWarehouse: { select: { name: true } },
+  fromWarehouse: { select: { name: true, branchId: true } },
+  toWarehouse: { select: { name: true, branchId: true } },
   lines: { include: { product: { select: { name: true, code: true, unit: true, allowFractions: true } }, variant: { select: { name: true } } } }
 };
 
@@ -61,20 +63,45 @@ async function validateBody(tx, companyId, body) {
   if (err) throw bad(err);
 }
 
+// Un limitado solo crea o edita desde un almacén de su sucursal (el destino es libre)
+async function assertOwnOrigin(tx, req, body) {
+  if (!isLimited(req.user)) return;
+  const branchOf = await branchesOf(tx, req.companyId, [body.fromWarehouseId, body.toWarehouseId]);
+  if (!canTransferAction(req.user, body, 'create', branchOf)) throw bad('Solo puedes transferir desde un almacén de tu sucursal', 403);
+}
+
 const lineData = (lines) => lines.map((l) => ({ productId: l.productId, variantId: l.variantId || null, quantity: l.quantity }));
 
+// Sucursal de cada almacén por id (para las reglas de un usuario de sucursal)
+async function branchesOf(tx, companyId, ids) {
+  const ws = await tx.warehouse.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, branchId: true } });
+  return Object.fromEntries(ws.map((w) => [w.id, w.branchId]));
+}
+const branchesOfTransfer = (t) => ({ [t.fromWarehouseId]: t.fromWarehouse?.branchId, [t.toWarehouseId]: t.toWarehouse?.branchId });
+
+// Un limitado no ve (404) las transferencias ajenas y recibe 403 en acciones que no le tocan
+function assertTransfer(req, t, action) {
+  const branchOf = branchesOfTransfer(t);
+  if (!canTransferAction(req.user, t, 'view', branchOf)) throw bad('Transferencia no encontrada', 404);
+  if (!canTransferAction(req.user, t, action, branchOf)) throw bad('Tu sucursal no puede realizar esta acción en esta transferencia', 403);
+}
+
 // Bloquea la transferencia y exige el estado esperado; devuelve la transferencia con sus líneas
-async function lockTransfer(tx, req, expected) {
+async function lockTransfer(tx, req, expected, action) {
   const rows = await tx.$queryRaw`SELECT id FROM stock_transfers WHERE id = ${req.params.id} AND "companyId" = ${req.companyId} FOR UPDATE`;
   if (!rows.length) throw bad('Transferencia no encontrada', 404);
   const t = await tx.stockTransfer.findFirst({ where: { id: req.params.id, companyId: req.companyId }, include });
+  assertTransfer(req, t, action);
   if (!expected.includes(t.status)) throw bad(`La transferencia ya no está ${expected.map((s) => STATE_LABEL[s]).join(' ni ')}`, 409);
   return t;
 }
 
 router.get('/', authorize(...roles), async (req, res, next) => {
   try {
-    const list = await prisma.stockTransfer.findMany({ where: { companyId: req.companyId }, include, orderBy: { number: 'desc' } });
+    const where = { companyId: req.companyId };
+    const scope = await branchScope(req);
+    if (scope) where.OR = [{ fromWarehouse: { branchId: scope } }, { toWarehouse: { branchId: scope } }];
+    const list = await prisma.stockTransfer.findMany({ where, include, orderBy: { number: 'desc' } });
     res.json(list.map((t) => ({ ...flat(t), lines: undefined, totalLines: t.lines.length })));
   } catch (error) { next(error); }
 });
@@ -83,6 +110,7 @@ router.get('/:id', authorize(...roles), async (req, res, next) => {
   try {
     const t = await prisma.stockTransfer.findFirst({ where: { id: req.params.id, companyId: req.companyId }, include });
     if (!t) throw bad('Transferencia no encontrada', 404);
+    assertTransfer(req, t, 'view');
     res.json(flat(t));
   } catch (error) { next(error); }
 });
@@ -92,6 +120,7 @@ router.post('/', authorize(...roles), async (req, res, next) => {
     const body = bodySchema.parse(req.body);
     const created = await prisma.$transaction(async (tx) => {
       await validateBody(tx, req.companyId, body);
+      await assertOwnOrigin(tx, req, body);
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stockTransfer:${req.companyId}`}))::text`;
       const { _max } = await tx.stockTransfer.aggregate({ where: { companyId: req.companyId }, _max: { number: true } });
       return tx.stockTransfer.create({
@@ -110,8 +139,9 @@ router.put('/:id', authorize(...roles), async (req, res, next) => {
   try {
     const body = bodySchema.parse(req.body);
     const out = await prisma.$transaction(async (tx) => {
-      await lockTransfer(tx, req, ['borrador']);
+      await lockTransfer(tx, req, ['borrador'], 'send');
       await validateBody(tx, req.companyId, body);
+      await assertOwnOrigin(tx, req, body);
       await tx.stockTransferLine.deleteMany({ where: { transferId: req.params.id } });
       return tx.stockTransfer.update({
         where: { id: req.params.id },
@@ -144,7 +174,7 @@ async function moveLines(tx, req, t, { fromId, toId, type }) {
 router.post('/:id/send', authorize(...roles), async (req, res, next) => {
   try {
     const out = await prisma.$transaction(async (tx) => {
-      const t = await lockTransfer(tx, req, ['borrador']);
+      const t = await lockTransfer(tx, req, ['borrador'], 'send');
       // Desde el borrador pudo cambiar algo (almacén desactivado, producto vuelto kit o con variantes): se valida otra vez
       await validateBody(tx, req.companyId, { fromWarehouseId: t.fromWarehouseId, toWarehouseId: t.toWarehouseId, lines: t.lines.map((l) => ({ ...l, quantity: Number(l.quantity) })) });
       const transit = await transitWarehouse(tx, req.companyId);
@@ -158,7 +188,7 @@ router.post('/:id/send', authorize(...roles), async (req, res, next) => {
 router.post('/:id/receive', authorize(...roles), async (req, res, next) => {
   try {
     const out = await prisma.$transaction(async (tx) => {
-      const t = await lockTransfer(tx, req, ['enviada']);
+      const t = await lockTransfer(tx, req, ['enviada'], 'receive');
       const transit = await transitWarehouse(tx, req.companyId);
       const dest = await tx.warehouse.count({ where: { id: t.toWarehouseId, companyId: req.companyId } });
       if (!dest) throw bad('Almacén no válido');
@@ -173,7 +203,7 @@ router.post('/:id/receive', authorize(...roles), async (req, res, next) => {
 router.post('/:id/cancel', authorize(...staff), async (req, res, next) => {
   try {
     const out = await prisma.$transaction(async (tx) => {
-      await lockTransfer(tx, req, ['borrador']);
+      await lockTransfer(tx, req, ['borrador'], 'cancel');
       return tx.stockTransfer.update({ where: { id: req.params.id }, data: { status: 'cancelada' }, include });
     });
     res.json(flat(out));

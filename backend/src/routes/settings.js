@@ -7,6 +7,7 @@ import { withholdingsOf, validateWithholdings } from '../services/withholdings.j
 import { paymentTermsOf, validatePaymentTerms, missingTermId } from '../services/paymentTerms.js';
 import { remindersOf, remindersUpdate } from '../services/collectionReminders.js';
 import { DEFAULT_CUSTOMER_CATEGORIES, planCategoryChanges } from '../services/categoryPrices.js';
+import { denyLimited } from '../services/branchScope.js';
 
 
 // Columnas de la empresa que cambia el cuerpo: solo las claves presentes (un guardado parcial no borra el resto)
@@ -147,7 +148,7 @@ router.get('/', async (req, res) => {
 });
 
 // PUT /settings - Actualizar configuraciones generales
-router.put('/', authorize('admin', 'manager'), async (req, res) => {
+router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => {
   try {
     const userId = req.user.id;
     const { 
@@ -185,6 +186,13 @@ router.put('/', authorize('admin', 'manager'), async (req, res) => {
 
     if (!user) {
       return res.status(404).json({ error: 'Usuario no encontrado' });
+    }
+
+    // Cada caja con sucursal debe apuntar a una sucursal activa de la empresa
+    const regBranches = [...new Set((Array.isArray(cash?.registers) ? cash.registers : []).map((r) => r?.branchId).filter((b) => b != null && b !== ''))];
+    if (regBranches.length) {
+      const ok = await prisma.branch.count({ where: { id: { in: regBranches.map(String) }, companyId: user.companyId, isActive: true } });
+      if (ok !== regBranches.length) return res.status(400).json({ error: 'Una caja tiene una sucursal no válida' });
     }
 
     const locked = await withSettingsLock(user.companyId, async (tx) => {
@@ -321,7 +329,7 @@ const liveSequences = (company) => (Array.isArray(company.settings?.ncfSequences
   .map((s) => (['B01', 'B02'].includes(s.code) ? { ...s, next: company[`ncf${s.code}SequenceNext`] ?? s.next } : s));
 
 // PUT /settings/collection-reminders - Recordatorios de cobro: completa lo recibido con lo ya guardado
-router.put('/collection-reminders', authorize('admin', 'manager'), async (req, res) => {
+router.put('/collection-reminders', authorize('admin', 'manager'), denyLimited, async (req, res) => {
   try {
     const result = await withSettingsLock(req.companyId, async (tx) => {
       const company = await tx.company.findUnique({ where: { id: req.companyId }, select: { settings: true } });
@@ -340,7 +348,7 @@ router.put('/collection-reminders', authorize('admin', 'manager'), async (req, r
 });
 
 // PUT /settings/ncf - Guardar las secuencias de talonarios (inicio, fin, siguiente y si está activa)
-router.put('/ncf', authorize(...rolesFor('finance-fiscal-management')), async (req, res) => {
+router.put('/ncf', authorize(...rolesFor('finance-fiscal-management')), denyLimited, async (req, res) => {
   try {
     if (!Array.isArray(req.body)) {
       return res.status(400).json({ error: 'Envía la lista de secuencias NCF.' });

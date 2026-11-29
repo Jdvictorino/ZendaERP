@@ -29,7 +29,7 @@ export function validateTransfer({ fromId, toId, lines, productsById, warehouses
 }
 
 // Motivos (en español) por los que un almacén no se puede desactivar; vacío = se puede.
-export function warehouseBlockers({ isDefault, type, stockRows, sentTransfers, openCounts, openOrders }) {
+export function warehouseBlockers({ isDefault, type, stockRows, sentTransfers, openCounts, openOrders, lastForUsers = false }) {
   const out = [];
   if (isDefault) out.push('El almacén Principal no se puede desactivar.');
   if (type === 'transito') out.push('El almacén de tránsito no se puede desactivar.');
@@ -37,12 +37,16 @@ export function warehouseBlockers({ isDefault, type, stockRows, sentTransfers, o
   if (sentTransfers) out.push('Tiene transferencias enviadas pendientes de recibir.');
   if (openCounts) out.push('Tiene un conteo de inventario abierto.');
   if (openOrders) out.push('Tiene órdenes de compra pendientes de recibir.');
+  if (lastForUsers) out.push('La sucursal tiene usuarios asignados y este es su último almacén activo.');
   return out;
 }
 
-export function branchBlockers({ isDefault, activeWarehouses }) {
+export function branchBlockers({ isDefault, activeWarehouses, users = 0, openShifts = 0, registers = 0 }) {
   const out = [];
   if (isDefault) out.push('La sucursal Principal no se puede desactivar.');
   if (activeWarehouses) out.push('La sucursal tiene almacenes activos; desactívalos primero.');
+  if (users) out.push(`La sucursal tiene ${users} ${users === 1 ? 'usuario asignado' : 'usuarios asignados'}; cámbialos de sucursal primero.`);
+  if (openShifts) out.push('La sucursal tiene turnos de caja abiertos; ciérralos primero.');
+  if (registers) out.push('Hay cajas asignadas a esta sucursal; cámbialas en Ajustes primero.');
   return out;
 }

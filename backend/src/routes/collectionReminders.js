@@ -4,9 +4,10 @@ import { z } from 'zod';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { rolesFor } from '../permissions.js';
 import { dueRows, markUnsent, registerWhatsapp, sendReminders, smtpReady } from '../services/reminderSender.js';
+import { denyLimited } from '../services/branchScope.js';
 
 const router = Router();
-router.use(authenticate, authorize(...rolesFor('finance-accounts-receivable')));
+router.use(authenticate, authorize(...rolesFor('finance-accounts-receivable')), denyLimited);
 
 const bodySchema = z.object({
   items: z.array(z.object({ invoiceId: z.string(), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), stage: z.number().int() })),

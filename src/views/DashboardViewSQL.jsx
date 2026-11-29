@@ -7,6 +7,8 @@ import { formatCurrency } from '../utils/formatCurrency.js';
 import { DollarSign, CreditCard, BarChart as BarChartIcon, ShoppingCart, AlertTriangle, Sun, CalendarDays, UserPlus, Ticket, TrendingUp, Award, Target, Loader2 } from 'lucide-react';
 import { getInventoryAlerts } from '../utils/inventory.js';
 import { useApiCrud } from '../hooks/useApi.js';
+import { storedUserIsLimited } from '../hooks/useBranchScope.js';
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 import KpiCard from '../components/ui/KpiCard.jsx';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import { baseQuantity, roundQty } from '../utils/units.js';
@@ -51,10 +53,12 @@ const normalizeAmount = (value) => {
 
 const DashboardViewSQL = ({ setView, companyProfile }) => {
     // Cargar datos desde API
-    const { data: invoicesData, loading: loadingInvoices } = useApiCrud('/invoices');
+    const limited = storedUserIsLimited();
+    const [branchId, setBranchId] = useBranchFilter('dashboard');
+    const { data: invoicesData, loading: loadingInvoices } = useApiCrud('/invoices', { params: branchId ? { branchId } : undefined });
     const { data: productsData, loading: loadingProducts } = useApiCrud('/products');
     const { data: customersData, loading: loadingCustomers } = useApiCrud('/customers');
-    const { data: expensesData, loading: loadingExpenses } = useApiCrud('/expenses');
+    const { data: expensesData, loading: loadingExpenses } = useApiCrud('/expenses', { autoFetch: !limited });
     
     // La API devuelve arrays directamente (el hook ya extrae .data de la respuesta)
     const invoices = Array.isArray(invoicesData) ? invoicesData : (invoicesData?.data || []);
@@ -180,6 +184,7 @@ const DashboardViewSQL = ({ setView, companyProfile }) => {
                     <h2 className="page-title">Dashboard</h2>
                     <p className="page-subtitle">Un resumen de la actividad reciente de tu negocio.</p>
                 </div>
+                <BranchFilter value={branchId} onChange={setBranchId} />
             </div>
             <div className="kpi-grid">
                 <StatCard 
@@ -188,18 +193,18 @@ const DashboardViewSQL = ({ setView, companyProfile }) => {
                     icon={DollarSign}
                     tone="brand"
                 />
-                <StatCard 
+                {!limited && <StatCard 
                     title="Gastos y Reembolsos" 
                     value={formatCurrency(totalExpenses + totalRefunds, currency)} 
                     icon={CreditCard}
                     tone="danger"
-                />
-                <StatCard 
+                />}
+                {!limited && <StatCard 
                     title="Ganancia Neta" 
                     value={formatCurrency(netProfit, currency)} 
                     icon={TrendingUp}
                     tone={netProfit >= 0 ? "success" : "danger"}
-                />
+                />}
                 <StatCard 
                     title="Ticket Promedio" 
                     value={formatCurrency(averageTicket, currency)} 
@@ -255,13 +260,13 @@ const DashboardViewSQL = ({ setView, companyProfile }) => {
                             <ShoppingCart size={20} />
                             <span className="text-xs font-bold">Venta</span>
                         </button>
-                        <button 
+                        {!limited && <button 
                             onClick={() => setView('finance-expenses')} 
                             className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 active:scale-90 transition-all"
                         >
                             <CreditCard size={20} />
                             <span className="text-xs font-bold">Gasto</span>
-                        </button>
+                        </button>}
                         <button 
                             onClick={() => setView('finance-sales-reports')} 
                             className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-success-50 dark:bg-success-900/20 text-success-700 dark:text-success-400 active:scale-90 transition-all"

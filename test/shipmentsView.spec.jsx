@@ -1,80 +1,40 @@
-import { render, screen } from '@testing-library/react';
 import React from 'react';
-import ShipmentsView from '../src/views/ShipmentsView.jsx';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
 
-const mockShipments = [
-  {
-    id: 's1',
-    orderNumber: 'PED-1',
-    toAddress: { name: 'Cliente Demo', city: 'Santo Domingo' },
-    courier: 'local',
-    status: 'created',
-    items: [{ name: 'X', quantity: 1 }],
-    weightKg: 3,
-    dimensions: { length: 20, width: 15, height: 10 },
-    trackingNumber: 'TRACK-123',
-  },
-];
-
-vi.mock('../src/hooks/useCollection.js', () => ({
-  __esModule: true,
-  default: () => ({ data: mockShipments }),
+const calls = [];
+const DATA = {
+  '/shipments': [{
+    id: 's1', orderId: 'PED-1', toAddress: { name: 'Cliente Demo', city: 'Santo Domingo' }, courier: 'local',
+    status: 'created', trackingNumber: 'TRACK-123', items: [{ name: 'X', quantity: 1 }],
+  }],
+};
+vi.mock('../src/hooks/useApi.js', () => ({
+  useApiCrud: (url, opts) => { calls.push([url, opts?.params]); return { data: DATA[url] || [], loading: false, refetch: vi.fn() }; },
+}));
+vi.mock('../src/api/client.js', () => ({
+  default: { warehouses: { list: vi.fn().mockResolvedValue({ branches: [{ id: 'b1', name: 'Matriz' }, { id: 'b2', name: 'Norte' }] }) } },
+  shipments: {}, users: {}, invoices: {}, customers: {},
 }));
 
-vi.mock('react-dom/client', () => ({
-  createRoot: () => ({ render: () => {}, unmount: () => {} }),
-}));
+import ShipmentsViewSQL from '../src/views/ShipmentsViewSQL.jsx';
 
-vi.mock('react-qr-code', () => ({
-  __esModule: true,
-  default: () => <svg data-testid="qr" />,
-}));
+beforeEach(() => { calls.length = 0; localStorage.clear(); localStorage.setItem('user', JSON.stringify({ id: 'u', role: 'admin' })); });
 
-vi.mock('../src/utils/shipping.js', () => {
-  const buildLabelPayload = vi.fn((s) => ({
-    id: s.id,
-    orderNumber: s.orderNumber,
-    code: s.orderNumber,
-    sender: {},
-    to: s.toAddress,
-    items: s.items,
-    courier: s.courier,
-    postage: 0,
-    confirmUrl: 'http://demo',
-  }));
-  return {
-    __esModule: true,
-    default: {
-      updateShipmentStatus: vi.fn(),
-      updateShipment: vi.fn(),
-      createShipment: vi.fn(),
-      deleteShipment: vi.fn(),
-    },
-    buildLabelPayload,
-  };
-});
+describe('ShipmentsViewSQL', () => {
+  const view = () => render(<ShipmentsViewSQL companyProfile={{ name: 'Corp SRL' }} setView={() => {}} isMasterUser currentUserProfile={{ id: 'u', role: 'admin' }} />);
 
-// window.confirm is used when cancelling shipments
-window.confirm = vi.fn(() => true);
+  it('lista los envíos con su destino y rastreo', () => {
+    view();
+    expect(screen.getByText('PED-1')).toBeTruthy();
+    expect(screen.getByText('Cliente Demo')).toBeTruthy();
+    expect(screen.getByText(/TRACK-123/)).toBeTruthy();
+    expect(screen.getByText(/Crear envío/)).toBeTruthy();
+  });
 
-describe('ShipmentsView', () => {
-  it('renderiza la tabla con el estilo corporativo y columnas de detalles', () => {
-    render(
-      <ShipmentsView
-        db={{}}
-        userId="owner-1"
-        companyProfile={{ name: 'Corp SRL' }}
-        setView={() => {}}
-        teamUsers={[{ id: 'driver-1', firstName: 'Ana', role: 'driver' }]}
-      />
-    );
-
-    expect(screen.getByText('Envíos')).toBeInTheDocument();
-    expect(screen.getByText('PED-1')).toBeInTheDocument();
-    expect(screen.getByText(/Dimensiones:/)).toBeInTheDocument();
-    expect(screen.getByText(/TRACK-123/)).toBeInTheDocument();
-    expect(screen.getByText('Cliente Demo')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Crear envío/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Eliminar/i })).toBeInTheDocument();
+  it('al elegir una sucursal pide los envíos con branchId', async () => {
+    view();
+    fireEvent.change(await screen.findByLabelText('Sucursal'), { target: { value: 'b2' } });
+    expect(calls.filter(([u]) => u === '/shipments').at(-1)[1]).toEqual({ branchId: 'b2' });
   });
 });

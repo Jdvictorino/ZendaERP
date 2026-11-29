@@ -15,11 +15,13 @@ import { useApiCrud } from '../hooks/useApi.js';
 import { confirmDialog } from '../utils/confirmDialog.jsx';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 import FilterBar, { DateRangeField, FilterField, SearchField } from '../components/ui/FilterBar.jsx';
 
 export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
   const currency = companyProfile?.currency || 'USD';
-  const { data: cashShifts, loading, error, remove, refetch } = useApiCrud('/shifts');
+  const [branchId, setBranchId] = useBranchFilter('shifts');
+  const { data: cashShifts, loading, error, remove, refetch } = useApiCrud('/shifts', { params: branchId ? { branchId } : undefined });
   
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
@@ -135,6 +137,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
           Turnos de Caja
         </h2>
         <div className="flex items-center gap-2">
+          <BranchFilter value={branchId} onChange={setBranchId} />
           <Button variant="secondary" onClick={exportCSV}>Exportar CSV</Button>
         </div>
       </div>

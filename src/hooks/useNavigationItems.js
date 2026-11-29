@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { filterNavItemsByRole } from '../utils/permissions.js';
 
-export const useNavigationItems = (role, isMasterUser) => {
+export const useNavigationItems = (role, isMasterUser, isLimited = false) => {
     const finalRole = isMasterUser ? 'admin' : (role || 'viewer');
 
     const navItems = useMemo(() => {
@@ -57,8 +57,8 @@ export const useNavigationItems = (role, isMasterUser) => {
         items.push({ id: 'users', label: 'Gestionar Usuarios', icon: Shield });
         items.push({ id: 'settings', label: 'Configuración', icon: Settings });
 
-        return filterNavItemsByRole(finalRole, items);
-    }, [finalRole]);
+        return filterNavItemsByRole(finalRole, items, isLimited);
+    }, [finalRole, isLimited]);
 
     return navItems;
 };

@@ -4,8 +4,9 @@ import { Prisma } from '@prisma/client';
 import prisma from '../db.js';
 import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
-import { ensureWarehouses, resolveWarehouse } from '../services/warehouseStock.js';
+import { ensureWarehouses, resolveWarehouseOrNull } from '../services/warehouseStock.js';
 import { warehouseBlockers, branchBlockers } from '../services/stockTransfers.js';
+import { isLimited, denyLimited } from '../services/branchScope.js';
 
 const router = Router();
 router.use(authenticate);
@@ -30,12 +31,20 @@ router.get('/', authorize(...rolesFor('products', 'orders')), async (req, res, n
   try {
     const out = await prisma.$transaction(async (tx) => {
       await ensureWarehouses(tx, req.companyId);
-      const [branches, warehouses, work] = await Promise.all([
-        tx.branch.findMany({ where: { companyId: req.companyId }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
-        tx.warehouse.findMany({ where: { companyId: req.companyId, type: 'normal' }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
-        resolveWarehouse(tx, { companyId: req.companyId, user: req.user })
+      // Un usuario de sucursal solo ve la suya; allWarehouses le sirve para elegir el destino de una transferencia
+      const own = isLimited(req.user) ? req.user.branchId : null;
+      const [branches, warehouses, work, all, activeBranchCount] = await Promise.all([
+        tx.branch.findMany({ where: { companyId: req.companyId, ...(own && { id: own }) }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
+        tx.warehouse.findMany({ where: { companyId: req.companyId, type: 'normal', ...(own && { branchId: own }) }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
+        // Una sucursal sin almacén activo no rompe la lista: workWarehouseId queda null
+        resolveWarehouseOrNull(tx, { companyId: req.companyId, user: req.user }),
+        own ? tx.warehouse.findMany({ where: { companyId: req.companyId, type: 'normal', isActive: true }, select: { id: true, name: true, branch: { select: { name: true } } }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }) : null,
+        tx.branch.count({ where: { companyId: req.companyId, isActive: true } })
       ]);
-      return { branches, warehouses, workWarehouseId: work.id };
+      return {
+        branches, warehouses, workWarehouseId: work?.id ?? null, activeBranchCount,
+        ...(all && { allWarehouses: all.map((w) => ({ id: w.id, name: w.name, branchName: w.branch.name })) })
+      };
     });
     res.json(out);
   } catch (error) { next(error); }
@@ -47,21 +56,29 @@ const lockRow = async (tx, table, id, companyId, label) => {
   if (!rows.length) throw bad(`${label} no encontrado`, 404);
 };
 
-router.post('/branches', authorize(...staff), async (req, res, next) => {
+router.post('/branches', authorize(...staff), denyLimited, async (req, res, next) => {
   try {
     const { name, address, phone } = branchSchema.parse(req.body);
     res.status(201).json(await prisma.branch.create({ data: { companyId: req.companyId, name, address: address ?? undefined, phone: phone ?? null } }));
   } catch (error) { next(error); }
 });
 
-router.put('/branches/:id', authorize(...staff), async (req, res, next) => {
+router.put('/branches/:id', authorize(...staff), denyLimited, async (req, res, next) => {
   try {
     const data = branchSchema.partial().parse(req.body);
     const out = await prisma.$transaction(async (tx) => {
       await lockRow(tx, 'branches', req.params.id, req.companyId, 'Sucursal');
       const cur = await tx.branch.findFirst({ where: { id: req.params.id, companyId: req.companyId } });
       if (data.isActive === false && cur.isActive) {
-        const blockers = branchBlockers({ isDefault: cur.isDefault, activeWarehouses: await tx.warehouse.count({ where: { branchId: cur.id, isActive: true } }) });
+        const [activeWarehouses, users, openShifts, company] = await Promise.all([
+          tx.warehouse.count({ where: { branchId: cur.id, isActive: true } }),
+          tx.user.count({ where: { branchId: cur.id } }),
+          tx.cashShift.count({ where: { branchId: cur.id, status: 'open' } }),
+          tx.company.findUnique({ where: { id: req.companyId }, select: { settings: true } })
+        ]);
+        // shortcut: las cajas viven en el JSON de ajustes (no hay tabla); se cuentan leyéndolo
+        const registers = (company?.settings?.cash?.registers || []).filter((r) => r?.branchId === cur.id).length;
+        const blockers = branchBlockers({ isDefault: cur.isDefault, activeWarehouses, users, openShifts, registers });
         if (blockers.length) throw bad(blockers.join(' '), 409);
       }
       return tx.branch.update({ where: { id: cur.id }, data: { name: data.name, address: data.address === null ? Prisma.JsonNull : data.address, phone: data.phone, isActive: data.isActive } });
@@ -70,7 +87,7 @@ router.put('/branches/:id', authorize(...staff), async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.post('/', authorize(...staff), async (req, res, next) => {
+router.post('/', authorize(...staff), denyLimited, async (req, res, next) => {
   try {
     const { name, branchId } = warehouseSchema.parse(req.body);
     const branch = await prisma.branch.findFirst({ where: { id: branchId, companyId: req.companyId, isActive: true } });
@@ -79,7 +96,7 @@ router.post('/', authorize(...staff), async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.put('/:id', authorize(...staff), async (req, res, next) => {
+router.put('/:id', authorize(...staff), denyLimited, async (req, res, next) => {
   try {
     const data = warehouseSchema.partial().parse(req.body);
     const out = await prisma.$transaction(async (tx) => {
@@ -92,13 +109,17 @@ router.put('/:id', authorize(...staff), async (req, res, next) => {
         if (!branch) throw bad('Sucursal no válida o inactiva');
       }
       if (data.isActive === false && cur.isActive) {
-        const [stockRows, sentTransfers, openCounts, openOrders] = await Promise.all([
+        const [stockRows, sentTransfers, openCounts, openOrders, otherActive, branchUsers] = await Promise.all([
           tx.warehouseStock.count({ where: { warehouseId: cur.id, quantity: { not: 0 } } }),
           tx.stockTransfer.count({ where: { companyId: req.companyId, status: 'enviada', OR: [{ fromWarehouseId: cur.id }, { toWarehouseId: cur.id }] } }),
           tx.inventoryCount.count({ where: { companyId: req.companyId, warehouseId: cur.id, status: { in: ['abierto', 'en_revision'] } } }),
-          tx.purchaseOrder.count({ where: { companyId: req.companyId, warehouseId: cur.id, status: { in: ['enviada', 'parcial'] } } })
+          tx.purchaseOrder.count({ where: { companyId: req.companyId, warehouseId: cur.id, status: { in: ['enviada', 'parcial'] } } }),
+          tx.warehouse.count({ where: { companyId: req.companyId, branchId: cur.branchId, type: 'normal', isActive: true, id: { not: cur.id } } }),
+          tx.user.count({ where: { branchId: cur.branchId } })
         ]);
-        const blockers = warehouseBlockers({ isDefault: cur.isDefault, type: cur.type, stockRows, sentTransfers, openCounts, openOrders });
+        // Sus usuarios se quedarían sin almacén de trabajo
+        const lastForUsers = cur.type === 'normal' && otherActive === 0 && branchUsers > 0;
+        const blockers = warehouseBlockers({ isDefault: cur.isDefault, type: cur.type, stockRows, sentTransfers, openCounts, openOrders, lastForUsers });
         if (blockers.length) throw bad(`No se puede desactivar "${cur.name}". ${blockers.join(' ')}`, 409);
       }
       return tx.warehouse.update({ where: { id: cur.id }, data: { name: data.name, branchId, isActive: data.isActive } });

@@ -2,6 +2,7 @@
 // disparadores de la base: el código nunca los escribe, todo movimiento pasa por aquí.
 import { httpError } from './ncfService.js';
 import { formatQty, unitOf, roundQty } from './units.js';
+import { isLimited, workWarehouseForBranch } from './branchScope.js';
 
 // Empresas creadas después de la migración (registro, importación) no traen sucursal ni almacenes: se crean al primer uso.
 // El bloqueo por empresa (y los únicos parciales de la migración) evitan duplicados con dos peticiones a la vez.
@@ -37,6 +38,23 @@ function positiveQty(quantity) {
 
 // El pedido (aunque esté inactivo: documentos ya creados y ventas en cola), si no el del usuario activo, si no el Principal.
 export async function resolveWarehouse(tx, { companyId, user, requestedId }) {
+  // Un usuario de sucursal solo opera con los almacenes de la suya
+  const branchId = isLimited(user) ? user.branchId : null;
+  if (branchId) {
+    if (requestedId != null && requestedId !== '') {
+      if (typeof requestedId !== 'string') throw httpError(400, 'Almacén no válido');
+      const w = await tx.warehouse.findFirst({ where: { id: requestedId, companyId, branchId } });
+      if (!w || w.type === 'transito') throw httpError(400, 'Almacén no válido');
+      return w;
+    }
+    if (user.warehouseId) {
+      const w = await tx.warehouse.findFirst({ where: { id: user.warehouseId, companyId, branchId, isActive: true } });
+      if (w && w.type !== 'transito') return w;
+    }
+    const first = await workWarehouseForBranch(tx, companyId, branchId);
+    if (!first) throw httpError(400, 'Tu sucursal no tiene un almacén activo');
+    return first;
+  }
   if (requestedId != null && requestedId !== '') {
     if (typeof requestedId !== 'string') throw httpError(400, 'Almacén no válido');
     const w = await tx.warehouse.findFirst({ where: { id: requestedId, companyId } });
@@ -49,6 +67,10 @@ export async function resolveWarehouse(tx, { companyId, user, requestedId }) {
   }
   return defaultWarehouse(tx, companyId);
 }
+
+// Para listas que solo muestran: una sucursal sin almacén activo da null en vez de 400 (un almacén pedido inválido sigue fallando)
+export const resolveWarehouseOrNull = (tx, opts) =>
+  resolveWarehouse(tx, opts).catch((e) => { if (e.status !== 400 || opts.requestedId) throw e; return null; });
 
 // Un solo INSERT … ON CONFLICT: los únicos son parciales (Prisma no hace upsert con ellos) y en Postgres un create que
 // choca (P2002) aborta la transacción entera, así que "create y reintentar" no sirve dentro de un $transaction.
