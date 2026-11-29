@@ -6,6 +6,7 @@ import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { ensureWarehouses, resolveWarehouse } from '../services/warehouseStock.js';
 import { warehouseBlockers, branchBlockers } from '../services/stockTransfers.js';
+import { isLimited } from '../services/branchScope.js';
 
 const router = Router();
 router.use(authenticate);
@@ -30,12 +31,18 @@ router.get('/', authorize(...rolesFor('products', 'orders')), async (req, res, n
   try {
     const out = await prisma.$transaction(async (tx) => {
       await ensureWarehouses(tx, req.companyId);
-      const [branches, warehouses, work] = await Promise.all([
-        tx.branch.findMany({ where: { companyId: req.companyId }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
-        tx.warehouse.findMany({ where: { companyId: req.companyId, type: 'normal' }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
-        resolveWarehouse(tx, { companyId: req.companyId, user: req.user })
+      // Un usuario de sucursal solo ve la suya; allWarehouses le sirve para elegir el destino de una transferencia
+      const own = isLimited(req.user) ? req.user.branchId : null;
+      const [branches, warehouses, work, all] = await Promise.all([
+        tx.branch.findMany({ where: { companyId: req.companyId, ...(own && { id: own }) }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
+        tx.warehouse.findMany({ where: { companyId: req.companyId, type: 'normal', ...(own && { branchId: own }) }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
+        resolveWarehouse(tx, { companyId: req.companyId, user: req.user }),
+        own ? tx.warehouse.findMany({ where: { companyId: req.companyId, type: 'normal', isActive: true }, select: { id: true, name: true, branch: { select: { name: true } } }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }) : null
       ]);
-      return { branches, warehouses, workWarehouseId: work.id };
+      return {
+        branches, warehouses, workWarehouseId: work.id,
+        ...(all && { allWarehouses: all.map((w) => ({ id: w.id, name: w.name, branchName: w.branch.name })) })
+      };
     });
     res.json(out);
   } catch (error) { next(error); }
