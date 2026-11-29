@@ -25,6 +25,12 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
     });
     const [photoFile, setPhotoFile] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
+    const [warehouseList, setWarehouseList] = useState([]);
+
+    useEffect(() => {
+        if (!isEditing) return;
+        api.warehouses.list().then((r) => setWarehouseList((r?.warehouses || []).filter((w) => w.isActive))).catch(() => {});
+    }, [isEditing]);
 
     useEffect(() => {
         if (isEditing) {
@@ -90,6 +96,7 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                     idNumber: (formData.idNumber || '').trim(),
                     cargo: (formData.cargo || '').trim(),
                     role: isOnlyAdmin ? 'admin' : (formData.role || 'cashier'),
+                    warehouseId: formData.warehouseId || null,
                 };
 
                 // Si hay foto nueva en base64, incluirla
@@ -245,6 +252,16 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                                                         : (isEditingSelf && isAdminProfile ? 'Si dejas de ser administrador, perderás el acceso a esta pantalla.' : 'Selecciona el nivel de acceso que tendrá este usuario en la aplicación.')}
                                                 </span>
                                             </div>
+                                            {isEditing && (
+                                                <div className="flex flex-col">
+                                                    <label htmlFor="warehouseId" className="text-sm font-medium text-ink-soft mb-1">Almacén de trabajo</label>
+                                                    <select id="warehouseId" name="warehouseId" value={formData.warehouseId || ''} onChange={handleChange} className="input-base">
+                                                        <option value="">Principal</option>
+                                                        {warehouseList.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                                                    </select>
+                                                    <span className="text-xs text-ink-muted mt-1">Donde se descuenta y recibe la existencia de este usuario.</span>
+                                                </div>
+                                            )}
                                             <div className="flex flex-col">
                                                 <label htmlFor="empresa" className="text-sm font-medium text-ink-soft mb-1">Empresa</label>
                                                 <input

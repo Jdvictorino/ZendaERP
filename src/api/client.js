@@ -374,6 +374,24 @@ export const inventoryCounts = {
   applied: () => get('/inventory-counts/applied')
 };
 
+export const warehouses = {
+  list: () => get('/warehouses'),
+  createBranch: (data) => post('/warehouses/branches', data),
+  updateBranch: (id, data) => put(`/warehouses/branches/${id}`, data),
+  create: (data) => post('/warehouses', data),
+  update: (id, data) => put(`/warehouses/${id}`, data)
+};
+
+export const stockTransfers = {
+  list: (params) => get('/stock-transfers', params),
+  get: (id) => get(`/stock-transfers/${id}`),
+  create: (data) => post('/stock-transfers', data),
+  update: (id, data) => put(`/stock-transfers/${id}`, data),
+  send: (id) => post(`/stock-transfers/${id}/send`, {}),
+  receive: (id) => post(`/stock-transfers/${id}/receive`, {}),
+  cancel: (id) => post(`/stock-transfers/${id}/cancel`, {})
+};
+
 export const alerts = {
   list: (params) => get('/alerts', params),
   create: (data) => post('/alerts', data),
@@ -653,6 +671,8 @@ const api = {
   settings,
   alerts,
   inventoryCounts,
+  warehouses,
+  stockTransfers,
   billing,
   platformBilling,
   ecf,
