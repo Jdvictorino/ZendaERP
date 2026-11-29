@@ -6,7 +6,7 @@ import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import prisma from '../db.js';
 import ecfService, { xmlTag } from '../services/ecfService.js';
-import { denyLimited } from '../services/branchScope.js';
+import { denyLimited, isLimited } from '../services/branchScope.js';
 
 const router = Router();
 
@@ -282,8 +282,13 @@ router.get('/documents', denyLimited, async (req, res, next) => {
 /** GET /api/ecf/documents/:id — Detalle de un documento e-CF */
 router.get('/documents/:id', async (req, res, next) => {
   try {
+    // Un limitado solo ve los de facturas (o notas de facturas) de su sucursal; los de gastos le dan 404
+    const branchId = isLimited(req.user) ? req.user.branchId : null;
     const document = await prisma.ecfDocument.findFirst({
-      where: { id: req.params.id, companyId: req.companyId },
+      where: {
+        id: req.params.id, companyId: req.companyId,
+        ...(branchId ? { OR: [{ invoice: { branchId } }, { creditNote: { invoice: { branchId } } }] } : {}),
+      },
       include: { invoice: { select: { id: true, orderNumber: true, invoiceNumber: true } } },
     });
 

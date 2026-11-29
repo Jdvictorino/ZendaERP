@@ -8,8 +8,8 @@ import { assertSameCompany } from '../services/ownership.js';
 import { BASE_UNITS, quantityError, roundQty } from '../services/units.js';
 import { savePackagings, assertBarcodeNotInPackagings } from '../services/packagings.js';
 import { validateKit, kitAvailable } from '../services/kits.js';
-import { resolveWarehouse, addStock, takeStock, setTotal, lockTotal } from '../services/warehouseStock.js';
-import { branchScope } from '../services/branchScope.js';
+import { resolveWarehouse, resolveWarehouseOrNull, addStock, takeStock, setTotal, lockTotal } from '../services/warehouseStock.js';
+import { branchScope, isLimited } from '../services/branchScope.js';
 import { branchStock } from '../services/branchStock.js';
 import { saveCategoryPrices, DEFAULT_CUSTOMER_CATEGORIES } from '../services/categoryPrices.js';
 
@@ -85,6 +85,11 @@ async function saveKit(tx, { companyId, kitId, components, existing, data, packa
   await tx.productComponent.deleteMany({ where: { kitId } });
   await tx.productComponent.createMany({ data: components.map((c) => ({ kitId, componentId: c.componentId, quantity: c.quantity })) });
 }
+
+// Un limitado pasa la existencia por Ajustar stock (por almacén), nunca por el PUT
+const STOCK_VIA_ADJUST = 'Usa Ajustar stock para cambiar la existencia';
+// previousStock/newStock del historial son totales de la empresa: un limitado no los recibe
+const logsFor = (req, logs) => (isLimited(req.user) ? logs.map(({ previousStock, newStock, ...l }) => l) : logs);
 
 // Almacenes normales de la sucursal que ve la petición (usuario de sucursal, o ?branchId=); null = existencia de toda la empresa
 async function branchWarehouseIds(req) {
@@ -262,7 +267,8 @@ router.get('/', async (req, res, next) => {
       ];
     }
 
-    const warehouse = await resolveWarehouse(prisma, { companyId: req.companyId, user: req.user, requestedId: req.query.warehouseId });
+    // Sucursal sin almacén activo: warehouseStock 0 en vez de fallar
+    const warehouse = await resolveWarehouseOrNull(prisma, { companyId: req.companyId, user: req.user, requestedId: req.query.warehouseId });
     const whIds = await branchWarehouseIds(req);
     const [products, total] = await Promise.all([
       prisma.product.findMany({
@@ -281,12 +287,12 @@ router.get('/', async (req, res, next) => {
       prisma.product.count({ where })
     ]);
 
-    const rows = await prisma.warehouseStock.findMany({
+    const rows = warehouse ? await prisma.warehouseStock.findMany({
       where: { warehouseId: warehouse.id, productId: { in: products.map((p) => p.id) } },
       select: { productId: true, variantId: true, quantity: true }
-    });
+    }) : [];
     const qty = new Map(rows.map((r) => [`${r.productId}:${r.variantId || ''}`, Number(r.quantity)]));
-    const withWarehouse = (await withBranchStock(await attachKits(products, warehouse.id, whIds), whIds)).map((p) => ({
+    const withWarehouse = (await withBranchStock(await attachKits(products, warehouse?.id ?? null, whIds), whIds)).map((p) => ({
       ...p,
       warehouseStock: qty.get(`${p.id}:`) ?? 0,
       variants: p.variants.map((v) => ({ ...v, warehouseStock: qty.get(`${p.id}:${v.id}`) ?? 0 }))
@@ -335,7 +341,7 @@ router.get('/:id', async (req, res, next) => {
 
     const whIds = await branchWarehouseIds(req);
     const [warehouse, stockRows] = await Promise.all([
-      resolveWarehouse(prisma, { companyId: req.companyId, user: req.user, requestedId: req.query.warehouseId }),
+      resolveWarehouseOrNull(prisma, { companyId: req.companyId, user: req.user, requestedId: req.query.warehouseId }),
       prisma.warehouseStock.findMany({
         where: { productId: product.id },
         select: { variantId: true, quantity: true, warehouse: { select: { id: true, name: true, type: true } } }
@@ -345,8 +351,8 @@ router.get('/:id', async (req, res, next) => {
     const stockByWarehouse = stockRows
       .filter((r) => whIds ? whIds.includes(r.warehouse.id) : (r.warehouse.type === 'normal' || Number(r.quantity) !== 0))
       .map((r) => ({ warehouseId: r.warehouse.id, warehouseName: r.warehouse.name, variantId: r.variantId, quantity: Number(r.quantity) }));
-    const [shown] = await withBranchStock(await attachKits([product], warehouse.id, whIds), whIds);
-    res.json({ ...mapProductForFrontend(shown), stockByWarehouse });
+    const [shown] = await withBranchStock(await attachKits([product], warehouse?.id ?? null, whIds), whIds);
+    res.json({ ...mapProductForFrontend(shown), inventoryLogs: logsFor(req, shown.inventoryLogs), stockByWarehouse });
   } catch (error) {
     next(error);
   }
@@ -409,6 +415,7 @@ router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
 router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
     let { packagings, categoryPrices, components, ...data } = updateProductSchema.parse(req.body);
+    if (data.stock !== undefined && isLimited(req.user)) throw bad(STOCK_VIA_ADJUST);
     await assertSameCompany(prisma, req.companyId, data);
     // Verificar que existe y pertenece a la empresa
     const existing = await prisma.product.findFirst({
@@ -541,7 +548,8 @@ router.patch('/:id/stock', authorize(...rolesFor('products')), async (req, res, 
       return updated;
     });
 
-    res.json(updatedProduct);
+    // La existencia que se devuelve es la de la sucursal que ve la petición (la de la empresa si ve todo)
+    res.json((await withBranchStock([updatedProduct], await branchWarehouseIds(req)))[0]);
   } catch (error) {
     next(error);
   }
@@ -562,7 +570,7 @@ router.get('/:id/inventory-logs', async (req, res, next) => {
       take: 100
     });
 
-    res.json(logs);
+    res.json(logsFor(req, logs));
   } catch (error) {
     next(error);
   }
@@ -836,6 +844,7 @@ router.put('/:productId/variants/:variantId', authorize(...rolesFor('products'))
     }
 
     const data = variantSchema.partial().parse(req.body);
+    if (data.stock !== undefined && isLimited(req.user)) throw bad(STOCK_VIA_ADJUST);
     await assertBarcodeNotInPackagings(prisma, req.companyId, data.barcode);
 
     const { stock, ...columns } = data;

@@ -8,7 +8,7 @@ vi.mock('../backend/src/middleware/auth.js', () => ({ authenticate: (q, s, n) =>
 vi.mock('../backend/src/services/ecfService.js', () => ({ emitExpenseEcf: vi.fn() }));
 
 const { default: router } = await import('../backend/src/routes/expenses.js');
-const handler = router.stack.find((l) => l.route?.path === '/report/606').route.stack[0].handle;
+const handler = router.stack.find((l) => l.route?.path === '/report/606').route.stack.at(-1).handle;
 
 async function run(query) {
   const res = { json: (b) => { res.body = b; return res; }, status: (c) => { res.code = c; return res; } };

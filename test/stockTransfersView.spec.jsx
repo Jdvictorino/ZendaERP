@@ -49,6 +49,16 @@ describe('StockTransfersView', () => {
         expect(screen.getByRole('option', { name: 'Bodega Norte (Norte)' })).toBeTruthy();
         expect(screen.getByLabelText('Origen').textContent).not.toContain('Bodega Norte');
     });
+    it('quien ve todo ve la sucursal de cada destino (con más de una sucursal)', async () => {
+        warehouses.list.mockResolvedValue({ ...wh, branches: [...wh.branches, { id: 'b2', name: 'Norte' }],
+            warehouses: [...wh.warehouses, { id: 'w9', name: 'Bodega Norte', branchId: 'b2', isActive: true }] });
+        stockTransfers.list.mockResolvedValue([]);
+        render(<StockTransfersView currentUserProfile={{ role: 'admin' }} />);
+        { const el = await screen.findByText('Nueva transferencia'); await act(async () => { fireEvent.click(el); }); }
+        await screen.findByLabelText('Destino');
+        expect(screen.getByRole('option', { name: 'Bodega Norte (Norte)' })).toBeTruthy();
+        expect(screen.getByRole('option', { name: 'Tienda (Casa Matriz)' })).toBeTruthy();
+    });
     it('una transferencia nueva manda origen, destino y líneas', async () => {
         stockTransfers.list.mockResolvedValue([]);
         stockTransfers.create.mockResolvedValue({ ...draft });

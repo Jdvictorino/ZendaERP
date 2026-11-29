@@ -6,6 +6,7 @@ import { authenticate, authorize } from '../middleware/auth.js';
 import { createAlert } from './alerts.js';
 import { paymentTermsOf } from '../services/paymentTerms.js';
 import { termIdForCreditDays } from '../services/invoiceTerms.js';
+import { isLimited } from '../services/branchScope.js';
 import { customerTaxFields, exemptionChangeError, normalizeCustomerId, customerIdError } from '../services/customerTax.js';
 
 const router = Router();
@@ -130,6 +131,8 @@ router.get('/:id', async (req, res, next) => {
       where: { id: req.params.id, companyId: req.companyId },
       include: {
         invoices: {
+          // Un limitado solo ve las facturas de su sucursal
+          ...(isLimited(req.user) ? { where: { branchId: req.user.branchId } } : {}),
           orderBy: { date: 'desc' },
           take: 20,
           select: {

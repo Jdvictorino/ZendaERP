@@ -47,6 +47,9 @@ describe('ReportsViewSQL', () => {
       expect(screen.queryByText('Gastos por tipo')).toBeNull();
       expect(screen.queryByText('Margen bruto')).toBeNull();
       expect(screen.queryByRole('tab', { name: 'Inventario' })).toBeNull();
+      expect(screen.getByRole('option', { name: 'Ventas' })).toBeTruthy();
+      expect(screen.queryByRole('option', { name: 'Compras' })).toBeNull();
+      expect(screen.queryByRole('option', { name: 'Ambos' })).toBeNull();
     } finally { localStorage.removeItem('user'); }
   });
   it('quien ve todo conserva la pestaña de rentabilidad', async () => {

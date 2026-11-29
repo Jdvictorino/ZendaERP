@@ -51,8 +51,8 @@ export const canAccessView = (role, view) => {
   return allowed.includes(role);
 };
 
-// Pantallas financieras que un usuario de sucursal no ve (el servidor también las corta con 403)
-export const BRANCH_HIDDEN_VIEWS = ['finance-accounts-receivable', 'finance-accounts-payable', 'finance-expenses', 'finance-fiscal-management', 'finance-accounting'];
+// Pantallas financieras y la configuración de la empresa: un usuario de sucursal no las ve (el servidor también las corta con 403)
+export const BRANCH_HIDDEN_VIEWS = ['finance-accounts-receivable', 'finance-accounts-payable', 'finance-expenses', 'finance-fiscal-management', 'finance-accounting', 'settings'];
 
 export const filterNavItemsByRole = (role, navItems = [], isLimited = false) => {
   return navItems

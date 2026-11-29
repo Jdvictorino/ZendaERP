@@ -469,8 +469,9 @@ const ReportsViewSQL = ({ companyProfile }) => {
                 <FilterField label="Exportar" className="w-full sm:w-36">
                     <select value={reportScope} onChange={e => setReportScope(e.target.value)} className="input-base">
                         <option value="sales">Ventas</option>
-                        <option value="purchases">Compras</option>
-                        <option value="both">Ambos</option>
+                        {/* Las compras son gastos: un usuario de sucursal solo exporta ventas */}
+                        {!limited && <option value="purchases">Compras</option>}
+                        {!limited && <option value="both">Ambos</option>}
                     </select>
                 </FilterField>
                 {/* El mes se usa solo si no hay rango de fechas */}

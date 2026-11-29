@@ -29,7 +29,7 @@ export function validateTransfer({ fromId, toId, lines, productsById, warehouses
 }
 
 // Motivos (en español) por los que un almacén no se puede desactivar; vacío = se puede.
-export function warehouseBlockers({ isDefault, type, stockRows, sentTransfers, openCounts, openOrders }) {
+export function warehouseBlockers({ isDefault, type, stockRows, sentTransfers, openCounts, openOrders, lastForUsers = false }) {
   const out = [];
   if (isDefault) out.push('El almacén Principal no se puede desactivar.');
   if (type === 'transito') out.push('El almacén de tránsito no se puede desactivar.');
@@ -37,6 +37,7 @@ export function warehouseBlockers({ isDefault, type, stockRows, sentTransfers, o
   if (sentTransfers) out.push('Tiene transferencias enviadas pendientes de recibir.');
   if (openCounts) out.push('Tiene un conteo de inventario abierto.');
   if (openOrders) out.push('Tiene órdenes de compra pendientes de recibir.');
+  if (lastForUsers) out.push('La sucursal tiene usuarios asignados y este es su último almacén activo.');
   return out;
 }
 

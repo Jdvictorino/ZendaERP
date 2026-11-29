@@ -28,6 +28,8 @@ export function useApi(endpoint, options = {}) {
   
   const paramsRef = useRef(params);
   const mountedRef = useRef(true);
+  // Solo se aplica la respuesta de la última petición: una vieja (p. ej. sin filtro) no pisa a la nueva
+  const lastRequestRef = useRef(0);
 
   // Actualizar ref cuando cambian los params
   useEffect(() => {
@@ -36,6 +38,8 @@ export function useApi(endpoint, options = {}) {
 
   const fetchData = useCallback(async (fetchParams) => {
     if (!mountedRef.current) return;
+    const requestId = ++lastRequestRef.current;
+    const isCurrent = () => mountedRef.current && requestId === lastRequestRef.current;
     
     setLoading(true);
     setError(null);
@@ -43,7 +47,7 @@ export function useApi(endpoint, options = {}) {
     try {
       const response = await api.get(endpoint, fetchParams || paramsRef.current);
       
-      if (!mountedRef.current) return;
+      if (!isCurrent()) return;
       
       // Extraer datos (puede venir como { data: [...] } o directamente un array)
       let resultData = response.data !== undefined ? response.data : response;
@@ -55,11 +59,11 @@ export function useApi(endpoint, options = {}) {
       
       setData(resultData);
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (!isCurrent()) return;
       setError(err.message || 'Error al cargar datos');
       console.error(`Error fetching ${endpoint}:`, err);
     } finally {
-      if (mountedRef.current) {
+      if (isCurrent()) {
         setLoading(false);
       }
     }
@@ -104,6 +108,12 @@ export function useApi(endpoint, options = {}) {
   }, []);
 
   return { data, loading, error, refetch, mutate };
+}
+
+// Para loaders manuales: cada next() marca una petición nueva y devuelve isLatest(); solo la última aplica su respuesta
+export function useLatestRequest() {
+  const ref = useRef(0);
+  return useCallback(() => { const n = ++ref.current; return () => n === ref.current; }, []);
 }
 
 /**

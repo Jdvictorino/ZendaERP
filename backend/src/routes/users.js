@@ -124,6 +124,8 @@ router.get('/:id', async (req, res, next) => {
         address: true,
         isAdmin: true,
         status: true,
+        branchId: true,
+        warehouseId: true,
         lastLogin: true,
         createdAt: true
       }

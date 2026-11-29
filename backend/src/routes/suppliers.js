@@ -68,7 +68,8 @@ router.get('/:id', async (req, res, next) => {
     const supplier = await prisma.supplier.findFirst({
       where: { id: req.params.id, companyId: req.companyId },
       include: {
-        products: { select: { id: true, name: true, stock: true } },
+        // stock es el total de la empresa: un limitado no lo recibe
+        products: { select: { id: true, name: true, ...(isLimited(req.user) ? {} : { stock: true }) } },
         // Los gastos son información financiera: no se muestran a usuarios de sucursal
         ...(isLimited(req.user) ? {} : { expenses: { orderBy: { invoiceDate: 'desc' }, take: 20 } })
       }

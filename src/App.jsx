@@ -42,7 +42,7 @@ import useOverdueInvoiceChecker from './hooks/useOverdueInvoiceChecker.js';
 import MobileNavBar from './components/ui/MobileNavBar.jsx';
 import MobileMenuDrawer from './components/ui/MobileMenuDrawer.jsx';
 import { useNavigationItems } from './hooks/useNavigationItems.js';
-import { useBranchScope } from './hooks/useBranchScope.js';
+import { useBranchScope, rememberUser } from './hooks/useBranchScope.js';
 import { setPrintBranches } from './utils/branchLine.js';
 
 const INACTIVITY_LIMIT_MS = 30 * 60 * 1000;
@@ -92,6 +92,7 @@ export default function App() {
                     try {
                         const profile = await authApi.getProfile();
                         setUser(profile.user || profile);
+                        rememberUser(profile.user || profile);
                         
                         // Cargar configuración de la empresa
                         const settings = await settingsApi.get();

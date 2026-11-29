@@ -42,6 +42,12 @@ describe('PurchasesView', () => {
         expect(screen.queryByText('Nueva orden')).toBeNull();
         expect(screen.getByLabelText('Registrar factura de OC-0002')).toBeTruthy();
     });
+
+    it('un usuario de sucursal no ve Registrar factura', async () => {
+        render(<PurchasesView companyProfile={{}} currentUserProfile={{ role: 'accountant', branchId: 'b1' }} />);
+        await screen.findByText('OC-0002');
+        expect(screen.queryByLabelText('Registrar factura de OC-0002')).toBeNull();
+    });
 });
 
 describe('PurchaseOrderForm', () => {

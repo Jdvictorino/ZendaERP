@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { companyUpdateData } from '../backend/src/routes/settings.js';
+import { describe, it, expect, vi } from 'vitest';
+import router, { companyUpdateData } from '../backend/src/routes/settings.js';
 
 describe('companyUpdateData', () => {
   it('un guardado parcial no toca las columnas de la empresa', () => {
@@ -14,5 +14,19 @@ describe('companyUpdateData', () => {
   });
   it('un PUT sin collectionReminders no lo escribe', () => {
     expect(companyUpdateData({ name: 'ACME' })).not.toHaveProperty('collectionReminders');
+  });
+});
+
+describe('ajustes y usuarios de sucursal', () => {
+  const route = (path) => router.stack.find((l) => l.route?.path === path && l.route.methods.put).route;
+  it.each(['/', '/collection-reminders'])('PUT %s rechaza a un limitado antes de guardar', (path) => {
+    const deny = route(path).stack.at(-2).handle;
+    const res = { status(c) { res.code = c; return res; }, json(b) { res.body = b; return res; } };
+    const next = vi.fn();
+    deny({ user: { role: 'manager', isAdmin: false, branchId: 'b1' } }, res, next);
+    expect(res.code).toBe(403);
+    expect(next).not.toHaveBeenCalled();
+    deny({ user: { role: 'manager', isAdmin: false, branchId: null } }, res, next);
+    expect(next).toHaveBeenCalled();
   });
 });

@@ -27,10 +27,11 @@ function shiftPayments(invoices, from, shiftId, to = new Date()) {
   }
   return totals;
 }
-// Un cobro dentro del turno actualiza la factura, así que basta con las tocadas desde la apertura
-const shiftInvoices = (companyId, from, scope = null) => prisma.invoice.findMany({
-  where: { companyId, ...scopeWhere(scope), updatedAt: { gte: from }, status: { notIn: VOID_STATUSES } },
-  select: { id: true, orderNumber: true, invoiceNumber: true, customerName: true, total: true, paymentMethod: true, amountPaid: true, status: true, date: true, billedDate: true, payments: true }
+// Un cobro dentro del turno actualiza la factura, así que basta con las tocadas desde la apertura.
+// Sin alcance de sucursal: los cobros ya van atados al turno por shiftId, y la factura puede ser de otra sucursal.
+const shiftInvoices = (companyId, from) => prisma.invoice.findMany({
+  where: { companyId, updatedAt: { gte: from }, status: { notIn: VOID_STATUSES } },
+  select: { id: true, orderNumber: true, invoiceNumber: true, customerName: true, total: true, paymentMethod: true, amountPaid: true, status: true, date: true, billedDate: true, branchId: true, payments: true }
 });
 
 /**
@@ -185,7 +186,7 @@ router.post('/:id/close', authorize(...rolesFor('orders', 'finance-cash-shifts')
     }, 0);
 
     // Efectivo cobrado durante el turno (Prisma devuelve Decimal: todo pasa por Number para no concatenar texto)
-    const { efectivo } = shiftPayments(await shiftInvoices(req.companyId, shift.openedAt, shift.branchId), shift.openedAt, shift.id);
+    const { efectivo } = shiftPayments(await shiftInvoices(req.companyId, shift.openedAt), shift.openedAt, shift.id);
     const counted = Number(closingAmount) || 0;
     const expectedAmount = round2(Number(shift.openingAmount) + efectivo + movementTotal);
     const difference = round2(counted - expectedAmount);
@@ -323,9 +324,10 @@ router.get('/closings', async (req, res, next) => {
     const closingsWithData = await Promise.all(closings.map(async (shift) => {
       // Obtener facturas del período del turno
       const end = shift.closedAt || new Date();
-      const touched = await shiftInvoices(req.companyId, shift.openedAt, shift.branchId);
+      const touched = await shiftInvoices(req.companyId, shift.openedAt);
       const { efectivo: totalEfectivo, tarjeta: totalTarjeta } = shiftPayments(touched, shift.openedAt, shift.id, end);
-      const invoices = touched.filter(i => i.date >= shift.openedAt && i.date <= end);
+      // Solo la lista que se muestra va por sucursal; los totales nunca
+      const invoices = touched.filter(i => i.date >= shift.openedAt && i.date <= end && (!shift.branchId || i.branchId === shift.branchId));
 
       const totalMovimientos = shift.movements.reduce((sum, m) => {
         return m.type === 'entrada' ? sum + Number(m.amount) : sum - Number(m.amount);

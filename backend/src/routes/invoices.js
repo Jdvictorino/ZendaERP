@@ -22,7 +22,7 @@ import { discountedAmounts } from '../services/ecfXmlBuilder.js';
 import { isTaxExempt, todayRD, voucherError } from '../services/tax.js';
 import { baseQuantity, quantityError, roundQty, formatQty, unitOf } from '../services/units.js';
 import { allowedDiscountPercent, categoryDiscount, anyLineFromCategory, checkLinePrice, couponCap, creditExceeded } from '../services/pricing.js';
-import { branchOfWarehouse, branchScope, denyLimited, scopeWhere } from '../services/branchScope.js';
+import { branchScope, denyLimited, scopeWhere } from '../services/branchScope.js';
 
 export { takeNcf };
 
@@ -350,7 +350,7 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
       const nextNumber = lastInvoice ? parseInt(lastInvoice.orderNumber.replace(/\D/g, '')) + 1 : 1;
       const orderNumber = `ORD-${String(nextNumber).padStart(6, '0')}`;
       const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
-      const branchId = (await branchOfWarehouse(tx, warehouse.id))
+      const branchId = warehouse.branchId
         ?? (await tx.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
 
       // Primero se descuenta la existencia y luego se lee el costo: así una recepción simultánea no deja un costo viejo

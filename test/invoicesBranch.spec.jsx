@@ -23,4 +23,12 @@ describe('InvoicesViewSQL por sucursal', () => {
     fireEvent.change(await screen.findByLabelText('Sucursal'), { target: { value: 'b2' } });
     expect(calls.filter(([u]) => u === '/invoices').at(-1)[1]).toEqual({ branchId: 'b2' });
   });
+
+  it('Limpiar vuelve la sucursal a Todas', async () => {
+    render(<InvoicesViewSQL companyProfile={{ currency: 'DOP' }} currentUserProfile={{ id: 'u', role: 'admin' }} />);
+    fireEvent.change(await screen.findByLabelText('Sucursal'), { target: { value: 'b2' } });
+    fireEvent.click(screen.getByRole('button', { name: /Limpiar/ }));
+    expect(screen.getByLabelText('Sucursal').value).toBe('');
+    expect(calls.filter(([u]) => u === '/invoices').at(-1)[1]).toBeFalsy();
+  });
 });

@@ -9,6 +9,11 @@ export const storedUserIsLimited = () => {
   try { return isLimitedUser(JSON.parse(localStorage.getItem('user'))); } catch { return false; }
 };
 
+// Al validar la sesión se reescribe el usuario guardado: si el admin le cambió la sucursal, storedUserIsLimited lo ve
+export const rememberUser = (user) => {
+  try { localStorage.setItem('user', JSON.stringify(user)); } catch { /* sin almacenamiento: se queda el anterior */ }
+};
+
 export function useBranchScope(user) {
   const [branches, setBranches] = useState([]);
   const [activeBranchCount, setCount] = useState(0);

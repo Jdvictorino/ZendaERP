@@ -3,6 +3,7 @@ import { ArrowLeftRight, Plus, ArrowLeft } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { stockTransfers, warehouses as warehousesApi, products as productsApi } from '../api/client.js';
 import { confirmDialog } from '../utils/confirmDialog.jsx';
+import { useLatestRequest } from '../hooks/useApi.js';
 import Button from '../components/ui/Button.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import Card from '../components/ui/Card.jsx';
@@ -31,8 +32,10 @@ const NewTransfer = ({ onCancel, onCreated }) => {
     useEffect(() => {
         warehousesApi.list().then((r) => {
             setWarehouses((r?.warehouses || []).filter((w) => w.isActive));
-            // Un usuario de sucursal recibe aparte todos los almacenes que pueden ser destino
-            setDestinations(r?.allWarehouses || (r?.warehouses || []).filter((w) => w.isActive));
+            // Un usuario de sucursal recibe aparte todos los almacenes que pueden ser destino; quien ve todo, con el nombre
+            // de la sucursal si hay más de una
+            const branchName = (r?.branches || []).length > 1 ? Object.fromEntries(r.branches.map((b) => [b.id, b.name])) : {};
+            setDestinations(r?.allWarehouses || (r?.warehouses || []).filter((w) => w.isActive).map((w) => ({ ...w, branchName: branchName[w.branchId] })));
             setFrom(r?.workWarehouseId || '');
         }).catch((e) => toast.error(errMsg(e)));
         productsApi.list().then((r) => setProducts(rows(r).filter((p) => p.status !== 'inactive' && !p.isKit))).catch((e) => toast.error(errMsg(e)));
@@ -113,9 +116,12 @@ const StockTransfersView = ({ currentUserProfile }) => {
     const [transfer, setTransfer] = useState(null);
     const [creating, setCreating] = useState(false);
 
+    const nextRequest = useLatestRequest();
     const loadList = useCallback(async () => {
-        try { setList(rows(await stockTransfers.list({ branchId: branchId || undefined }))); } catch (e) { toast.error(errMsg(e)); } finally { setLoading(false); }
-    }, [branchId]);
+        const isLatest = nextRequest();
+        try { const r = rows(await stockTransfers.list({ branchId: branchId || undefined })); if (isLatest()) setList(r); }
+        catch (e) { if (isLatest()) toast.error(errMsg(e)); } finally { if (isLatest()) setLoading(false); }
+    }, [branchId, nextRequest]);
     useEffect(() => { loadList(); }, [loadList]);
 
     const open = async (id) => {

@@ -3,6 +3,7 @@ import { ClipboardList, Plus, Printer, ArrowLeft } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { inventoryCounts, products as productsApi, categories as categoriesApi } from '../api/client.js';
 import { confirmDialog } from '../utils/confirmDialog.jsx';
+import { useLatestRequest } from '../hooks/useApi.js';
 import { formatCurrency } from '../utils/formatCurrency.js';
 import Button from '../components/ui/Button.jsx';
 import Badge from '../components/ui/Badge.jsx';
@@ -206,9 +207,12 @@ const InventoryCountsView = ({ currentUserProfile }) => {
     const [count, setCount] = useState(null);
     const [creating, setCreating] = useState(false);
 
+    const nextRequest = useLatestRequest();
     const loadList = useCallback(async () => {
-        try { setList(rows(await inventoryCounts.list({ branchId: branchId || undefined }))); } catch (e) { toast.error(errMsg(e)); } finally { setLoading(false); }
-    }, [branchId]);
+        const isLatest = nextRequest();
+        try { const r = rows(await inventoryCounts.list({ branchId: branchId || undefined })); if (isLatest()) setList(r); }
+        catch (e) { if (isLatest()) toast.error(errMsg(e)); } finally { if (isLatest()) setLoading(false); }
+    }, [branchId, nextRequest]);
     useEffect(() => { loadList(); }, [loadList]);
 
     const openCount = async (id) => {

@@ -15,6 +15,10 @@ describe('menú de usuario de sucursal', () => {
         const open = ids('manager', false);
         FINANCE.filter((f) => f !== 'finance-accounting').forEach((f) => expect(open).toContain(f));
     });
+    it('un limitado no ve Configuración; uno sin sucursal sí', () => {
+        expect(ids('manager', true)).not.toContain('settings');
+        expect(ids('manager', false)).toContain('settings');
+    });
     it('isLimitedUser', () => {
         expect(isLimitedUser({ branchId: 'b1', role: 'manager' })).toBe(true);
         expect(isLimitedUser({ branchId: 'b1', role: 'admin' })).toBe(false);

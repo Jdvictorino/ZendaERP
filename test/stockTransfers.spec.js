@@ -37,6 +37,9 @@ describe('warehouseBlockers', () => {
   it('existencia, transferencias, conteos y órdenes', () => {
     expect(warehouseBlockers({ ...ok, stockRows: 2, sentTransfers: 1, openCounts: 1, openOrders: 1 })).toHaveLength(4);
   });
+  it('último almacén activo de una sucursal con usuarios', () => {
+    expect(warehouseBlockers({ ...ok, lastForUsers: true })).toEqual(['La sucursal tiene usuarios asignados y este es su último almacén activo.']);
+  });
 });
 
 describe('branchBlockers', () => {

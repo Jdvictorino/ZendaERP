@@ -148,7 +148,7 @@ router.get('/', async (req, res) => {
 });
 
 // PUT /settings - Actualizar configuraciones generales
-router.put('/', authorize('admin', 'manager'), async (req, res) => {
+router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => {
   try {
     const userId = req.user.id;
     const { 
@@ -329,7 +329,7 @@ const liveSequences = (company) => (Array.isArray(company.settings?.ncfSequences
   .map((s) => (['B01', 'B02'].includes(s.code) ? { ...s, next: company[`ncf${s.code}SequenceNext`] ?? s.next } : s));
 
 // PUT /settings/collection-reminders - Recordatorios de cobro: completa lo recibido con lo ya guardado
-router.put('/collection-reminders', authorize('admin', 'manager'), async (req, res) => {
+router.put('/collection-reminders', authorize('admin', 'manager'), denyLimited, async (req, res) => {
   try {
     const result = await withSettingsLock(req.companyId, async (tx) => {
       const company = await tx.company.findUnique({ where: { id: req.companyId }, select: { settings: true } });

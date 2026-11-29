@@ -68,6 +68,10 @@ export async function resolveWarehouse(tx, { companyId, user, requestedId }) {
   return defaultWarehouse(tx, companyId);
 }
 
+// Para listas que solo muestran: una sucursal sin almacén activo da null en vez de 400 (un almacén pedido inválido sigue fallando)
+export const resolveWarehouseOrNull = (tx, opts) =>
+  resolveWarehouse(tx, opts).catch((e) => { if (e.status !== 400 || opts.requestedId) throw e; return null; });
+
 // Un solo INSERT … ON CONFLICT: los únicos son parciales (Prisma no hace upsert con ellos) y en Postgres un create que
 // choca (P2002) aborta la transacción entera, así que "create y reintentar" no sirve dentro de un $transaction.
 export async function addStock(tx, { warehouseId, productId, variantId = null, quantity: raw }) {
