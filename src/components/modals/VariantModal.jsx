@@ -108,7 +108,7 @@ const VariantModal = ({ product, onClose, companyProfile }) => {
                                 <input type="number" name="purchasePrice" value={newVariant.purchasePrice} onChange={handleChange} placeholder="Precio compra" aria-label="Precio de compra" className="input-base" step="0.01" />
                                 <input type="number" name="salePrice" value={newVariant.salePrice} onChange={handleChange} placeholder="Precio venta (sin ITBIS)" aria-label="Precio de venta (sin ITBIS)" className="input-base" step="0.01" required />
                             </div>
-                            <input type="number" name="stock" value={newVariant.stock} onChange={handleChange} placeholder="Stock de esta variante" className="input-base" required />
+                            <input type="number" name="stock" value={newVariant.stock} onChange={handleChange} placeholder="Existencia inicial (va a tu almacén de trabajo)" aria-label="Existencia inicial" className="input-base" required />
                             <Button type="submit" disabled={isLoading} className="w-full">
                                 {isLoading ? 'Guardando...' : 'Añadir Variante'}
                             </Button>

@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../src/api/client.js', () => ({
+    default: { warehouses: { list: vi.fn().mockResolvedValue({ warehouses: [{ id: 'w1', name: 'Principal', isActive: true }, { id: 'w2', name: 'Depósito', isActive: true }], workWarehouseId: 'w1' }) } },
     purchaseOrders: {
         list: vi.fn().mockResolvedValue([
             { id: 'o1', number: 'OC-0001', status: 'borrador', supplierId: 's1', supplier: { id: 's1', name: 'Distribuidora Sol' }, total: '118.00', _count: { items: 1 } },
@@ -11,6 +12,7 @@ vi.mock('../src/api/client.js', () => ({
         get: vi.fn(), create: vi.fn(), update: vi.fn(), send: vi.fn(), cancel: vi.fn(), receive: vi.fn(), invoice: vi.fn(), suggestions: vi.fn()
     },
     products: { list: vi.fn().mockResolvedValue({ data: [], pagination: {} }) },
+    warehouses: { list: vi.fn().mockResolvedValue({ warehouses: [{ id: 'w1', name: 'Principal', isActive: true }, { id: 'w2', name: 'Depósito', isActive: true }], workWarehouseId: 'w1' }) },
     suppliers: { list: vi.fn().mockResolvedValue({ data: [{ id: 's1', name: 'Distribuidora Sol', status: 'active' }] }) }
 }));
 vi.mock('../src/utils/pdfGenerator.js', () => ({ generatePDF: vi.fn() }));
@@ -56,6 +58,21 @@ describe('PurchaseOrderForm', () => {
         expect(screen.getByTestId('po-total').textContent).toMatch(/286\.00/);
         fireEvent.change(screen.getByLabelText('Cantidad', { selector: '#po-qty-1' }), { target: { value: '3' } });
         expect(screen.getByTestId('po-subtotal').textContent).toMatch(/350\.00/);
+    });
+});
+
+describe('PurchaseOrderForm: almacén', () => {
+    it('manda warehouseId: por defecto el de trabajo y el elegido en "Llega a"', async () => {
+        const onSave = vi.fn();
+        render(<PurchaseOrderForm isOpen onClose={() => {}} products={[{ id: 'a', name: 'Aceite', unit: 'unidad', costPrice: 100, packagings: [] }]} suppliers={[{ id: 's1', name: 'Sol' }]} onSave={onSave}
+            initial={{ supplierId: 's1', items: [{ productId: 'a', quantity: 2, unitCost: '100' }] }} />);
+        const sel = await screen.findByLabelText('Llega a');
+        await waitFor(() => expect(sel.value).toBe('w1'));
+        fireEvent.click(screen.getByText('Guardar borrador'));
+        await waitFor(() => expect(onSave.mock.calls[0][0].warehouseId).toBe('w1'));
+        fireEvent.change(sel, { target: { value: 'w2' } });
+        fireEvent.click(screen.getByText('Guardar borrador'));
+        await waitFor(() => expect(onSave.mock.calls[1][0].warehouseId).toBe('w2'));
     });
 });
 

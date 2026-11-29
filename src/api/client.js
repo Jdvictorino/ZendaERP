@@ -249,11 +249,11 @@ function createResourceApi(resource) {
 
 export const products = {
   ...createResourceApi('products'),
-  adjustStock: (id, quantity, reason) => {
+  adjustStock: (id, quantity, reason, warehouseId) => {
     const qty = Math.abs(Number(quantity));
     if (qty === 0) return Promise.reject(new Error('La cantidad debe ser mayor a 0'));
     const type = Number(quantity) >= 0 ? 'entrada' : 'salida';
-    return patch(`/products/${id}/stock`, { quantity: qty, type, reason });
+    return patch(`/products/${id}/stock`, { quantity: qty, type, reason, ...(warehouseId ? { warehouseId } : {}) });
   },
   getInventoryLogs: (id) => get(`/products/${id}/inventory-logs`),
   bulkImport: (productsData) => post('/products/bulk-import', { products: productsData }),

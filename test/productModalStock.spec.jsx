@@ -1,7 +1,12 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-vi.mock('../src/api/client.js', () => ({ default: {} }));
+vi.mock('../src/api/client.js', () => ({
+    default: {
+        warehouses: { list: vi.fn().mockResolvedValue({ warehouses: [{ id: 'w1', name: 'Principal', isActive: true }, { id: 'w2', name: 'Depósito', isActive: true }], workWarehouseId: 'w1' }) },
+        products: { get: vi.fn().mockResolvedValue({ id: 'p1', stockByWarehouse: [{ warehouseId: 'w1', warehouseName: 'Principal', variantId: null, quantity: 10 }] }) }
+    }
+}));
 import ProductModal from '../src/components/modals/ProductModal.jsx';
 
 const existing = { id: 'p1', name: 'Pan', purchasePrice: 5, salePrice: 10, stock: 10, packagings: [] };
@@ -16,19 +21,25 @@ const save = async (product, edit) => {
 };
 
 describe('ProductModal: existencia', () => {
-    it('editar solo el nombre no manda stock', async () => {
+    it('editar nunca manda stock', async () => {
         const sent = await save(existing, () => fireEvent.change(document.querySelector('input[name="name"]'), { target: { name: 'name', value: 'Pan nuevo' } }));
         expect(sent.name).toBe('Pan nuevo');
         expect('stock' in sent).toBe(false);
     });
 
-    it('cambiar la existencia a 12 manda stock: 12', async () => {
-        const sent = await save(existing, () => fireEvent.change(document.querySelector('input[name="stock"]'), { target: { name: 'stock', value: '12' } }));
-        expect(Number(sent.stock)).toBe(12);
+    it('en edición no hay campo de existencia: muestra el total, el desglose y la nota', async () => {
+        render(<ProductModal product={existing} products={[]} onClose={() => {}} onSave={vi.fn()} suppliers={[]} categories={[]} />);
+        expect(document.querySelector('input[name="stock"]')).toBeNull();
+        expect(screen.getByText('Existencia total')).toBeTruthy();
+        expect(await screen.findByText('Principal')).toBeTruthy();
+        expect(screen.getByText('Depósito')).toBeTruthy(); // sin fila: 0
+        expect(screen.getByText('Para cambiarla usa Ajustar stock.')).toBeTruthy();
+        expect(screen.getByLabelText('Existencia por almacén').textContent).toMatch(/Principal.*10/);
     });
 
-    it('un producto nuevo manda stock', async () => {
+    it('un producto nuevo manda stock (existencia inicial)', async () => {
         const sent = await save({}, () => fireEvent.change(document.querySelector('input[name="name"]'), { target: { name: 'name', value: 'Nuevo' } }));
         expect('stock' in sent).toBe(true);
+        expect(screen.getByLabelText('Existencia inicial')).toBeTruthy();
     });
 });

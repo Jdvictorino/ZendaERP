@@ -35,6 +35,7 @@ const ReceiveModal = ({ isOpen, onClose, order, onSubmit }) => {
     return (
         <Modal isOpen={isOpen} onClose={onClose} title={`Recibir mercancía — ${order.number}`} size="lg">
             <div className="p-6 space-y-4 overflow-y-auto">
+                {order.warehouse?.name && <p className="text-sm text-ink-muted">Llega a: <strong>{order.warehouse.name}</strong></p>}
                 <table className="w-full text-sm">
                     <thead><tr className="text-left text-ink-muted"><th>Producto</th><th>Pedido</th><th>Pendiente</th><th>Recibir</th><th>Costo unitario final</th></tr></thead>
                     <tbody>

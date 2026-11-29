@@ -159,7 +159,7 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
                     ) : (
                         <div className="overflow-x-auto">
                             <table className="w-full text-sm">
-                                <thead><tr className="text-left text-ink-muted"><th className="py-2">Número</th><th>Suplidor</th><th>Estado</th><th>Líneas</th><th className="text-right">Total</th><th /></tr></thead>
+                                <thead><tr className="text-left text-ink-muted"><th className="py-2">Número</th><th>Suplidor</th><th>Llega a</th><th>Estado</th><th>Líneas</th><th className="text-right">Total</th><th /></tr></thead>
                                 <tbody>
                                     {orders.map((o) => {
                                         const [label, tone] = STATUS[o.status] || [o.status, 'neutral'];
@@ -169,6 +169,7 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
                                             <tr key={o.id} className="border-t border-line">
                                                 <td className="py-2 font-medium">{o.number}</td>
                                                 <td>{o.supplier?.name || supplierName[o.supplierId] || ''}</td>
+                                                <td>{o.warehouse?.name || ''}</td>
                                                 <td><Badge variant={tone}>{label}</Badge></td>
                                                 <td>{o.lineCount ?? o._count?.items ?? ''}</td>
                                                 <td className="text-right">{formatCurrency(Number(o.total))}</td>
