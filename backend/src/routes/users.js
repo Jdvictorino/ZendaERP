@@ -40,6 +40,9 @@ const userSchema = z.object({
   warehouseId: z.string().min(1).nullable().optional()
 });
 
+// Almacén de trabajo: uno normal, activo y de la empresa (o null/ausente para usar el Principal)
+const warehouseOk = async (companyId, id) => !id || !!(await prisma.warehouse.findFirst({ where: { id, companyId, type: 'normal', isActive: true } }));
+
 /**
  * GET /api/users
  * Listar usuarios del equipo
@@ -128,6 +131,7 @@ router.get('/:id', async (req, res, next) => {
 router.post('/', async (req, res, next) => {
   try {
     const data = userSchema.parse(req.body);
+    if (!(await warehouseOk(req.companyId, data.warehouseId))) return res.status(400).json({ error: 'Almacén no válido' });
     const normalizedEmail = normalizeEmail(data.email);
     
     // Verificar si el email ya existe
@@ -221,10 +225,7 @@ router.put('/:id', async (req, res, next) => {
     };
 
     // Almacén de trabajo: uno normal, activo y de la empresa (o null para volver al Principal)
-    if (data.warehouseId) {
-      const w = await prisma.warehouse.findFirst({ where: { id: data.warehouseId, companyId: req.companyId, type: 'normal', isActive: true } });
-      if (!w) return res.status(400).json({ error: 'Almacén no válido' });
-    }
+    if (!(await warehouseOk(req.companyId, data.warehouseId))) return res.status(400).json({ error: 'Almacén no válido' });
 
     // Mapear photoURL -> photoUrl
     if (data.photoURL !== undefined) {

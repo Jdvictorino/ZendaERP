@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 import prisma from '../db.js';
 import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
@@ -40,7 +41,7 @@ router.get('/', authorize(...rolesFor('products')), async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-// Bloquea la fila: crear/mover existencia y desactivar se serializan con ella
+// Bloquea la fila: dos cambios a la misma sucursal o almacén (p. ej. dos desactivaciones) se serializan; no frena los movimientos de existencia
 const lockRow = async (tx, table, id, companyId, label) => {
   const rows = await tx.$queryRawUnsafe(`SELECT id FROM ${table} WHERE id = $1 AND "companyId" = $2 FOR UPDATE`, id, companyId);
   if (!rows.length) throw bad(`${label} no encontrado`, 404);
@@ -63,7 +64,7 @@ router.put('/branches/:id', authorize(...staff), async (req, res, next) => {
         const blockers = branchBlockers({ isDefault: cur.isDefault, activeWarehouses: await tx.warehouse.count({ where: { branchId: cur.id, isActive: true } }) });
         if (blockers.length) throw bad(blockers.join(' '), 409);
       }
-      return tx.branch.update({ where: { id: cur.id }, data: { name: data.name, address: data.address ?? undefined, phone: data.phone, isActive: data.isActive } });
+      return tx.branch.update({ where: { id: cur.id }, data: { name: data.name, address: data.address === null ? Prisma.JsonNull : data.address, phone: data.phone, isActive: data.isActive } });
     });
     res.json(out);
   } catch (error) { next(error); }
