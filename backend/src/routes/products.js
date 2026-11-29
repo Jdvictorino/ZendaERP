@@ -104,7 +104,8 @@ async function withBranchStock(products, whIds) {
   const sums = branchStock(rows, whIds);
   return products.map((p) => {
     const variants = p.variants?.map((v) => ({ ...v, stock: sums.get(`${p.id}:${v.id}`) ?? 0 }));
-    const stock = variants?.length ? variants.reduce((a, v) => a + v.stock, 0) : (sums.get(`${p.id}:`) ?? 0);
+    // products.stock = solo las filas sin variante (igual que el disparador)
+    const stock = sums.get(`${p.id}:`) ?? 0;
     return { ...p, stock, ...(variants && { variants }) };
   });
 }
@@ -771,7 +772,8 @@ router.get('/:id/variants', async (req, res, next) => {
       orderBy: { createdAt: 'desc' }
     });
 
-    res.json({ data: variants });
+    const [shown] = await withBranchStock([{ id: product.id, variants }], await branchWarehouseIds(req));
+    res.json({ data: shown.variants });
   } catch (error) {
     next(error);
   }

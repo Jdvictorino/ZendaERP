@@ -5,7 +5,7 @@ import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { moveStock, transitWarehouse } from '../services/warehouseStock.js';
 import { validateTransfer } from '../services/stockTransfers.js';
-import { isLimited } from '../services/branchScope.js';
+import { isLimited, branchScope } from '../services/branchScope.js';
 import { canTransferAction } from '../services/branchStock.js';
 
 const router = Router();
@@ -99,7 +99,8 @@ async function lockTransfer(tx, req, expected, action) {
 router.get('/', authorize(...roles), async (req, res, next) => {
   try {
     const where = { companyId: req.companyId };
-    if (isLimited(req.user)) where.OR = [{ fromWarehouse: { branchId: req.user.branchId } }, { toWarehouse: { branchId: req.user.branchId } }];
+    const scope = await branchScope(req);
+    if (scope) where.OR = [{ fromWarehouse: { branchId: scope } }, { toWarehouse: { branchId: scope } }];
     const list = await prisma.stockTransfer.findMany({ where, include, orderBy: { number: 'desc' } });
     res.json(list.map((t) => ({ ...flat(t), lines: undefined, totalLines: t.lines.length })));
   } catch (error) { next(error); }

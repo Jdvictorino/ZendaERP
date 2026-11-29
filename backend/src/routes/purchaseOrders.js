@@ -7,6 +7,7 @@ import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { averageCost, nextStatus, orderTotals, planInvoice, planReceipt, purchaseSuggestions, normalizeCharges, validateCharges, validateOrderLines } from '../services/purchases.js';
 import { denyLimited, branchScope, scopeWhere } from '../services/branchScope.js';
+import { branchStock } from '../services/branchStock.js';
 
 const router = Router();
 router.use(authenticate);
@@ -74,9 +75,19 @@ router.get('/suggestions', authorize(...rolesFor('purchases')), async (req, res,
       where: { companyId: req.companyId, status: 'active', isKit: false, minStock: { gt: 0 } },
       select: { id: true, name: true, unit: true, supplierId: true, minStock: true, maxStock: true, stock: true, costPrice: true, status: true, _count: { select: { variants: true } } }
     });
-    const products = rows.map(({ _count, ...p }) => ({ ...p, hasVariants: _count.variants > 0 }));
+    let products = rows.map(({ _count, ...p }) => ({ ...p, hasVariants: _count.variants > 0 }));
+    // Con vista de sucursal: existencia de sus almacenes normales y solo las órdenes de esa sucursal
+    const scope = await branchScope(req);
+    if (scope) {
+      const whIds = (await prisma.warehouse.findMany({ where: { companyId: req.companyId, branchId: scope, type: 'normal' }, select: { id: true } })).map((w) => w.id);
+      const sums = branchStock(await prisma.warehouseStock.findMany({
+        where: { warehouseId: { in: whIds }, productId: { in: products.map((p) => p.id) }, variantId: null },
+        select: { warehouseId: true, productId: true, variantId: true, quantity: true }
+      }), whIds);
+      products = products.map((p) => ({ ...p, stock: sums.get(`${p.id}:`) ?? 0 }));
+    }
     const items = await prisma.purchaseOrderItem.findMany({
-      where: { productId: { in: products.map((p) => p.id) }, purchaseOrder: { companyId: req.companyId } },
+      where: { productId: { in: products.map((p) => p.id) }, purchaseOrder: { companyId: req.companyId, ...scopeWhere(scope) } },
       select: { productId: true, quantity: true, receivedQuantity: true, packagingId: true, packagingName: true, packagingFactor: true, purchaseOrder: { select: { status: true } } },
       orderBy: [{ purchaseOrder: { createdAt: 'desc' } }, { id: 'desc' }]
     });

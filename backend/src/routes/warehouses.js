@@ -6,7 +6,7 @@ import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { ensureWarehouses, resolveWarehouse } from '../services/warehouseStock.js';
 import { warehouseBlockers, branchBlockers } from '../services/stockTransfers.js';
-import { isLimited } from '../services/branchScope.js';
+import { isLimited, denyLimited } from '../services/branchScope.js';
 
 const router = Router();
 router.use(authenticate);
@@ -54,14 +54,14 @@ const lockRow = async (tx, table, id, companyId, label) => {
   if (!rows.length) throw bad(`${label} no encontrado`, 404);
 };
 
-router.post('/branches', authorize(...staff), async (req, res, next) => {
+router.post('/branches', authorize(...staff), denyLimited, async (req, res, next) => {
   try {
     const { name, address, phone } = branchSchema.parse(req.body);
     res.status(201).json(await prisma.branch.create({ data: { companyId: req.companyId, name, address: address ?? undefined, phone: phone ?? null } }));
   } catch (error) { next(error); }
 });
 
-router.put('/branches/:id', authorize(...staff), async (req, res, next) => {
+router.put('/branches/:id', authorize(...staff), denyLimited, async (req, res, next) => {
   try {
     const data = branchSchema.partial().parse(req.body);
     const out = await prisma.$transaction(async (tx) => {
@@ -85,7 +85,7 @@ router.put('/branches/:id', authorize(...staff), async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.post('/', authorize(...staff), async (req, res, next) => {
+router.post('/', authorize(...staff), denyLimited, async (req, res, next) => {
   try {
     const { name, branchId } = warehouseSchema.parse(req.body);
     const branch = await prisma.branch.findFirst({ where: { id: branchId, companyId: req.companyId, isActive: true } });
@@ -94,7 +94,7 @@ router.post('/', authorize(...staff), async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.put('/:id', authorize(...staff), async (req, res, next) => {
+router.put('/:id', authorize(...staff), denyLimited, async (req, res, next) => {
   try {
     const data = warehouseSchema.partial().parse(req.body);
     const out = await prisma.$transaction(async (tx) => {

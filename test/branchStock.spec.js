@@ -16,6 +16,11 @@ describe('branchStock', () => {
     expect(m.get('q:v1')).toBe(6);
     expect(m.has('q:')).toBe(false);
   });
+  it('la existencia del producto con variantes no incluye la de sus variantes', () => {
+    const m = branchStock(rows, ['a1', 'a2']);
+    expect(m.get('q:') ?? 0).toBe(0);
+    expect(m.get('q:v1')).toBe(6);
+  });
   it('sin almacenes no hay existencia', () => {
     expect(branchStock(rows, []).size).toBe(0);
   });
