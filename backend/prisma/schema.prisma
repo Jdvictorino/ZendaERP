@@ -115,6 +115,8 @@ model User {
   lastLogin     DateTime?
   warehouseId   String?   // almacén de trabajo
   warehouse     Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
   
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -139,6 +141,7 @@ model User {
   @@unique([companyId, employeeId])
   @@index([companyId])
   @@index([email])
+  @@index([companyId, branchId])
   @@map("users")
 }
 
@@ -347,12 +350,15 @@ model InventoryCount {
   appliedAt     DateTime?
   warehouseId   String?
   warehouse     Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
   lines InventoryCountLine[]
 
   @@unique([companyId, number])
+  @@index([companyId, branchId])
   @@map("inventory_counts")
 }
 
@@ -457,6 +463,8 @@ model Invoice {
   shiftId     String?
   warehouseId String?
   warehouse   Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
   
   orderNumber   String
   invoiceNumber String?
@@ -519,6 +527,7 @@ model Invoice {
   @@index([date])
   @@index([customerId])
   @@index([ncfNumber])
+  @@index([companyId, branchId])
   @@map("invoices")
 }
 
@@ -682,6 +691,8 @@ model CashShift {
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   userId      String?
   user        User?    @relation(fields: [userId], references: [id])
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
   
   registerId     String?
   openingAmount  Decimal  @default(0) @db.Decimal(12, 2)
@@ -696,6 +707,8 @@ model CashShift {
   
   // Relaciones
   movements CashMovement[]
+
+  @@index([companyId, branchId])
 
   @@map("cash_shifts")
 }
@@ -726,6 +739,8 @@ model Shipment {
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   invoiceId   String?  @unique
   invoice     Invoice? @relation(fields: [invoiceId], references: [id])
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
   
   // Campos adicionales para envíos independientes
   orderNumber       String?
@@ -757,6 +772,7 @@ model Shipment {
 
   @@index([invoiceId])
   @@index([assignedDriverId])
+  @@index([companyId, branchId])
   @@index([orderNumber])
   @@map("shipments")
 }
@@ -958,6 +974,8 @@ model PurchaseOrder {
   sentAt       DateTime?
   warehouseId  String?   // almacén que recibe
   warehouse    Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
@@ -967,6 +985,7 @@ model PurchaseOrder {
 
   @@unique([companyId, number])
   @@index([companyId, status])
+  @@index([companyId, branchId])
   @@map("purchase_orders")
 }
 
@@ -1017,6 +1036,12 @@ model Branch {
   updatedAt DateTime @updatedAt
 
   warehouses Warehouse[]
+  users          User[]
+  invoices       Invoice[]
+  cashShifts     CashShift[]
+  purchaseOrders PurchaseOrder[]
+  inventoryCounts InventoryCount[]
+  shipments      Shipment[]
 
   @@index([companyId])
   @@map("branches")

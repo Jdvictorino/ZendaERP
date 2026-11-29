@@ -7,6 +7,7 @@ import { emitExpenseEcf } from '../services/ecfService.js';
 import { undoInvoice } from '../services/purchases.js';
 import { planExpensePayment, payableBelowPaid, withPayment } from '../services/expensePayment.js';
 import { httpError, issueChannel, reserveEncf, takeNcf } from '../services/ncfService.js';
+import { denyLimited } from '../services/branchScope.js';
 
 const router = Router();
 router.use(authenticate);
@@ -150,7 +151,7 @@ router.get('/:id', async (req, res, next) => {
 /**
  * POST /api/expenses
  */
-router.post('/', authorize(...rolesFor('finance-expenses')), async (req, res, next) => {
+router.post('/', authorize(...rolesFor('finance-expenses')), denyLimited, async (req, res, next) => {
   try {
     const data = expenseSchema.parse(req.body);
     const { issueVoucher } = req.body;
@@ -197,7 +198,7 @@ router.post('/', authorize(...rolesFor('finance-expenses')), async (req, res, ne
 /**
  * PUT /api/expenses/:id
  */
-router.put('/:id', authorize(...rolesFor('finance-expenses')), async (req, res, next) => {
+router.put('/:id', authorize(...rolesFor('finance-expenses')), denyLimited, async (req, res, next) => {
   try {
     const data = expenseSchema.partial().parse(req.body);
 

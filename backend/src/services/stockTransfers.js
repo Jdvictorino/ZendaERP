@@ -40,9 +40,11 @@ export function warehouseBlockers({ isDefault, type, stockRows, sentTransfers, o
   return out;
 }
 
-export function branchBlockers({ isDefault, activeWarehouses }) {
+export function branchBlockers({ isDefault, activeWarehouses, users = 0, openShifts = 0 }) {
   const out = [];
   if (isDefault) out.push('La sucursal Principal no se puede desactivar.');
   if (activeWarehouses) out.push('La sucursal tiene almacenes activos; desactívalos primero.');
+  if (users) out.push(`La sucursal tiene ${users} usuarios asignados; cámbialos de sucursal primero.`);
+  if (openShifts) out.push('La sucursal tiene turnos de caja abiertos; ciérralos primero.');
   return out;
 }

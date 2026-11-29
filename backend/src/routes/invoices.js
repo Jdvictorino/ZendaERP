@@ -22,6 +22,7 @@ import { discountedAmounts } from '../services/ecfXmlBuilder.js';
 import { isTaxExempt, todayRD, voucherError } from '../services/tax.js';
 import { baseQuantity, quantityError, roundQty, formatQty, unitOf } from '../services/units.js';
 import { allowedDiscountPercent, categoryDiscount, anyLineFromCategory, checkLinePrice, couponCap, creditExceeded } from '../services/pricing.js';
+import { denyLimited } from '../services/branchScope.js';
 
 export { takeNcf };
 
@@ -232,7 +233,7 @@ router.get('/credit-notes', async (req, res, next) => {
 /**
  * GET /api/invoices/:id/reminders: historial de recordatorios de cobro de la factura, el más reciente primero.
  */
-router.get('/:id/reminders', authorize(...rolesFor('finance-accounts-receivable')), async (req, res, next) => {
+router.get('/:id/reminders', authorize(...rolesFor('finance-accounts-receivable')), denyLimited, async (req, res, next) => {
   try {
     res.json(await prisma.collectionReminder.findMany({
       where: { invoiceId: req.params.id, companyId: req.companyId },

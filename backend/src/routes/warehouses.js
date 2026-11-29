@@ -61,7 +61,12 @@ router.put('/branches/:id', authorize(...staff), async (req, res, next) => {
       await lockRow(tx, 'branches', req.params.id, req.companyId, 'Sucursal');
       const cur = await tx.branch.findFirst({ where: { id: req.params.id, companyId: req.companyId } });
       if (data.isActive === false && cur.isActive) {
-        const blockers = branchBlockers({ isDefault: cur.isDefault, activeWarehouses: await tx.warehouse.count({ where: { branchId: cur.id, isActive: true } }) });
+        const [activeWarehouses, users, openShifts] = await Promise.all([
+          tx.warehouse.count({ where: { branchId: cur.id, isActive: true } }),
+          tx.user.count({ where: { branchId: cur.id } }),
+          tx.cashShift.count({ where: { branchId: cur.id, status: 'open' } })
+        ]);
+        const blockers = branchBlockers({ isDefault: cur.isDefault, activeWarehouses, users, openShifts });
         if (blockers.length) throw bad(blockers.join(' '), 409);
       }
       return tx.branch.update({ where: { id: cur.id }, data: { name: data.name, address: data.address === null ? Prisma.JsonNull : data.address, phone: data.phone, isActive: data.isActive } });

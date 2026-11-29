@@ -44,6 +44,8 @@ describe('branchBlockers', () => {
     expect(branchBlockers({ isDefault: true, activeWarehouses: 0 })).toHaveLength(1);
     expect(branchBlockers({ isDefault: false, activeWarehouses: 2 })[0]).toMatch(/almacenes activos/);
     expect(branchBlockers({ isDefault: false, activeWarehouses: 0 })).toEqual([]);
+    expect(branchBlockers({ isDefault: false, activeWarehouses: 0, users: 2 })[0]).toMatch(/2 usuarios asignados/);
+    expect(branchBlockers({ isDefault: false, activeWarehouses: 0, openShifts: 1 })[0]).toMatch(/turnos de caja abiertos/);
   });
 });
 

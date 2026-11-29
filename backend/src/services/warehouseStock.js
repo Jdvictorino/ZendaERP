@@ -2,6 +2,7 @@
 // disparadores de la base: el código nunca los escribe, todo movimiento pasa por aquí.
 import { httpError } from './ncfService.js';
 import { formatQty, unitOf, roundQty } from './units.js';
+import { isLimited, workWarehouseForBranch } from './branchScope.js';
 
 // Empresas creadas después de la migración (registro, importación) no traen sucursal ni almacenes: se crean al primer uso.
 // El bloqueo por empresa (y los únicos parciales de la migración) evitan duplicados con dos peticiones a la vez.
@@ -37,6 +38,23 @@ function positiveQty(quantity) {
 
 // El pedido (aunque esté inactivo: documentos ya creados y ventas en cola), si no el del usuario activo, si no el Principal.
 export async function resolveWarehouse(tx, { companyId, user, requestedId }) {
+  // Un usuario de sucursal solo opera con los almacenes de la suya
+  const branchId = isLimited(user) ? user.branchId : null;
+  if (branchId) {
+    if (requestedId != null && requestedId !== '') {
+      if (typeof requestedId !== 'string') throw httpError(400, 'Almacén no válido');
+      const w = await tx.warehouse.findFirst({ where: { id: requestedId, companyId, branchId } });
+      if (!w || w.type === 'transito') throw httpError(400, 'Almacén no válido');
+      return w;
+    }
+    if (user.warehouseId) {
+      const w = await tx.warehouse.findFirst({ where: { id: user.warehouseId, companyId, branchId, isActive: true } });
+      if (w && w.type !== 'transito') return w;
+    }
+    const first = await workWarehouseForBranch(tx, companyId, branchId);
+    if (!first) throw httpError(400, 'Tu sucursal no tiene un almacén activo');
+    return first;
+  }
   if (requestedId != null && requestedId !== '') {
     if (typeof requestedId !== 'string') throw httpError(400, 'Almacén no válido');
     const w = await tx.warehouse.findFirst({ where: { id: requestedId, companyId } });

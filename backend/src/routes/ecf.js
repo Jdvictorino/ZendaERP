@@ -6,6 +6,7 @@ import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import prisma from '../db.js';
 import ecfService, { xmlTag } from '../services/ecfService.js';
+import { denyLimited } from '../services/branchScope.js';
 
 const router = Router();
 
@@ -14,7 +15,7 @@ router.use(authenticate);
 
 // Configurar e-CF (certificado, secuencias, ambiente) y emitir/reintentar a mano es tarea de gerencia.
 // La emisión normal ocurre al facturar (POST /api/invoices/:id/bill), disponible también para cajeros.
-const manageEcf = authorize(...rolesFor('finance-fiscal-management'));
+const manageEcf = [authorize(...rolesFor('finance-fiscal-management')), denyLimited];
 
 // =============================================
 // CONFIGURACIÓN e-CF

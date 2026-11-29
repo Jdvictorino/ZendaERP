@@ -102,6 +102,7 @@ export const authenticate = async (req, res, next) => {
         isAdmin: true,
         status: true,
         warehouseId: true,
+        branchId: true,
         company: {
           select: {
             id: true,

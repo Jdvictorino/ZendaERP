@@ -6,6 +6,7 @@ import prisma from '../db.js';
 import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { averageCost, nextStatus, orderTotals, planInvoice, planReceipt, purchaseSuggestions, normalizeCharges, validateCharges, validateOrderLines } from '../services/purchases.js';
+import { denyLimited } from '../services/branchScope.js';
 
 const router = Router();
 router.use(authenticate);
@@ -297,7 +298,7 @@ const invoiceSchema = z.object({
   paymentType: z.enum(['01', '02', '03', '04', '05', '06', '07']).default('04')
 });
 
-router.post('/:id/invoice', authorize(...rolesFor('finance-expenses')), async (req, res, next) => {
+router.post('/:id/invoice', authorize(...rolesFor('finance-expenses')), denyLimited, async (req, res, next) => {
   try {
     const data = invoiceSchema.parse(req.body);
     const expense = await prisma.$transaction(async (tx) => {

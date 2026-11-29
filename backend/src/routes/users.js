@@ -37,11 +37,25 @@ const userSchema = z.object({
   pin: z.preprocess(emptyToUndefined, z.string().regex(/^\d{4,8}$/, 'El PIN debe tener de 4 a 8 dígitos').optional()),
   address: z.any().optional(),
   status: z.enum(['active', 'inactive']).default('active'),
-  warehouseId: z.string().min(1).nullable().optional()
+  warehouseId: z.string().min(1).nullable().optional(),
+  branchId: z.string().min(1).nullable().optional()
 });
 
 // Almacén de trabajo: uno normal, activo y de la empresa (o null/ausente para usar el Principal)
 const warehouseOk = async (companyId, id) => !id || !!(await prisma.warehouse.findFirst({ where: { id, companyId, type: 'normal', isActive: true } }));
+
+// Sucursal: una activa de la empresa (o null). El almacén de trabajo debe ser de esa sucursal: si lo pide el cliente y
+// es de otra, 400; si solo cambió la sucursal y el almacén que ya tenía es de otra, se quita.
+// Devuelve { error } o { warehouseId } (undefined = no tocar).
+async function branchRules(companyId, data, current = {}) {
+  if (data.branchId && !(await prisma.branch.findFirst({ where: { id: data.branchId, companyId, isActive: true }, select: { id: true } }))) return { error: 'Sucursal no válida' };
+  const branchId = data.branchId !== undefined ? data.branchId : current.branchId;
+  const warehouseId = data.warehouseId !== undefined ? data.warehouseId : current.warehouseId;
+  if (!branchId || !warehouseId) return {};
+  const w = await prisma.warehouse.findFirst({ where: { id: warehouseId, companyId }, select: { branchId: true } });
+  if (w?.branchId === branchId) return {};
+  return data.warehouseId ? { error: 'Almacén no válido' } : { warehouseId: null };
+}
 
 /**
  * GET /api/users
@@ -67,6 +81,7 @@ router.get('/', async (req, res, next) => {
         address: true,
         isAdmin: true,
         warehouseId: true,
+        branchId: true,
         status: true,
         lastLogin: true,
         createdAt: true
@@ -132,6 +147,8 @@ router.post('/', async (req, res, next) => {
   try {
     const data = userSchema.parse(req.body);
     if (!(await warehouseOk(req.companyId, data.warehouseId))) return res.status(400).json({ error: 'Almacén no válido' });
+    const rules = await branchRules(req.companyId, data);
+    if (rules.error) return res.status(400).json({ error: rules.error });
     const normalizedEmail = normalizeEmail(data.email);
     
     // Verificar si el email ya existe
@@ -222,10 +239,14 @@ router.put('/:id', async (req, res, next) => {
       idNumber: data.idNumber,
       address: data.address,
       warehouseId: data.warehouseId,
+      branchId: data.branchId,
     };
 
     // Almacén de trabajo: uno normal, activo y de la empresa (o null para volver al Principal)
     if (!(await warehouseOk(req.companyId, data.warehouseId))) return res.status(400).json({ error: 'Almacén no válido' });
+    const rules = await branchRules(req.companyId, data, existing);
+    if (rules.error) return res.status(400).json({ error: rules.error });
+    if (rules.warehouseId !== undefined) updateData.warehouseId = rules.warehouseId;
 
     // Mapear photoURL -> photoUrl
     if (data.photoURL !== undefined) {
@@ -270,7 +291,8 @@ router.put('/:id', async (req, res, next) => {
         address: true,
         status: true,
         isAdmin: true,
-        warehouseId: true
+        warehouseId: true,
+        branchId: true
       }
     });
 

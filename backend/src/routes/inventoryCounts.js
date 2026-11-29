@@ -6,6 +6,7 @@ import { authenticate, authorize } from '../middleware/auth.js';
 import { quantityError } from '../services/units.js';
 import { resolveWarehouse, defaultWarehouse, addStock, takeStock, stockIn } from '../services/warehouseStock.js';
 import { countLinesFor, overlapError, maskCount, reviewLines, planApply, splitCounted } from '../services/inventoryCounts.js';
+import { denyLimited } from '../services/branchScope.js';
 
 const router = Router();
 router.use(authenticate);
@@ -72,7 +73,7 @@ router.get('/', authorize(...rolesFor('inventory-counts')), async (req, res, nex
 });
 
 // Antes de /:id para que "applied" no se lea como un id
-router.get('/applied', authorize(...rolesFor('finance-accounting', 'products')), async (req, res, next) => {
+router.get('/applied', authorize(...rolesFor('finance-accounting', 'products')), denyLimited, async (req, res, next) => {
   try {
     const counts = await prisma.inventoryCount.findMany({
       where: { companyId: req.companyId, status: 'aplicado' },
