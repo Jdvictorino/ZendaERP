@@ -68,6 +68,8 @@ export function planApply(lines, currentByKey, costByProduct) {
     updates.push({ productId: l.productId, variantId: l.variantId || null, previous, next, difference, unitCost });
     rows.push({ value });
   }
+  // Orden fijo: dos aplicaciones a la vez tocan los totales (por el disparador) en el mismo orden y no se traban
+  updates.sort((a, b) => keyOf(a).localeCompare(keyOf(b))); // el mismo orden que las transferencias
   return { updates, ...totals(rows) };
 }
 

@@ -85,6 +85,8 @@ describe('POS: almacén', () => {
         fireEvent.click(screen.getAllByText('Cobrar y facturar')[0]);
         await waitFor(() => expect(api.invoices.create).toHaveBeenCalled());
         expect(api.invoices.create.mock.calls[0][0].warehouseId).toBe('w1');
+        // el catálogo se pidió con el mismo almacén que la venta
+        expect(calls.filter(([e]) => e === '/products').at(-1)[1]).toEqual({ warehouseId: 'w1' });
         data['/products'][0].warehouseStock = 0;
     });
 

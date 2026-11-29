@@ -58,12 +58,18 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
     const [isLoading, setIsLoading] = useState(false);
 
     const { warehouses } = useWarehouses();
-    const [stockRows, setStockRows] = useState([]); // existencia por almacén (solo producto sin variantes)
+    const hasVariants = product?.variants?.length > 0; // la existencia va por variante: el desglose del producto daría ceros
+    const [stockRows, setStockRows] = useState(null); // existencia por almacén; null: cargando, false: no se pudo cargar
     useEffect(() => {
-        if (!product?.id || product.isKit) return;
-        api.products.get(product.id).then((p) => setStockRows(p?.stockByWarehouse || [])).catch(() => {});
-    }, [product?.id, product?.isKit]);
-    const qtyIn = (wid) => stockRows.filter((r) => r.warehouseId === wid && !r.variantId).reduce((s, r) => s + Number(r.quantity), 0);
+        if (!product?.id || product.isKit || hasVariants) return;
+        api.products.get(product.id).then((p) => setStockRows(p?.stockByWarehouse || [])).catch(() => setStockRows(false));
+    }, [product?.id, product?.isKit, hasVariants]);
+    const productRows = (stockRows || []).filter((r) => !r.variantId);
+    const qtyIn = (wid) => productRows.filter((r) => r.warehouseId === wid).reduce((s, r) => s + Number(r.quantity), 0);
+    // Los almacenes activos y, además, los que tienen existencia sin estar en la lista (p. ej. En tránsito)
+    const listed = new Set(warehouses.map((w) => w.id));
+    const unlisted = new Map(productRows.filter((r) => !listed.has(r.warehouseId)).map((r) => [r.warehouseId, { id: r.warehouseId, name: r.warehouseName }]));
+    const stockPlaces = [...warehouses, ...unlisted.values()];
 
     const suppliersAvailable = Array.isArray(suppliers) && suppliers.length > 0;
 
@@ -234,6 +240,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             ) : <div>
                                 <label htmlFor="stock" className="block text-ink-soft mb-1">Existencia inicial</label>
                                 <input id="stock" type="number" name="stock" value={formData.stock} onChange={handleChange} className="input-base" required min="0" step={formData.allowFractions ? '0.01' : '1'} />
+                                <p className="text-xs text-ink-muted mt-1">Entra a tu almacén de trabajo.</p>
                             </div>)}
                             <div>
                                 <label className="block text-ink-soft mb-1">Alerta Stock Mínimo</label>
@@ -241,15 +248,21 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             </div>
                         </div>
 
-                        {product?.id && !isKit && warehouses.length > 0 && (
+                        {product?.id && !isKit && (hasVariants ? (
+                            <p className="text-xs text-ink-muted">La existencia de este producto se maneja por variante.</p>
+                        ) : (
                             <div>
+                                {stockRows === null ? <p className="text-sm text-ink-muted">Cargando existencia por almacén…</p>
+                                    : stockRows === false ? <p className="text-sm text-ink-muted" role="alert">No se pudo cargar la existencia por almacén.</p>
+                                    : stockPlaces.length > 0 && (
                                 <table className="w-full text-sm" aria-label="Existencia por almacén">
                                     <thead><tr className="text-left text-ink-muted"><th>Almacén</th><th className="text-right">Existencia</th></tr></thead>
-                                    <tbody>{warehouses.map((w) => <tr key={w.id}><td>{w.name}</td><td className="text-right font-mono">{formatQty(qtyIn(w.id), formData.allowFractions ? unitOf(formData.unit).abbr : '')}</td></tr>)}</tbody>
+                                    <tbody>{stockPlaces.map((w) => <tr key={w.id}><td>{w.name}</td><td className="text-right font-mono">{formatQty(qtyIn(w.id), formData.allowFractions ? unitOf(formData.unit).abbr : '')}</td></tr>)}</tbody>
                                 </table>
+                                )}
                                 <p className="text-xs text-ink-muted mt-1">Para cambiarla usa Ajustar stock.</p>
                             </div>
-                        )}
+                        ))}
 
                         <div>
                             <label htmlFor="unit" className="block text-ink-soft mb-1">Unidad base</label>

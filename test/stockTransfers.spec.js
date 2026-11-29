@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { validateTransfer, warehouseBlockers, branchBlockers } from '../backend/src/services/stockTransfers.js';
 
 const W = { a: { id: 'a', type: 'normal', isActive: true }, b: { id: 'b', type: 'normal', isActive: true }, t: { id: 't', type: 'transito', isActive: true }, off: { id: 'off', type: 'normal', isActive: false } };
@@ -43,5 +44,46 @@ describe('branchBlockers', () => {
     expect(branchBlockers({ isDefault: true, activeWarehouses: 0 })).toHaveLength(1);
     expect(branchBlockers({ isDefault: false, activeWarehouses: 2 })[0]).toMatch(/almacenes activos/);
     expect(branchBlockers({ isDefault: false, activeWarehouses: 0 })).toEqual([]);
+  });
+});
+
+// POST /:id/send vuelve a validar con lo guardado: pudo cambiar desde el borrador
+const { tx, moveSvc } = vi.hoisted(() => ({ tx: {}, moveSvc: vi.fn() }));
+vi.mock('../backend/src/db.js', () => ({ default: { $transaction: async (fn) => fn(tx) } }));
+vi.mock('../backend/src/middleware/auth.js', () => ({ authenticate: (q, s, n) => n(), authorize: () => (q, s, n) => n() }));
+vi.mock('../backend/src/services/warehouseStock.js', () => ({ moveStock: moveSvc, transitWarehouse: async () => ({ id: 't' }) }));
+
+describe('enviar transferencia', async () => {
+  const { default: router } = await import('../backend/src/routes/stockTransfers.js');
+  const send = router.stack.find((l) => l.route?.path === '/:id/send' && l.route.methods.post).route.stack.at(-1).handle;
+  const saved = { id: 'tr1', number: 1, status: 'borrador', fromWarehouseId: 'a', toWarehouseId: 'b', lines: [{ productId: 'p1', variantId: null, quantity: '2', product: { name: 'Pan' } }] };
+  const setup = ({ warehouses = [W.a, W.b], products = [P.p1] } = {}) => Object.assign(tx, {
+    $queryRaw: vi.fn(async () => [{ id: 'tr1' }]),
+    stockTransfer: { findFirst: vi.fn(async () => saved), update: vi.fn(async () => ({ ...saved, status: 'enviada' })) },
+    warehouse: { findMany: vi.fn(async () => warehouses) },
+    product: { findMany: vi.fn(async () => products) },
+    inventoryLog: { create: vi.fn() },
+  });
+  const run = async () => { const next = vi.fn(); const res = { json: vi.fn() }; await send({ params: { id: 'tr1' }, companyId: 'c1', user: { id: 'u1' } }, res, next); return { next, res }; };
+
+  it.each([
+    ['destino desactivado', { warehouses: [W.a, { ...W.b, isActive: false }] }, 'No se puede transferir con un almacén inactivo.'],
+    ['producto vuelto kit', { products: [{ ...P.p1, isKit: true }] }, 'los kits no tienen existencia propia'],
+    ['producto que ahora tiene variantes', { products: [{ ...P.p1, variants: [{ id: 'v1' }] }] }, 'Elige la variante de cada producto que las tenga.'],
+  ])('%s -> 400 sin mover existencia', async (_n, o, msg) => {
+    moveSvc.mockClear();
+    setup(o);
+    const { next } = await run();
+    expect(next.mock.calls[0][0]).toMatchObject({ status: 400, message: expect.stringContaining(msg) });
+    expect(moveSvc).not.toHaveBeenCalled();
+  });
+
+  it('todo vigente -> mueve al tránsito', async () => {
+    moveSvc.mockClear();
+    setup();
+    const { next, res } = await run();
+    expect(next).not.toHaveBeenCalled();
+    expect(moveSvc).toHaveBeenCalledWith(tx, expect.objectContaining({ fromId: 'a', toId: 't', productId: 'p1', quantity: 2 }));
+    expect(res.json).toHaveBeenCalled();
   });
 });

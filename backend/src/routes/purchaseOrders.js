@@ -218,6 +218,21 @@ const receiveSchema = z.object({
   notes: z.string().optional().nullable()
 });
 
+// Entrada de una línea recibida al almacén de la orden y costo promedio con el total de la empresa.
+// Primero la existencia (fila del almacén y luego el producto por el disparador, como una venta) y después el costo:
+// bloquear el producto antes se trababa con una venta. Desde addStock el producto queda bloqueado hasta el final.
+export async function receiveStock(tx, { companyId, warehouseId, productId, quantity, unitCost }) {
+  if (!(await tx.product.count({ where: { id: productId, companyId } }))) throw bad('Uno de los productos de la orden ya no existe.', 409);
+  await addStock(tx, { warehouseId, productId, quantity });
+  const after = await tx.product.findUnique({ where: { id: productId }, select: { stock: true, costPrice: true } });
+  const added = new Prisma.Decimal(quantity);
+  const newStock = new Prisma.Decimal(after.stock);
+  const previous = newStock.minus(added); // el total de antes de esta recepción
+  // Una bonificación (costo 0) también entra al promedio
+  await tx.product.update({ where: { id: productId }, data: { costPrice: averageCost(Number(previous), Number(after.costPrice), quantity, unitCost) } });
+  return { added, previous, newStock };
+}
+
 router.post('/:id/receive', authorize(...rolesFor('purchases')), async (req, res, next) => {
   try {
     const data = receiveSchema.parse(req.body);
@@ -257,18 +272,7 @@ router.post('/:id/receive', authorize(...rolesFor('purchases')), async (req, res
         }
       });
       for (const c of plan.changes) {
-        // Bloquea el producto antes de leer existencia y costo: dos recepciones a la vez no pisan el promedio
-        const locked = await tx.$queryRaw`SELECT id FROM products WHERE id = ${c.productId} AND "companyId" = ${req.companyId} FOR UPDATE`;
-        if (!locked.length) throw bad('Uno de los productos de la orden ya no existe.', 409);
-        const prev = await tx.product.findUnique({ where: { id: c.productId }, select: { stock: true, costPrice: true } });
-        const added = new Prisma.Decimal(c.baseQuantity);
-        // Una bonificación (costo 0) también entra al promedio
-        const costPrice = averageCost(Number(prev.stock), Number(prev.costPrice), c.baseQuantity, c.unitCostFinal);
-        // El costo promedio usa el total de la empresa; la existencia entra al almacén de la orden (el costo se escribe aparte)
-        await tx.product.update({ where: { id: c.productId }, data: { costPrice } });
-        await addStock(tx, { warehouseId, productId: c.productId, quantity: c.baseQuantity });
-        const previous = new Prisma.Decimal(prev.stock);
-        const newStock = previous.plus(added);
+        const { added, previous, newStock } = await receiveStock(tx, { companyId: req.companyId, warehouseId, productId: c.productId, quantity: c.baseQuantity, unitCost: c.unitCostFinal });
         await tx.inventoryLog.create({
           data: {
             productId: c.productId, userId: req.user.id, type: 'entrada', quantity: added,

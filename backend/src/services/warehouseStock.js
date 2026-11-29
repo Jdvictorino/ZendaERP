@@ -20,7 +20,9 @@ export async function ensureWarehouses(tx, companyId) {
 async function findOrEnsure(tx, companyId, where) {
   const found = await tx.warehouse.findFirst({ where });
   if (found) return found;
-  await ensureWarehouses(tx, companyId);
+  // El bloqueo de ensureWarehouses dura lo que la transacción: con el cliente base se abre una
+  if (tx.$transaction) await tx.$transaction((t) => ensureWarehouses(t, companyId));
+  else await ensureWarehouses(tx, companyId);
   return tx.warehouse.findFirst({ where });
 }
 
@@ -73,11 +75,12 @@ export async function takeStock(tx, { warehouseId, productId, variantId = null, 
     data: { quantity: { decrement: quantity } },
   });
   if (count > 0) return;
-  const [row, warehouse, product, variant] = await Promise.all([
+  // Producto y variante se buscan dentro de la empresa del almacén: un id ajeno no revela nombres de otra empresa
+  const warehouse = await tx.warehouse.findFirst({ where: { id: warehouseId } });
+  const [row, product, variant] = await Promise.all([
     tx.warehouseStock.findFirst({ where: { warehouseId, productId, variantId }, select: { quantity: true } }),
-    tx.warehouse.findFirst({ where: { id: warehouseId } }),
-    tx.product.findFirst({ where: { id: productId }, select: { name: true, unit: true } }),
-    variantId && !label ? tx.productVariant.findFirst({ where: { id: variantId }, select: { name: true } }) : null,
+    warehouse ? tx.product.findFirst({ where: { id: productId, companyId: warehouse.companyId }, select: { name: true, unit: true } }) : null,
+    variantId && !label ? tx.productVariant.findFirst({ where: { id: variantId, productId }, select: { name: true } }) : null,
   ]);
   if (!product || !warehouse) throw httpError(409, 'Uno de los productos del pedido no existe.');
   const name = label || (variant ? `${product.name} (${variant.name})` : product.name);
@@ -95,6 +98,22 @@ export async function setTotal(tx, { warehouseId, productId, variantId = null, c
   const diff = roundQty(Number(target) - Number(current));
   if (diff > 0) await addStock(tx, { warehouseId, productId, variantId, quantity: diff });
   else if (diff < 0) await takeStock(tx, { warehouseId, productId, variantId, quantity: -diff, label });
+}
+
+// Bloquea en el orden de una venta (fila del almacén y luego el total, que su disparador toca) y devuelve el total de la
+// empresa, que ya no cambia hasta el fin de la transacción. Bloquear el total primero cruzaba los bloqueos con una venta.
+// shortcut: sin fila en el almacén no hay qué bloquear; si otra operación la crea a la vez, Postgres corta el cruce y el 409 pide reintentar.
+export async function lockTotal(tx, { warehouseId, productId, variantId = null }) {
+  if (variantId) {
+    await tx.$queryRaw`SELECT id FROM "warehouse_stock" WHERE "warehouseId" = ${warehouseId} AND "variantId" = ${variantId} FOR UPDATE`;
+    const [v] = await tx.$queryRaw`SELECT stock FROM product_variants WHERE id = ${variantId} AND "productId" = ${productId} FOR UPDATE`;
+    if (!v) throw httpError(404, 'Variante no encontrada');
+    return Number(v.stock);
+  }
+  await tx.$queryRaw`SELECT id FROM "warehouse_stock" WHERE "warehouseId" = ${warehouseId} AND "productId" = ${productId} AND "variantId" IS NULL FOR UPDATE`;
+  const [p] = await tx.$queryRaw`SELECT stock FROM products WHERE id = ${productId} FOR UPDATE`;
+  if (!p) throw httpError(404, 'Producto no encontrado');
+  return Number(p.stock);
 }
 
 const keyOf = (k) => `${k.productId}:${k.variantId || ''}`;

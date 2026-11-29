@@ -93,6 +93,7 @@ export function validateInvoiceLines(items, productsById, maxDiscount, ctx = {})
     const variant = item.variantId ? product?.variants.find((v) => v.id === item.variantId) : null;
     if (item.packagingId && !product) return { error: 'El empaque no pertenece al producto.' };
     if (product?.isKit && (item.packagingId || item.variantId)) return { error: `"${product.name}" es un kit: no admite empaque ni variante.` };
+    if (item.variantId && !variant) return { error: 'La variante no corresponde al producto.' };
     const packaging = item.packagingId ? product.packagings.find((k) => k.id === item.packagingId) : null;
     if (item.packagingId && !packaging) return { error: 'El empaque no pertenece al producto.' };
     const qtyError = quantityError({ quantity: item.quantity, allowFractions: !!product?.allowFractions && !product.isKit, hasPackaging: !!packaging });

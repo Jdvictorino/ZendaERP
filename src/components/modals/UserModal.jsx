@@ -29,7 +29,12 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
 
     useEffect(() => {
         if (!isEditing) return;
-        api.warehouses.list().then((r) => setWarehouseList((r?.warehouses || []).filter((w) => w.isActive))).catch(() => {});
+        api.warehouses.list().then((r) => {
+            const active = (r?.warehouses || []).filter((w) => w.isActive);
+            setWarehouseList(active);
+            // Un almacén que se desactivó no se puede volver a mandar (el servidor responde 400): queda en Principal
+            setFormData((prev) => (active.some((w) => w.id === prev.warehouseId) ? prev : { ...prev, warehouseId: '' }));
+        }).catch(() => {});
     }, [isEditing]);
 
     useEffect(() => {
@@ -96,8 +101,11 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                     idNumber: (formData.idNumber || '').trim(),
                     cargo: (formData.cargo || '').trim(),
                     role: isOnlyAdmin ? 'admin' : (formData.role || 'cashier'),
-                    warehouseId: formData.warehouseId || null,
                 };
+                // Solo si cambió respecto a lo que se mostró al abrir (un almacén desactivado se muestra como Principal)
+                const activeOrBlank = (id) => (warehouseList.some((w) => w.id === id) ? id : '');
+                const chosenWarehouse = activeOrBlank(formData.warehouseId);
+                if (warehouseList.length && chosenWarehouse !== activeOrBlank(userToEdit.warehouseId)) dataToUpdate.warehouseId = chosenWarehouse || null;
 
                 // Si hay foto nueva en base64, incluirla
                 if (photoFile && formData.photoURL) {

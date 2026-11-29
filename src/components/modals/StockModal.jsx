@@ -13,11 +13,14 @@ const StockModal = ({ product, onClose, onSave }) => {
     const [pickedWh, setPickedWh] = useState('');
     const warehouseId = pickedWh || workWarehouseId;
     // la existencia por almacén solo viene en el detalle del producto
-    const [byWarehouse, setByWarehouse] = useState([]);
+    const [byWarehouse, setByWarehouse] = useState(null); // null: cargando, false: no se pudo cargar
     useEffect(() => {
-        api.products.get(product.id).then((p) => setByWarehouse(p?.stockByWarehouse || [])).catch(() => {});
+        api.products.get(product.id).then((p) => setByWarehouse(p?.stockByWarehouse || [])).catch(() => setByWarehouse(false));
     }, [product.id]);
-    const current = byWarehouse.filter((r) => r.warehouseId === warehouseId && !r.variantId).reduce((s, r) => s + Number(r.quantity), 0);
+    const current = (byWarehouse || []).filter((r) => r.warehouseId === warehouseId && !r.variantId).reduce((s, r) => s + Number(r.quantity), 0);
+    const unitAbbr = product.allowFractions ? unitOf(product.unit).abbr : '';
+    const shownStock = !warehouses.length ? formatQty(product.stock ?? 0, unitAbbr)
+        : byWarehouse === null ? 'Cargando…' : byWarehouse === false ? 'no se pudo cargar' : formatQty(current, unitAbbr);
 
     const handleSubmit = async (e) => { 
         e.preventDefault();
@@ -38,7 +41,7 @@ const StockModal = ({ product, onClose, onSave }) => {
                     <button onClick={onClose}  aria-label="Cerrar" className="modal-close"><X size={18} /></button>
                 </div>
                 <p className="text-ink-soft dark:text-gray-300 mb-2">Producto: <strong>{product.name}</strong></p>
-                <p className="text-ink-soft dark:text-gray-300 mb-4">Stock actual{warehouses.length > 0 ? ' en el almacén' : ''}: <span className="font-mono font-bold text-brand-600">{formatQty(warehouses.length > 0 ? current : (product.stock ?? 0), product.allowFractions ? unitOf(product.unit).abbr : '')}</span></p>
+                <p className="text-ink-soft dark:text-gray-300 mb-4">Stock actual{warehouses.length > 0 ? ' en el almacén' : ''}: <span className="font-mono font-bold text-brand-600">{shownStock}</span></p>
                 <form onSubmit={handleSubmit}>
                     {warehouses.length > 0 && (
                         <div className="mb-4">

@@ -45,6 +45,33 @@ describe('ProductModal: existencia', () => {
         await waitFor(() => expect(screen.getByLabelText('Existencia por almacén').textContent).toMatch(/Principal.*10Depósito/));
     });
 
+    it('el desglose incluye la mercancía en tránsito (almacén fuera de la lista)', async () => {
+        api.products.get.mockResolvedValueOnce({ id: 'p1', stockByWarehouse: [
+            { warehouseId: 'w1', warehouseName: 'Principal', variantId: null, quantity: 6 }, { warehouseId: 'tr', warehouseName: 'En tránsito', variantId: null, quantity: 4 }] });
+        render(<ProductModal product={existing} products={[]} onClose={() => {}} onSave={vi.fn()} suppliers={[]} categories={[]} />);
+        await waitFor(() => expect(screen.getByLabelText('Existencia por almacén').textContent).toMatch(/Principal.*6Depósito.*0En tránsito.*4/));
+    });
+
+    it('mientras carga dice Cargando y si falla avisa, nunca 0', async () => {
+        let fail;
+        api.products.get.mockReturnValueOnce(new Promise((_r, rej) => { fail = rej; }));
+        render(<ProductModal product={existing} products={[]} onClose={() => {}} onSave={vi.fn()} suppliers={[]} categories={[]} />);
+        expect(screen.getByText('Cargando existencia por almacén…')).toBeTruthy();
+        expect(screen.queryByLabelText('Existencia por almacén')).toBeNull();
+        await act(async () => { fail(new Error('red')); });
+        expect(screen.getByRole('alert').textContent).toBe('No se pudo cargar la existencia por almacén.');
+        expect(screen.queryByLabelText('Existencia por almacén')).toBeNull();
+    });
+
+    it('con variantes no muestra el desglose del producto: avisa que va por variante', async () => {
+        api.products.get.mockClear();
+        render(<ProductModal product={{ ...existing, variants: [{ id: 'v1', name: 'Roja' }] }} products={[]} onClose={() => {}} onSave={vi.fn()} suppliers={[]} categories={[]} />);
+        await act(async () => {});
+        expect(screen.getByText('La existencia de este producto se maneja por variante.')).toBeTruthy();
+        expect(screen.queryByLabelText('Existencia por almacén')).toBeNull();
+        expect(api.products.get).not.toHaveBeenCalled();
+    });
+
     it('un kit no muestra existencia ni pide el desglose', async () => {
         api.products.get.mockClear();
         render(<ProductModal product={{ ...existing, id: 'k1', isKit: true, stock: 0 }} products={[]} onClose={() => {}} onSave={vi.fn()} suppliers={[]} categories={[]} />);
@@ -58,5 +85,6 @@ describe('ProductModal: existencia', () => {
         const sent = await save({}, () => fireEvent.change(document.querySelector('input[name="name"]'), { target: { name: 'name', value: 'Nuevo' } }));
         expect('stock' in sent).toBe(true);
         expect(screen.getByLabelText('Existencia inicial')).toBeTruthy();
+        expect(screen.getByText('Entra a tu almacén de trabajo.')).toBeTruthy();
     });
 });

@@ -10,7 +10,18 @@ vi.mock('../backend/src/services/ecfService.js', () => ({ ECF_RECEIVED: ['enviad
 const { takeSvc, addSvc } = vi.hoisted(() => ({ takeSvc: vi.fn(), addSvc: vi.fn() }));
 vi.mock('../backend/src/services/warehouseStock.js', () => ({ takeStock: takeSvc, addStock: addSvc, defaultWarehouse: async () => ({ id: 'pri' }) }));
 
-const { takeStock, restoreStock, unreturnedLines, takeNcf, noteVoucher, stockToRestoreOnDelete } = await import('../backend/src/routes/invoices.js');
+const { takeStock, restoreStock, unreturnedLines, takeNcf, noteVoucher, stockToRestoreOnDelete, validateInvoiceLines } = await import('../backend/src/routes/invoices.js');
+
+describe('validateInvoiceLines: variante', () => {
+  const product = { id: 'p1', name: 'Taza', variants: [{ id: 'v1', name: 'Roja' }], packagings: [] };
+  it('una variante que no es del producto (p. ej. de otra empresa) -> 400 sin revelar su nombre', () => {
+    const r = validateInvoiceLines([{ productId: 'p1', variantId: 'ajena', quantity: 1, unitPrice: 10 }], new Map([['p1', product]]), 0);
+    expect(r).toEqual({ error: 'La variante no corresponde al producto.' });
+  });
+  it('una variante sin producto -> mismo rechazo', () => {
+    expect(validateInvoiceLines([{ variantId: 'v1', quantity: 1, unitPrice: 10 }], new Map(), 0)).toEqual({ error: 'La variante no corresponde al producto.' });
+  });
+});
 
 // tx con los productos y variantes que sobreviven (restoreStock salta lo borrado después de la venta)
 function fakeTx({ products = ['p1'], variants = ['v1'] } = {}) {

@@ -8,7 +8,7 @@ import { assertSameCompany } from '../services/ownership.js';
 import { BASE_UNITS, quantityError, roundQty } from '../services/units.js';
 import { savePackagings, assertBarcodeNotInPackagings } from '../services/packagings.js';
 import { validateKit, kitAvailable } from '../services/kits.js';
-import { resolveWarehouse, addStock, takeStock, setTotal } from '../services/warehouseStock.js';
+import { resolveWarehouse, addStock, takeStock, setTotal, lockTotal } from '../services/warehouseStock.js';
 import { saveCategoryPrices, DEFAULT_CUSTOMER_CATEGORIES } from '../services/categoryPrices.js';
 
 const router = Router();
@@ -401,10 +401,10 @@ router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) =>
     const product = await prisma.$transaction(async (tx) => {
       // Si cambia el stock, registrar el movimiento contra la existencia vigente (bloqueada), no la leída antes
       if (data.stock !== undefined) {
-        await tx.$queryRaw`SELECT id FROM products WHERE id = ${existing.id} AND "companyId" = ${req.companyId} FOR UPDATE`;
-        const current = Number((await tx.product.findUnique({ where: { id: existing.id }, select: { stock: true } })).stock);
+        const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: req.body.warehouseId });
+        // Fila del almacén y luego el producto, como una venta: el orden inverso se trababa con ella
+        const current = await lockTotal(tx, { warehouseId: warehouse.id, productId: existing.id });
         if (data.stock !== current) {
-          const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: req.body.warehouseId });
           await setTotal(tx, { warehouseId: warehouse.id, productId: existing.id, current, target: data.stock });
           await tx.inventoryLog.create({
             data: {
@@ -806,10 +806,10 @@ router.put('/:productId/variants/:variantId', authorize(...rolesFor('products'))
     const { stock, ...columns } = data;
     const variant = await prisma.$transaction(async (tx) => {
       if (stock !== undefined) {
-        await tx.$queryRaw`SELECT id FROM product_variants WHERE id = ${existing.id} AND "productId" = ${product.id} FOR UPDATE`;
-        const current = Number((await tx.productVariant.findUnique({ where: { id: existing.id }, select: { stock: true } })).stock);
+        const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: req.body.warehouseId });
+        // Fila del almacén y luego la variante, como una venta: el orden inverso se trababa con ella
+        const current = await lockTotal(tx, { warehouseId: warehouse.id, productId: product.id, variantId: existing.id });
         if (stock !== current) {
-          const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: req.body.warehouseId });
           await setTotal(tx, { warehouseId: warehouse.id, productId: product.id, variantId: existing.id, current, target: stock, label: `${product.name} (${existing.name})` });
         }
       }

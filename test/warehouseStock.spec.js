@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 
 vi.mock('../backend/src/db.js', () => ({ default: {} }));
 
-const { resolveWarehouse, addStock, takeStock, moveStock, stockIn, ensureWarehouses, defaultWarehouse, transitWarehouse, setTotal } = await import('../backend/src/services/warehouseStock.js');
+const { resolveWarehouse, addStock, takeStock, moveStock, stockIn, ensureWarehouses, defaultWarehouse, transitWarehouse, setTotal, lockTotal } = await import('../backend/src/services/warehouseStock.js');
 
 const W = {
   pri: { id: 'pri', companyId: 'c1', name: 'Principal', type: 'normal', isDefault: true, isActive: true },
@@ -214,5 +214,45 @@ describe('setTotal (ajuste manual al total)', () => {
   it('si el almacén no alcanza -> 409 con su nombre', async () => {
     const tx = fakeTx({ updateCounts: [0] });
     await expect(setTotal(tx, { warehouseId: 'pri', productId: 'p1', current: 10, target: 0 })).rejects.toMatchObject({ status: 409, message: expect.stringContaining('Principal') });
+  });
+});
+
+describe('revisión final', () => {
+  it('takeStock sin existencia busca producto y variante dentro de la empresa del almacén', async () => {
+    const tx = fakeTx({ updateCounts: [0] });
+    await expect(takeStock(tx, { warehouseId: 'sur', productId: 'p1', variantId: 'v9', quantity: 1 })).rejects.toMatchObject({ status: 409 });
+    expect(tx.product.findFirst.mock.calls[0][0].where).toEqual({ id: 'p1', companyId: 'c1' });
+    expect(tx.productVariant.findFirst.mock.calls[0][0].where).toEqual({ id: 'v9', productId: 'p1' });
+  });
+
+  it('takeStock con un producto de otra empresa no muestra su nombre', async () => {
+    const tx = fakeTx({ updateCounts: [0] });
+    tx.product.findFirst.mockResolvedValueOnce(null);
+    await expect(takeStock(tx, { warehouseId: 'sur', productId: 'ajeno', quantity: 1 })).rejects.toMatchObject({ status: 409, message: 'Uno de los productos del pedido no existe.' });
+  });
+
+  it('lockTotal bloquea la fila del almacén antes que el total (mismo orden que una venta) y devuelve el total', async () => {
+    const sqls = [];
+    const tx = { $queryRaw: vi.fn(async (sql) => { sqls.push(sql.join('?')); return sqls.length === 2 ? [{ stock: '7.5' }] : []; }) };
+    expect(await lockTotal(tx, { warehouseId: 'pri', productId: 'p1' })).toBe(7.5);
+    expect(sqls[0]).toMatch(/FROM "warehouse_stock".*"variantId" IS NULL FOR UPDATE/);
+    expect(sqls[1]).toMatch(/FROM products .*FOR UPDATE/);
+    sqls.length = 0;
+    expect(await lockTotal(tx, { warehouseId: 'pri', productId: 'p1', variantId: 'v1' })).toBe(7.5);
+    expect(sqls[0]).toMatch(/FROM "warehouse_stock".*"variantId" = \? FOR UPDATE/);
+    expect(sqls[1]).toMatch(/FROM product_variants .*FOR UPDATE/);
+  });
+
+  it('lockTotal sin el producto -> 404', async () => {
+    const tx = { $queryRaw: vi.fn(async () => []) };
+    await expect(lockTotal(tx, { warehouseId: 'pri', productId: 'x' })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('con el cliente base, ensureWarehouses corre dentro de una transacción', async () => {
+    const inner = companyTx();
+    const base = { warehouse: inner.warehouse, $transaction: vi.fn(async (fn) => fn(inner)) };
+    expect(await defaultWarehouse(base, 'c9')).toMatchObject({ name: 'Principal' });
+    expect(base.$transaction).toHaveBeenCalledTimes(1);
+    expect(inner.$queryRaw).toHaveBeenCalledTimes(1);
   });
 });

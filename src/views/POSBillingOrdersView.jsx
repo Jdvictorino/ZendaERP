@@ -434,8 +434,8 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
 
   const { warehouses, workWarehouseId } = useWarehouses();
   const [whPick, setWhPick] = useState('');
-  const warehouseId = whPick || workWarehouseId;
-  const { data: pData } = useApiCrud('/products', { params: whPick ? { warehouseId: whPick } : undefined });
+  const warehouseId = whPick || workWarehouseId; // el mismo en el catálogo y en la venta: si cambian el almacén del cajero no se separan
+  const { data: pData } = useApiCrud('/products', { params: warehouseId ? { warehouseId } : undefined });
   const { data: cData } = useApiCrud('/customers');
   const { data: shiftsData, refetch: refetchShifts } = useApiCrud('/shifts');
   // Los productos inactivos (p. ej. importados sin precio) no se venden desde la caja.

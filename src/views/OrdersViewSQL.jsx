@@ -116,8 +116,8 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     // Cargar datos desde API
     const { warehouses, workWarehouseId } = useWarehouses();
     const [whPick, setWhPick] = useState('');
-    const warehouseId = whPick || workWarehouseId;
-    const { data: productsData, loading: loadingProducts } = useApiCrud('/products', { params: whPick ? { warehouseId: whPick } : undefined });
+    const warehouseId = whPick || workWarehouseId; // el mismo en el catálogo y en el pedido: si cambian el almacén del cajero no se separan
+    const { data: productsData, loading: loadingProducts } = useApiCrud('/products', { params: warehouseId ? { warehouseId } : undefined });
     const { data: customersData, loading: loadingCustomers, refetch: refetchCustomers } = useApiCrud('/customers');
 
     // La API devuelve arrays directamente (el hook ya extrae .data de la respuesta)

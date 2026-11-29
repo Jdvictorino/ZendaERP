@@ -145,9 +145,9 @@ router.post('/:id/send', authorize(...roles), async (req, res, next) => {
   try {
     const out = await prisma.$transaction(async (tx) => {
       const t = await lockTransfer(tx, req, ['borrador']);
+      // Desde el borrador pudo cambiar algo (almacén desactivado, producto vuelto kit o con variantes): se valida otra vez
+      await validateBody(tx, req.companyId, { fromWarehouseId: t.fromWarehouseId, toWarehouseId: t.toWarehouseId, lines: t.lines.map((l) => ({ ...l, quantity: Number(l.quantity) })) });
       const transit = await transitWarehouse(tx, req.companyId);
-      const origin = await tx.warehouse.count({ where: { id: t.fromWarehouseId, companyId: req.companyId } });
-      if (!origin) throw bad('Almacén no válido');
       await moveLines(tx, req, t, { fromId: t.fromWarehouseId, toId: transit.id, type: 'salida' });
       return tx.stockTransfer.update({ where: { id: t.id }, data: { status: 'enviada', sentById: req.user.id, sentAt: new Date() }, include });
     }, { timeout: 60000 });
