@@ -25,6 +25,17 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
     });
     const [photoFile, setPhotoFile] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
+    const [warehouseList, setWarehouseList] = useState([]);
+
+    useEffect(() => {
+        if (!isEditing) return;
+        api.warehouses.list().then((r) => {
+            const active = (r?.warehouses || []).filter((w) => w.isActive);
+            setWarehouseList(active);
+            // Un almacén que se desactivó no se puede volver a mandar (el servidor responde 400): queda en Principal
+            setFormData((prev) => (active.some((w) => w.id === prev.warehouseId) ? prev : { ...prev, warehouseId: '' }));
+        }).catch(() => {});
+    }, [isEditing]);
 
     useEffect(() => {
         if (isEditing) {
@@ -91,6 +102,10 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                     cargo: (formData.cargo || '').trim(),
                     role: isOnlyAdmin ? 'admin' : (formData.role || 'cashier'),
                 };
+                // Solo si cambió respecto a lo que se mostró al abrir (un almacén desactivado se muestra como Principal)
+                const activeOrBlank = (id) => (warehouseList.some((w) => w.id === id) ? id : '');
+                const chosenWarehouse = activeOrBlank(formData.warehouseId);
+                if (warehouseList.length && chosenWarehouse !== activeOrBlank(userToEdit.warehouseId)) dataToUpdate.warehouseId = chosenWarehouse || null;
 
                 // Si hay foto nueva en base64, incluirla
                 if (photoFile && formData.photoURL) {
@@ -245,6 +260,16 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                                                         : (isEditingSelf && isAdminProfile ? 'Si dejas de ser administrador, perderás el acceso a esta pantalla.' : 'Selecciona el nivel de acceso que tendrá este usuario en la aplicación.')}
                                                 </span>
                                             </div>
+                                            {isEditing && (
+                                                <div className="flex flex-col">
+                                                    <label htmlFor="warehouseId" className="text-sm font-medium text-ink-soft mb-1">Almacén de trabajo</label>
+                                                    <select id="warehouseId" name="warehouseId" value={formData.warehouseId || ''} onChange={handleChange} className="input-base">
+                                                        <option value="">Principal</option>
+                                                        {warehouseList.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                                                    </select>
+                                                    <span className="text-xs text-ink-muted mt-1">Donde se descuenta y recibe la existencia de este usuario.</span>
+                                                </div>
+                                            )}
                                             <div className="flex flex-col">
                                                 <label htmlFor="empresa" className="text-sm font-medium text-ink-soft mb-1">Empresa</label>
                                                 <input

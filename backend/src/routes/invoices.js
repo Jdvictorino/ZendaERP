@@ -16,6 +16,7 @@ import { httpError, issueChannel, reserveEncf, takeNcf } from '../services/ncfSe
 import { requireApproval } from '../services/approvals.js';
 import { readLineCost } from '../services/saleCost.js';
 import { kitCost, kitRestoreLines, planSaleTakes } from '../services/kits.js';
+import { addStock, defaultWarehouse, resolveWarehouse, takeStock as takeWarehouseStock } from '../services/warehouseStock.js';
 import { priceInvoiceLines } from '../services/invoiceAmounts.js';
 import { discountedAmounts } from '../services/ecfXmlBuilder.js';
 import { isTaxExempt, todayRD, voucherError } from '../services/tax.js';
@@ -34,21 +35,10 @@ const LAST_RECEIVED_ECF = { where: { dgiiStatus: { in: ECF_RECEIVED } }, orderBy
 const VOID_STATUSES = ['Anulado', 'Cancelado'];
 const canManageInvoices = (user) => !!user?.isAdmin || ['admin', 'manager'].includes(user?.role);
 
-// Descuenta la existencia del producto, o de la variante si la línea es de una variante. Nunca la deja en negativo
-// (la condición stock >= cantidad va en el mismo UPDATE, así vale también con dos ventas a la vez).
-export async function takeStock(tx, companyId, { productId, variantId, quantity: sold, packagingFactor = 1 }) {
-  const quantity = baseQuantity({ quantity: sold, factor: packagingFactor });
-  const { count } = variantId
-    ? await tx.productVariant.updateMany({ where: { id: variantId, productId, product: { companyId }, stock: { gte: quantity } }, data: { stock: { decrement: quantity } } })
-    : await tx.product.updateMany({ where: { id: productId, companyId, stock: { gte: quantity } }, data: { stock: { decrement: quantity } } });
-  if (count > 0) return;
-  const found = variantId
-    ? await tx.productVariant.findFirst({ where: { id: variantId, productId, product: { companyId } }, select: { name: true, stock: true, product: { select: { name: true, unit: true } } } })
-    : await tx.product.findFirst({ where: { id: productId, companyId }, select: { name: true, stock: true, unit: true } });
-  if (!found) throw httpError(409, 'Uno de los productos del pedido no existe.');
-  const name = variantId ? `${found.product.name} (${found.name})` : found.name;
-  throw httpError(409, `Stock insuficiente para "${name}". Disponible: ${formatQty(found.stock, unitOf(variantId ? found.product.unit : found.unit).abbr)}, pedido: ${formatQty(quantity, unitOf(variantId ? found.product.unit : found.unit).abbr)} (en la unidad base del producto).`);
-}
+// Descuenta del almacén (en unidad base) la existencia del producto, o de la variante si la línea es de una variante.
+// El servicio no mira la empresa: quien llama ya validó las líneas contra los productos de la empresa (validateInvoiceLines).
+export const takeStock = (tx, warehouseId, { productId, variantId = null, quantity: sold, packagingFactor = 1 }) =>
+  takeWarehouseStock(tx, { warehouseId, productId, variantId, quantity: baseQuantity({ quantity: sold, factor: packagingFactor }) });
 
 // Comprobante de una nota: el mismo tipo de la factura que modifica. Una factura electrónica se modifica con e-CF
 // (E34/E33); una en papel (B01/B02) con B04/B03, o con e-CF si la empresa ya emite electrónicos y no tiene esa
@@ -60,17 +50,23 @@ export function noteVoucher(invoice, company, paperCode) {
   return issueChannel(company, paperCode);
 }
 
-// Devuelve a inventario las líneas de una factura (anulación, nota de crédito total, pedido eliminado)
+// Devuelve a inventario las líneas de una factura (anulación, nota de crédito total, pedido eliminado) al almacén
+// de la factura; las facturas anteriores a los almacenes (sin almacén) vuelven al Principal.
 export async function restoreStock(tx, invoice, userId, reason, referenceType, referenceId = invoice.id) {
   // Una línea de kit vuelve a sus componentes según la foto de la venta; item.quantity ya es lo que se devuelve ahora
-  for (const item of invoice.items.flatMap((i) => kitRestoreLines(i, i.quantity))) {
-    if (!item.productId) continue;
+  const lines = invoice.items.flatMap((i) => kitRestoreLines(i, i.quantity)).filter((i) => i.productId);
+  if (!lines.length) return;
+  const warehouseId = invoice.warehouseId ?? (await defaultWarehouse(tx, invoice.companyId)).id;
+  // Si el producto/variante se borró después de la venta (p. ej. un componente de kit), se salta sin error
+  const [products, variants] = await Promise.all([
+    tx.product.findMany({ where: { id: { in: lines.map((i) => i.productId) }, companyId: invoice.companyId }, select: { id: true } }),
+    tx.productVariant.findMany({ where: { id: { in: lines.map((i) => i.variantId).filter(Boolean) }, product: { companyId: invoice.companyId } }, select: { id: true } }),
+  ]);
+  const alive = new Set([...products, ...variants].map((r) => r.id));
+  for (const item of lines) {
+    if (!alive.has(item.productId) || (item.variantId && !alive.has(item.variantId))) continue;
     const quantity = baseQuantity({ quantity: item.quantity, factor: item.packagingFactor ?? 1 });
-    // updateMany: si el producto/variante se borró después de la venta (p. ej. un componente de kit), se salta sin error
-    const { count } = item.variantId
-      ? await tx.productVariant.updateMany({ where: { id: item.variantId, product: { companyId: invoice.companyId } }, data: { stock: { increment: quantity } } })
-      : await tx.product.updateMany({ where: { id: item.productId, companyId: invoice.companyId }, data: { stock: { increment: quantity } } });
-    if (count === 0) continue;
+    await addStock(tx, { warehouseId, productId: item.productId, variantId: item.variantId ?? null, quantity });
     await tx.inventoryLog.create({ data: { productId: item.productId, userId, type: 'entrada', quantity, reason, referenceId, referenceType } });
   }
 }
@@ -97,6 +93,7 @@ export function validateInvoiceLines(items, productsById, maxDiscount, ctx = {})
     const variant = item.variantId ? product?.variants.find((v) => v.id === item.variantId) : null;
     if (item.packagingId && !product) return { error: 'El empaque no pertenece al producto.' };
     if (product?.isKit && (item.packagingId || item.variantId)) return { error: `"${product.name}" es un kit: no admite empaque ni variante.` };
+    if (item.variantId && !variant) return { error: 'La variante no corresponde al producto.' };
     const packaging = item.packagingId ? product.packagings.find((k) => k.id === item.packagingId) : null;
     if (item.packagingId && !packaging) return { error: 'El empaque no pertenece al producto.' };
     const qtyError = quantityError({ quantity: item.quantity, allowFractions: !!product?.allowFractions && !product.isKit, hasPackaging: !!packaging });
@@ -138,7 +135,8 @@ const invoiceSchema = z.object({
   status: z.string().default('Pendiente'),
   paymentTermDays: z.number().int().min(0).max(365).optional(),
   paymentTermId: z.string().nullable().optional(),
-  pricesExcludeTax: z.boolean().optional()
+  pricesExcludeTax: z.boolean().optional(),
+  warehouseId: z.string().optional().nullable()
 });
 
 /**
@@ -345,12 +343,13 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
       });
       const nextNumber = lastInvoice ? parseInt(lastInvoice.orderNumber.replace(/\D/g, '')) + 1 : 1;
       const orderNumber = `ORD-${String(nextNumber).padStart(6, '0')}`;
+      const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
 
       // Primero se descuenta la existencia y luego se lee el costo: así una recepción simultánea no deja un costo viejo
       const costs = [];
       for (const [n, item] of data.items.entries()) {
         for (const take of sale.plans[n].takes) {
-          try { await takeStock(tx, req.companyId, take); } catch (e) {
+          try { await takeStock(tx, warehouse.id, take); } catch (e) {
             if (sale.plans[n].kitName && e.status === 409) e.message = `${e.message} Es componente del kit "${sale.plans[n].kitName}".`;
             throw e;
           }
@@ -366,6 +365,7 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
         data: {
           companyId: req.companyId,
           userId: req.user.id,
+          warehouseId: warehouse.id,
           customerId: data.customerId,
           customerName: data.customerName,
           customerRnc: data.customerRnc,

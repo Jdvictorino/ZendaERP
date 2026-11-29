@@ -28,11 +28,12 @@ import { cashTermId, proposedTermId, termPayload } from '../utils/saleTerms.js';
 import { ExemptionNote } from './POSBillingOrdersView.jsx';
 import useApproval from '../hooks/useApproval.js';
 import { useApiCrud } from '../hooks/useApi.js';
+import { useWarehouses, canPickWarehouse } from '../hooks/useWarehouses.js';
 import { useScanner } from '../context/ScannerContext.jsx';
 import { PLACEHOLDER_IMG } from '../utils/placeholderImage.js';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import { formatQty } from '../utils/units.js';
-import { withKitStock, kitUnavailable } from './pos/catalogEntries.js';
+import { withKitStock, kitUnavailable, forWarehouse } from './pos/catalogEntries.js';
 
 const getColorClass = (colorName) => {
     const colors = {
@@ -113,11 +114,14 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     const dropdownBlurTimeout = useRef(null);
 
     // Cargar datos desde API
-    const { data: productsData, loading: loadingProducts } = useApiCrud('/products');
+    const { warehouses, workWarehouseId } = useWarehouses();
+    const [whPick, setWhPick] = useState('');
+    const warehouseId = whPick || workWarehouseId; // el mismo en el catálogo y en el pedido: si cambian el almacén del cajero no se separan
+    const { data: productsData, loading: loadingProducts } = useApiCrud('/products', { params: warehouseId ? { warehouseId } : undefined });
     const { data: customersData, loading: loadingCustomers, refetch: refetchCustomers } = useApiCrud('/customers');
 
     // La API devuelve arrays directamente (el hook ya extrae .data de la respuesta)
-    const rawProducts = (Array.isArray(productsData) ? productsData : (productsData?.data || [])).filter((p) => p.status !== 'inactive');
+    const rawProducts = forWarehouse(Array.isArray(productsData) ? productsData : (productsData?.data || [])).filter((p) => p.status !== 'inactive');
     const customers = Array.isArray(customersData) ? customersData : (customersData?.data || []);
     const safeCustomers = customers || [];
     
@@ -443,6 +447,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                 ...termPayload(terms, termId),
                 notes: '',
                 status: 'Pendiente',
+                ...(warehouseId ? { warehouseId } : {}),
             };
 
             const result = await withApproval('price_override', (token) => api.invoices.create(orderData, token));
@@ -543,6 +548,14 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                 <div className="lg:col-span-2">
                     <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-4 gap-2">
                         <h2 className="page-title">Crear Nuevo Pedido</h2>
+                        {canPickWarehouse(currentUserProfile?.role) && warehouses.length > 0 && (
+                            <div className="flex items-center gap-2">
+                                <label htmlFor="orders-warehouse" className="text-xs font-medium text-ink-muted">Almacén</label>
+                                <select id="orders-warehouse" className="input-base w-auto" value={warehouseId} onChange={(e) => { setWhPick(e.target.value); setCart([]); }}>
+                                    {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                                </select>
+                            </div>
+                        )}
                     </div>
                     <div className="flex flex-col sm:flex-row gap-2 mb-4">
                         <input aria-label="Buscar productos" 

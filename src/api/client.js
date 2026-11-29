@@ -249,11 +249,11 @@ function createResourceApi(resource) {
 
 export const products = {
   ...createResourceApi('products'),
-  adjustStock: (id, quantity, reason) => {
+  adjustStock: (id, quantity, reason, warehouseId) => {
     const qty = Math.abs(Number(quantity));
     if (qty === 0) return Promise.reject(new Error('La cantidad debe ser mayor a 0'));
     const type = Number(quantity) >= 0 ? 'entrada' : 'salida';
-    return patch(`/products/${id}/stock`, { quantity: qty, type, reason });
+    return patch(`/products/${id}/stock`, { quantity: qty, type, reason, ...(warehouseId ? { warehouseId } : {}) });
   },
   getInventoryLogs: (id) => get(`/products/${id}/inventory-logs`),
   bulkImport: (productsData) => post('/products/bulk-import', { products: productsData }),
@@ -372,6 +372,24 @@ export const inventoryCounts = {
   cancel: (id) => post(`/inventory-counts/${id}/cancel`, {}),
   apply: (id) => post(`/inventory-counts/${id}/apply`, {}),
   applied: () => get('/inventory-counts/applied')
+};
+
+export const warehouses = {
+  list: () => get('/warehouses'),
+  createBranch: (data) => post('/warehouses/branches', data),
+  updateBranch: (id, data) => put(`/warehouses/branches/${id}`, data),
+  create: (data) => post('/warehouses', data),
+  update: (id, data) => put(`/warehouses/${id}`, data)
+};
+
+export const stockTransfers = {
+  list: (params) => get('/stock-transfers', params),
+  get: (id) => get(`/stock-transfers/${id}`),
+  create: (data) => post('/stock-transfers', data),
+  update: (id, data) => put(`/stock-transfers/${id}`, data),
+  send: (id) => post(`/stock-transfers/${id}/send`, {}),
+  receive: (id) => post(`/stock-transfers/${id}/receive`, {}),
+  cancel: (id) => post(`/stock-transfers/${id}/cancel`, {})
 };
 
 export const alerts = {
@@ -653,6 +671,8 @@ const api = {
   settings,
   alerts,
   inventoryCounts,
+  warehouses,
+  stockTransfers,
   billing,
   platformBilling,
   ecf,

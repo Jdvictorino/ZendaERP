@@ -11,11 +11,13 @@ const review = {
 };
 
 vi.mock('../src/api/client.js', () => ({
+    default: { warehouses: { list: vi.fn().mockResolvedValue({ warehouses: [{ id: 'w1', name: 'Principal', isActive: true }, { id: 'w2', name: 'Depósito', isActive: true }], workWarehouseId: 'w1' }) } },
     inventoryCounts: {
         list: vi.fn(), get: vi.fn(), create: vi.fn(), count: vi.fn(), close: vi.fn(), reopen: vi.fn(), cancel: vi.fn(), apply: vi.fn()
     },
     products: { list: vi.fn().mockResolvedValue({ data: [] }) },
-    categories: { list: vi.fn().mockResolvedValue([]) }
+    categories: { list: vi.fn().mockResolvedValue([]) },
+    warehouses: { list: vi.fn().mockResolvedValue({ warehouses: [{ id: 'w1', name: 'Principal', isActive: true }, { id: 'w2', name: 'Depósito', isActive: true }], workWarehouseId: 'w1' }) }
 }));
 vi.mock('../src/utils/confirmDialog.jsx', () => ({ confirmDialog: vi.fn().mockResolvedValue(true) }));
 
@@ -23,7 +25,7 @@ import { inventoryCounts } from '../src/api/client.js';
 import InventoryCountsView from '../src/views/InventoryCountsView.jsx';
 import { useNavigationItems } from '../src/hooks/useNavigationItems.js';
 
-const summary = (c) => ({ id: c.id, number: c.number, name: c.name, status: c.status, totalLines: 2, countedLines: 0 });
+const summary = (c) => ({ warehouseName: 'Principal', id: c.id, number: c.number, name: c.name, status: c.status, totalLines: 2, countedLines: 0 });
 const setup = (count, role) => {
     inventoryCounts.list.mockResolvedValue([summary(count)]);
     inventoryCounts.get.mockResolvedValue(count);
@@ -32,6 +34,29 @@ const setup = (count, role) => {
 const openIt = async () => { const el = await screen.findByText('Pasillo 1'); await act(async () => { fireEvent.click(el); }); };
 
 beforeEach(() => vi.clearAllMocks());
+
+describe('InventoryCountsView: almacén', () => {
+    it('la lista y el detalle muestran el almacén', async () => {
+        setup({ ...open, warehouseName: 'Principal' }, 'manager');
+        await screen.findByText('Principal');
+        await openIt();
+        expect(await screen.findByText('Almacén: Principal')).toBeTruthy();
+    });
+
+    it('un conteo nuevo manda warehouseId', async () => {
+        inventoryCounts.list.mockResolvedValue([]);
+        inventoryCounts.create.mockResolvedValue(open);
+        inventoryCounts.get.mockResolvedValue(open);
+        render(<InventoryCountsView currentUserProfile={{ role: 'manager' }} />);
+        fireEvent.click(await screen.findByText('Nuevo conteo'));
+        const sel = await screen.findByLabelText('Almacén');
+        await waitFor(() => expect(sel.value).toBe('w1'));
+        fireEvent.change(sel, { target: { value: 'w2' } });
+        fireEvent.change(screen.getByLabelText('Nombre del conteo'), { target: { value: 'Pasillo 1' } });
+        fireEvent.click(screen.getByText('Crear conteo'));
+        await waitFor(() => expect(inventoryCounts.create).toHaveBeenCalledWith({ name: 'Pasillo 1', scope: { type: 'todos' }, warehouseId: 'w2' }));
+    });
+});
 
 describe('InventoryCountsView', () => {
     it('conteo abierto: no muestra la existencia y guarda la cantidad con Enter', async () => {

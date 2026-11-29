@@ -1,7 +1,7 @@
 import React from 'react';
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-vi.mock('../src/api/client.js', () => ({ default: {} }));
+vi.mock('../src/api/client.js', () => ({ default: { warehouses: { list: () => new Promise(() => {}) }, products: { get: () => new Promise(() => {}) } } }));
 import ProductModal from '../src/components/modals/ProductModal.jsx';
 
 describe('ProductModal: costo con 4 decimales', () => {

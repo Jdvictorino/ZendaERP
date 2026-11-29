@@ -3,14 +3,16 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../src/api/client.js', () => ({
+    default: { warehouses: { list: vi.fn().mockResolvedValue({ warehouses: [{ id: 'w1', name: 'Principal', isActive: true }, { id: 'w2', name: 'Depósito', isActive: true }], workWarehouseId: 'w1' }) } },
     purchaseOrders: {
         list: vi.fn().mockResolvedValue([
-            { id: 'o1', number: 'OC-0001', status: 'borrador', supplierId: 's1', supplier: { id: 's1', name: 'Distribuidora Sol' }, total: '118.00', _count: { items: 1 } },
+            { id: 'o1', number: 'OC-0001', status: 'borrador', supplierId: 's1', supplier: { id: 's1', name: 'Distribuidora Sol' }, warehouse: { id: 'w2', name: 'Depósito' }, total: '118.00', _count: { items: 1 } },
             { id: 'o2', number: 'OC-0002', status: 'parcial', supplierId: 's1', supplier: { id: 's1', name: 'Distribuidora Sol' }, total: '50.00', _count: { items: 2 } }
         ]),
         get: vi.fn(), create: vi.fn(), update: vi.fn(), send: vi.fn(), cancel: vi.fn(), receive: vi.fn(), invoice: vi.fn(), suggestions: vi.fn()
     },
     products: { list: vi.fn().mockResolvedValue({ data: [], pagination: {} }) },
+    warehouses: { list: vi.fn().mockResolvedValue({ warehouses: [{ id: 'w1', name: 'Principal', isActive: true }, { id: 'w2', name: 'Depósito', isActive: true }], workWarehouseId: 'w1' }) },
     suppliers: { list: vi.fn().mockResolvedValue({ data: [{ id: 's1', name: 'Distribuidora Sol', status: 'active' }] }) }
 }));
 vi.mock('../src/utils/pdfGenerator.js', () => ({ generatePDF: vi.fn() }));
@@ -24,6 +26,7 @@ describe('PurchasesView', () => {
         render(<PurchasesView companyProfile={{}} currentUserProfile={{ role: 'manager' }} />);
         expect(await screen.findByText('OC-0001')).toBeTruthy();
         expect(screen.getByText('OC-0002')).toBeTruthy();
+        expect(screen.getAllByText('Depósito').length).toBe(1); // columna Llega a de OC-0001
         expect(screen.getAllByText('Borrador').length).toBeGreaterThan(0); // también está en el filtro
         expect(screen.getAllByText('Recibida parcial').length).toBe(2); // filtro + badge
         expect(await screen.findByRole('option', { name: 'Distribuidora Sol' })).toBeTruthy(); // proveedores leídos de .data
@@ -56,6 +59,21 @@ describe('PurchaseOrderForm', () => {
         expect(screen.getByTestId('po-total').textContent).toMatch(/286\.00/);
         fireEvent.change(screen.getByLabelText('Cantidad', { selector: '#po-qty-1' }), { target: { value: '3' } });
         expect(screen.getByTestId('po-subtotal').textContent).toMatch(/350\.00/);
+    });
+});
+
+describe('PurchaseOrderForm: almacén', () => {
+    it('manda warehouseId: por defecto el de trabajo y el elegido en "Llega a"', async () => {
+        const onSave = vi.fn();
+        render(<PurchaseOrderForm isOpen onClose={() => {}} products={[{ id: 'a', name: 'Aceite', unit: 'unidad', costPrice: 100, packagings: [] }]} suppliers={[{ id: 's1', name: 'Sol' }]} onSave={onSave}
+            initial={{ supplierId: 's1', items: [{ productId: 'a', quantity: 2, unitCost: '100' }] }} />);
+        const sel = await screen.findByLabelText('Llega a');
+        await waitFor(() => expect(sel.value).toBe('w1'));
+        fireEvent.click(screen.getByText('Guardar borrador'));
+        await waitFor(() => expect(onSave.mock.calls[0][0].warehouseId).toBe('w1'));
+        fireEvent.change(sel, { target: { value: 'w2' } });
+        fireEvent.click(screen.getByText('Guardar borrador'));
+        await waitFor(() => expect(onSave.mock.calls[1][0].warehouseId).toBe('w2'));
     });
 });
 

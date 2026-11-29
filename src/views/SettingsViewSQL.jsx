@@ -11,6 +11,7 @@ import { playSuccessSound, playErrorSound } from '../utils/soundPlayer.js';
 import NcfModal from '../components/modals/NcfModal.jsx';
 import WithholdingsTab from '../components/settings/WithholdingsTab.jsx';
 import PaymentTermsTab from '../components/settings/PaymentTermsTab.jsx';
+import WarehousesTab from '../components/settings/WarehousesTab.jsx';
 import RemindersTab from '../components/settings/RemindersTab.jsx';
 import EcfConfigPanel from '../components/ecf/EcfConfigPanel.jsx';
 import Card, { CardBody } from '../components/ui/Card.jsx';
@@ -58,7 +59,7 @@ const buildNcfSummary = (sequences = []) => {
     return summary;
 };
 
-const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, canImportPrices = false }) => {
+const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, canImportPrices = false, canManageWarehouses = false }) => {
     const [activeTab, setActiveTab] = useState('preferencias');
     const [systemPrinters, setSystemPrinters] = useState([]);
     const [showNcfModal, setShowNcfModal] = useState(false);
@@ -276,7 +277,8 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
         { id: 'correo', label: 'Servicio de Correo', icon: Mail },
         { id: 'retenciones', label: 'Retenciones', icon: DollarSign },
         { id: 'plazos', label: 'Condiciones de pago', icon: DollarSign },
-        { id: 'recordatorios', label: 'Recordatorios de cobro', icon: Mail }
+        { id: 'recordatorios', label: 'Recordatorios de cobro', icon: Mail },
+        ...(canManageWarehouses ? [{ id: 'almacenes', label: 'Sucursales y almacenes', icon: Package }] : [])
     ];
 
     return (
@@ -1016,6 +1018,8 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     {activeTab === 'retenciones' && (
                         <WithholdingsTab companyProfile={companyProfile} canEdit={!!isMasterUser} onProfileUpdate={onProfileUpdate} />
                     )}
+
+                    {activeTab === 'almacenes' && canManageWarehouses && <WarehousesTab />}
 
                     {activeTab === 'plazos' && (
                         <PaymentTermsTab companyProfile={companyProfile} canEdit={!!isMasterUser} onProfileUpdate={onProfileUpdate} />

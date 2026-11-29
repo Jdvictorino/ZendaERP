@@ -1,7 +1,9 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-vi.mock('../src/api/client.js', () => ({ default: {} }));
+vi.mock('../src/api/client.js', () => ({
+    default: { warehouses: { list: () => new Promise(() => {}) }, products: { get: () => new Promise(() => {}) } }
+}));
 import ProductModal from '../src/components/modals/ProductModal.jsx';
 import { catalogEntries, kitUnavailable } from '../src/views/pos/catalogEntries.js';
 
@@ -74,7 +76,7 @@ describe('ProductModal: kits, ronda 1', () => {
         fireEvent.click(screen.getByLabelText('Es un kit (combo)'));
         expect(screen.getByText(/Este producto tiene existencia; déjala en 0/)).toBeTruthy();
         expect(screen.getByText(/Este producto tiene empaques; quítalos/)).toBeTruthy();
-        expect(document.querySelector('input[name="stock"]').value).toBe('5');
+        expect(document.querySelector('input[name="stock"]')).toBeNull(); // en edición la existencia no se edita
         expect(onSave).not.toHaveBeenCalled();
     });
 

@@ -1,19 +1,33 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import Button from '../ui/Button.jsx';
 import { formatQty, unitOf } from '../../utils/units.js';
+import { useWarehouses } from '../../hooks/useWarehouses.js';
+import api from '../../api/client.js';
 
 const StockModal = ({ product, onClose, onSave }) => {
     const [amount, setAmount] = useState(1);
     const [reason, setReason] = useState('Ajuste manual de stock');
     const [isLoading, setIsLoading] = useState(false);
+    const { warehouses, workWarehouseId } = useWarehouses();
+    const [pickedWh, setPickedWh] = useState('');
+    const warehouseId = pickedWh || workWarehouseId;
+    // la existencia por almacén solo viene en el detalle del producto
+    const [byWarehouse, setByWarehouse] = useState(null); // null: cargando, false: no se pudo cargar
+    useEffect(() => {
+        api.products.get(product.id).then((p) => setByWarehouse(p?.stockByWarehouse || [])).catch(() => setByWarehouse(false));
+    }, [product.id]);
+    const current = (byWarehouse || []).filter((r) => r.warehouseId === warehouseId && !r.variantId).reduce((s, r) => s + Number(r.quantity), 0);
+    const unitAbbr = product.allowFractions ? unitOf(product.unit).abbr : '';
+    const shownStock = !warehouses.length ? formatQty(product.stock ?? 0, unitAbbr)
+        : byWarehouse === null ? 'Cargando…' : byWarehouse === false ? 'no se pudo cargar' : formatQty(current, unitAbbr);
 
     const handleSubmit = async (e) => { 
         e.preventDefault();
         if (!amount || Number(amount) <= 0) return;
         setIsLoading(true);
         try {
-            await onSave(Number(amount), reason); 
+            await onSave(Number(amount), reason, warehouseId || undefined); 
         } finally {
             setIsLoading(false);
         }
@@ -27,8 +41,16 @@ const StockModal = ({ product, onClose, onSave }) => {
                     <button onClick={onClose}  aria-label="Cerrar" className="modal-close"><X size={18} /></button>
                 </div>
                 <p className="text-ink-soft dark:text-gray-300 mb-2">Producto: <strong>{product.name}</strong></p>
-                <p className="text-ink-soft dark:text-gray-300 mb-4">Stock actual: <span className="font-mono font-bold text-brand-600">{formatQty(product.stock ?? 0, product.allowFractions ? unitOf(product.unit).abbr : '')}</span></p>
+                <p className="text-ink-soft dark:text-gray-300 mb-4">Stock actual{warehouses.length > 0 ? ' en el almacén' : ''}: <span className="font-mono font-bold text-brand-600">{shownStock}</span></p>
                 <form onSubmit={handleSubmit}>
+                    {warehouses.length > 0 && (
+                        <div className="mb-4">
+                            <label htmlFor="stock-warehouse" className="block text-ink-soft dark:text-gray-300 mb-1">Almacén</label>
+                            <select id="stock-warehouse" value={warehouseId} onChange={e => setPickedWh(e.target.value)} className="input-base w-full">
+                                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                            </select>
+                        </div>
+                    )}
                     <div className="mb-4">
                         <label className="block text-ink-soft dark:text-gray-300 mb-1">Cantidad a Añadir</label>
                         <input 

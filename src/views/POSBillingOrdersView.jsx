@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import api from '../api/client.js';
 import { useApiCrud } from '../hooks/useApi.js';
+import { useWarehouses, canPickWarehouse } from '../hooks/useWarehouses.js';
 import {
   Search, Plus, Minus, Trash2, Receipt, ChevronDown, Check, ShoppingCart, Smartphone, XCircle, UserPlus
 } from 'lucide-react';
@@ -10,7 +11,7 @@ import EmptyState from '../components/ui/EmptyState.jsx';
 import { badgeClass } from '../components/ui/Badge.jsx';
 import { formatCurrency } from '../utils/formatCurrency.js';
 import toast from 'react-hot-toast';
-import { catalogEntries, kitUnavailable } from './pos/catalogEntries.js';
+import { catalogEntries, kitUnavailable, forWarehouse } from './pos/catalogEntries.js';
 import { repriceRow } from './pos/linePricing.js';
 import { sameCategory } from '../utils/categoryPricing.js';
 import { baseQuantity, quantityError, formatQty, roundQty, unitOf } from '../utils/units.js';
@@ -431,12 +432,15 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   const focusProduct = () => (isDesktop() ? productRefDesktop : productRefMobile).current?.focus();
   const focusCustomer = () => (isDesktop() ? customerRefDesktop : customerRefMobile).current?.focus();
 
-  const { data: pData } = useApiCrud('/products');
+  const { warehouses, workWarehouseId } = useWarehouses();
+  const [whPick, setWhPick] = useState('');
+  const warehouseId = whPick || workWarehouseId; // el mismo en el catálogo y en la venta: si cambian el almacén del cajero no se separan
+  const { data: pData } = useApiCrud('/products', { params: warehouseId ? { warehouseId } : undefined });
   const { data: cData } = useApiCrud('/customers');
   const { data: shiftsData, refetch: refetchShifts } = useApiCrud('/shifts');
   // Los productos inactivos (p. ej. importados sin precio) no se venden desde la caja.
   // Un producto con variantes se vende por variante: cada una aparece con su precio y su existencia.
-  const catalog = useMemo(() => catalogEntries(pData), [pData]);
+  const catalog = useMemo(() => catalogEntries(forWarehouse(pData)), [pData]);
   const customersList = Array.isArray(cData) ? cData : [];
   const { data: iData } = useApiCrud('/invoices');
   const invoicesData = Array.isArray(iData) ? iData : (iData?.data || []);
@@ -787,6 +791,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
       ...termPayload(terms, condicion),
       notes: '',
       status: 'Pendiente',
+      ...(warehouseId ? { warehouseId } : {}),
     };
 
     try {
@@ -856,6 +861,14 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
 
   return (
     <div className="pb-4 h-full">
+      {canPickWarehouse(currentUserProfile?.role) && warehouses.length > 0 && (
+        <div className="flex items-center gap-2 mb-2">
+          <label htmlFor="pos-warehouse" className="text-xs font-medium text-ink-muted">Almacén</label>
+          <select id="pos-warehouse" className="input-base w-auto" value={warehouseId} onChange={(e) => { setWhPick(e.target.value); setRows([]); }}>
+            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select>
+        </div>
+      )}
 
       {/* Shell — Desktop: 2-panel grid | Mobile: single scroll */}
       {/* Desktop Layout */}

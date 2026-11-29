@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import {
+    ArrowLeftRight,
     Package,
     Users,
     ShoppingCart,
@@ -44,6 +45,7 @@ export const useNavigationItems = (role, isMasterUser) => {
             { id: 'warehouse', label: 'Gestión de Almacén', icon: Package, children: [
                 { id: 'products', label: 'Inventario de Productos', icon: Package },
                 { id: 'inventory-counts', label: 'Conteos de inventario', icon: ClipboardList },
+                { id: 'stock-transfers', label: 'Transferencias', icon: ArrowLeftRight },
                 { id: 'shipments', label: 'Envíos', icon: Truck },
                 { id: 'purchases-view', label: 'Compras', icon: ShoppingBag }
             ] },

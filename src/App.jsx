@@ -16,6 +16,7 @@ import CustomersView from './views/CustomersViewSQL.jsx';
 import SuppliersView from './views/SuppliersViewSQL.jsx';
 import PurchasesView from './views/PurchasesView.jsx';
 import InventoryCountsView from './views/InventoryCountsView.jsx';
+import StockTransfersView from './views/StockTransfersView.jsx';
 import OrdersView from './views/OrdersViewSQL.jsx';
 import POSBillingOrdersView from './views/POSBillingOrdersView.jsx';
 import InvoicesView from './views/InvoicesViewSQL.jsx';
@@ -455,6 +456,8 @@ export default function App() {
                 return <PurchasesView companyProfile={companyProfile} currentUserProfile={currentUserProfile} />;
             case 'inventory-counts':
                 return <InventoryCountsView currentUserProfile={currentUserProfile} />;
+            case 'stock-transfers':
+                return <StockTransfersView currentUserProfile={currentUserProfile} />;
             case 'suppliers':
                 return <SuppliersView companyProfile={companyProfile} />;
             case 'offers':
@@ -468,7 +471,7 @@ export default function App() {
             case 'company-profile':
                 return <CompanyProfileView companyProfile={companyProfile} onProfileUpdate={handleProfileUpdate} isMasterUser={isMasterUser} setView={setViewWithGuard} previousView={previousViewRef.current} />;
             case 'settings':
-                return <SettingsView companyProfile={companyProfile} onProfileUpdate={handleProfileUpdate} isMasterUser={isMasterUser} canImportPrices={isMasterUser || user?.role === 'manager'} />;
+                return <SettingsView companyProfile={companyProfile} onProfileUpdate={handleProfileUpdate} isMasterUser={isMasterUser} canImportPrices={isMasterUser || user?.role === 'manager'} canManageWarehouses={isMasterUser || user?.role === 'manager'} />;
             case 'finance-sales-reports':
                 return <SalesReportsView companyProfile={companyProfile} isMasterUser={isMasterUser} onProfileUpdate={handleProfileUpdate} />;
             case 'finance-cash-shifts':

@@ -8,9 +8,10 @@ import api from '../../api/client.js';
 import { formatCurrency } from '../../utils/formatCurrency.js';
 import { productRate } from '../../utils/productRate.js';
 import { round2 } from '../../utils/tax.js';
-import { BASE_UNITS, unitOf, quantityError } from '../../utils/units.js';
+import { BASE_UNITS, unitOf, quantityError, formatQty } from '../../utils/units.js';
 import PackagingsEditor from '../products/PackagingsEditor.jsx';
 import KitComponentsEditor from '../products/KitComponentsEditor.jsx';
+import { useWarehouses } from '../../hooks/useWarehouses.js';
 import CategoryPricesEditor, { isCompletePriceRow } from '../products/CategoryPricesEditor.jsx';
 
 // --- Componente: Modal para Gestionar Categorías ---
@@ -55,6 +56,20 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
     const [confirmDeleteCategory, setConfirmDeleteCategory] = useState(null);
     const [newCategoryName, setNewCategoryName] = useState('');
     const [isLoading, setIsLoading] = useState(false);
+
+    const { warehouses } = useWarehouses();
+    const hasVariants = product?.variants?.length > 0; // la existencia va por variante: el desglose del producto daría ceros
+    const [stockRows, setStockRows] = useState(null); // existencia por almacén; null: cargando, false: no se pudo cargar
+    useEffect(() => {
+        if (!product?.id || product.isKit || hasVariants) return;
+        api.products.get(product.id).then((p) => setStockRows(p?.stockByWarehouse || [])).catch(() => setStockRows(false));
+    }, [product?.id, product?.isKit, hasVariants]);
+    const productRows = (stockRows || []).filter((r) => !r.variantId);
+    const qtyIn = (wid) => productRows.filter((r) => r.warehouseId === wid).reduce((s, r) => s + Number(r.quantity), 0);
+    // Los almacenes activos y, además, los que tienen existencia sin estar en la lista (p. ej. En tránsito)
+    const listed = new Set(warehouses.map((w) => w.id));
+    const unlisted = new Map(productRows.filter((r) => !listed.has(r.warehouseId)).map((r) => [r.warehouseId, { id: r.warehouseId, name: r.warehouseName }]));
+    const stockPlaces = [...warehouses, ...unlisted.values()];
 
     const suppliersAvailable = Array.isArray(suppliers) && suppliers.length > 0;
 
@@ -117,8 +132,8 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                 const bad = kitComponents.find((r) => quantityError({ quantity: r.quantity, allowFractions: !!byId[r.componentId]?.allowFractions }));
                 if (bad) { toast.error('Revisa las cantidades de los componentes.'); return; }
             }
-            // La existencia solo viaja si el usuario la cambió: así editar otro campo no pisa ventas simultáneas.
-            if (product?.id && Number(formData.stock) === Number(product.stock || 0)) delete dataToSave.stock;
+            // En edición la existencia no se toca aquí (se cambia con Ajustar stock, por almacén).
+            if (product?.id) delete dataToSave.stock;
             // Solo se mandan los empaques si se tocaron o el producto es nuevo: editar otro campo no los reescribe.
             if (!isKit && (packagingsTouched || !product?.id)) {
                 dataToSave.packagings = packagings.map(({ id: pid, name, factor, unitCode, barcode, salePrice }) => ({
@@ -217,15 +232,37 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             </div>
                         </div>
                         <div className="grid grid-cols-2 gap-4">
-                            {!(isKit && !product?.id) && <div>
-                                <label className="block text-ink-soft mb-1">Stock Inicial</label>
-                                <input type="number" name="stock" value={formData.stock} onChange={handleChange} className="input-base" required min="0" step={formData.allowFractions ? '0.01' : '1'} />
-                            </div>}
+                            {!isKit && (product?.id ? (
+                                <div>
+                                    <span className="block text-ink-soft mb-1">Existencia total</span>
+                                    <p className="font-mono font-bold">{formatQty(Number(product.stock) || 0, formData.allowFractions ? unitOf(formData.unit).abbr : '')}</p>
+                                </div>
+                            ) : <div>
+                                <label htmlFor="stock" className="block text-ink-soft mb-1">Existencia inicial</label>
+                                <input id="stock" type="number" name="stock" value={formData.stock} onChange={handleChange} className="input-base" required min="0" step={formData.allowFractions ? '0.01' : '1'} />
+                                <p className="text-xs text-ink-muted mt-1">Entra a tu almacén de trabajo.</p>
+                            </div>)}
                             <div>
                                 <label className="block text-ink-soft mb-1">Alerta Stock Mínimo</label>
                                 <input type="number" name="stockThreshold" value={formData.stockThreshold} onChange={handleChange} className="input-base" required min="0" step={formData.allowFractions ? '0.01' : '1'} />
                             </div>
                         </div>
+
+                        {product?.id && !isKit && (hasVariants ? (
+                            <p className="text-xs text-ink-muted">La existencia de este producto se maneja por variante.</p>
+                        ) : (
+                            <div>
+                                {stockRows === null ? <p className="text-sm text-ink-muted">Cargando existencia por almacén…</p>
+                                    : stockRows === false ? <p className="text-sm text-ink-muted" role="alert">No se pudo cargar la existencia por almacén.</p>
+                                    : stockPlaces.length > 0 && (
+                                <table className="w-full text-sm" aria-label="Existencia por almacén">
+                                    <thead><tr className="text-left text-ink-muted"><th>Almacén</th><th className="text-right">Existencia</th></tr></thead>
+                                    <tbody>{stockPlaces.map((w) => <tr key={w.id}><td>{w.name}</td><td className="text-right font-mono">{formatQty(qtyIn(w.id), formData.allowFractions ? unitOf(formData.unit).abbr : '')}</td></tr>)}</tbody>
+                                </table>
+                                )}
+                                <p className="text-xs text-ink-muted mt-1">Para cambiarla usa Ajustar stock.</p>
+                            </div>
+                        ))}
 
                         <div>
                             <label htmlFor="unit" className="block text-ink-soft mb-1">Unidad base</label>

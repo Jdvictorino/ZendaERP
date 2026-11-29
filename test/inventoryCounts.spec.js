@@ -84,6 +84,10 @@ describe('planApply', () => {
     const r = planApply([line({ countedQty: 10 }), line({ productId: 'b', countedQty: null })], { 'a:': 9, 'b:': 1 }, {});
     expect(r.updates).toEqual([]);
   });
+  it('ordena las escrituras por producto:variante', () => {
+    const r = planApply([line({ productId: 'c' }), line({ productId: 'a', variantId: 'v2' }), line({ productId: 'a', variantId: null })], { 'c:': 9, 'a:v2': 9, 'a:': 9 }, {});
+    expect(r.updates.map((u) => `${u.productId}:${u.variantId || ''}`)).toEqual(['a:', 'a:v2', 'c:']);
+  });
   it('fracciones', () => {
     const r = planApply([line({ countedQty: 1.25, systemQty: 1.5, variantId: 'v' })], { 'a:v': 3 }, { a: 0 });
     expect(r.updates[0].next).toBe(2.75);

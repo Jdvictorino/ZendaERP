@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../src/api/client.js', () => ({
   default: {
+    warehouses: { list: () => new Promise(() => {}) },
     invoices: { create: mocks.create, bill: mocks.bill, update: mocks.update },
     ecf: { getConfig: vi.fn().mockResolvedValue({}), getSequences: vi.fn().mockResolvedValue([]) },
   },

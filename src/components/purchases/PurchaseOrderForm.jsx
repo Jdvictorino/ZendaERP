@@ -7,6 +7,7 @@ import Select from '../ui/Select.jsx';
 import { round2 } from '../../utils/tax.js';
 import { unitOf } from '../../utils/units.js';
 import { formatCurrency } from '../../utils/formatCurrency.js';
+import { useWarehouses } from '../../hooks/useWarehouses.js';
 
 export const productRate = (p) => (p?.isTaxable ? Number(p.taxRate) || 0 : 0);
 
@@ -33,6 +34,9 @@ const PurchaseOrderForm = ({ isOpen, onClose, order, products = [], suppliers = 
     const [notes, setNotes] = useState(src.notes || '');
     const [lines, setLines] = useState((src.items || []).map((i) => ({ productId: i.productId, packagingId: i.packagingId || '', quantity: String(i.quantity), unitCost: String(i.unitCost) })));
     const [saving, setSaving] = useState(false);
+    const { warehouses, workWarehouseId } = useWarehouses();
+    const [pickedWh, setPickedWh] = useState(src.warehouseId || '');
+    const warehouseId = pickedWh || workWarehouseId;
 
     const setLine = (i, patch) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
     const pickProduct = (i, productId) => setLine(i, { productId, packagingId: '', unitCost: productId ? costFor(productsById[productId], '') : '' });
@@ -48,6 +52,7 @@ const PurchaseOrderForm = ({ isOpen, onClose, order, products = [], suppliers = 
         try {
             await onSave({
                 supplierId, expectedDate: expectedDate || null, notes: notes || undefined,
+                ...(warehouseId ? { warehouseId } : {}),
                 items: lines.map((l) => ({ productId: l.productId, packagingId: l.packagingId || null, quantity: Number(l.quantity), unitCost: Number(l.unitCost) }))
             });
         } finally { setSaving(false); }
@@ -66,6 +71,11 @@ const PurchaseOrderForm = ({ isOpen, onClose, order, products = [], suppliers = 
                         <input id="po-date" type="date" className="input-base" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} />
                     </div>
                 </div>
+                {warehouses.length > 0 && (
+                    <Select label="Llega a" aria-label="Llega a" value={warehouseId} onChange={(e) => setPickedWh(e.target.value)}>
+                        {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                    </Select>
+                )}
                 <div>
                     <label htmlFor="po-notes" className="block text-sm font-medium text-ink-soft mb-1">Notas</label>
                     <textarea id="po-notes" rows={2} className="input-base" value={notes} onChange={(e) => setNotes(e.target.value)} />

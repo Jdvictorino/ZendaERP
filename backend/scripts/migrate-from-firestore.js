@@ -18,6 +18,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFirestore, collection, getDocs, doc, getDoc } from 'firebase/firestore';
 import { PrismaClient } from '@prisma/client';
+import { defaultWarehouse, addStock } from '../src/services/warehouseStock.js';
 import bcrypt from 'bcryptjs';
 import { writeFileSync } from 'fs';
 
@@ -291,7 +292,7 @@ async function migrateProducts(companyId, products, categoryMap, supplierMap) {
           costPrice: prod.costPrice || prod.PrecioCompra || 0,
           salePrice: prod.salePrice || prod.PrecioVenta || 0,
           wholesalePrice: prod.wholesalePrice || null,
-          stock: prod.stock || 0,
+          stock: 0, // la existencia entra por almacén (los disparadores rechazan escribirla directo)
           minStock: prod.minStock || 0,
           maxStock: prod.maxStock || null,
           unit: prod.unit || 'unidad',
@@ -301,6 +302,7 @@ async function migrateProducts(companyId, products, categoryMap, supplierMap) {
           imageUrl: prod.imageUrl || prod.image || null
         }
       });
+      if (Number(prod.stock) > 0) await addStock(prisma, { warehouseId: (await defaultWarehouse(prisma, companyId)).id, productId: created.id, quantity: Number(prod.stock) });
       productMap.set(prod.id, created.id);
     } catch (error) {
       console.error(`  ⚠️ Error en producto ${prod.name}:`, error.message);

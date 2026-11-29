@@ -21,6 +21,8 @@ import suppliersRoutes from './routes/suppliers.js';
 import invoicesRoutes from './routes/invoices.js';
 import purchaseOrdersRoutes from './routes/purchaseOrders.js';
 import inventoryCountsRoutes from './routes/inventoryCounts.js';
+import warehousesRoutes from './routes/warehouses.js';
+import stockTransfersRoutes from './routes/stockTransfers.js';
 import expensesRoutes from './routes/expenses.js';
 import categoriesRoutes from './routes/categories.js';
 import usersRoutes from './routes/users.js';
@@ -45,6 +47,7 @@ import { runBillingEnforcement } from './services/billingEnforcementService.js';
 import { runAutoReminders } from './services/reminderSender.js';
 
 import { requireJwtSecret } from './services/security.js';
+import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -136,6 +139,8 @@ app.use('/api/suppliers', suppliersRoutes);
 app.use('/api/invoices', invoicesRoutes);
 app.use('/api/purchase-orders', purchaseOrdersRoutes);
 app.use('/api/inventory-counts', inventoryCountsRoutes);
+app.use('/api/warehouses', warehousesRoutes);
+app.use('/api/stock-transfers', stockTransfersRoutes);
 app.use('/api/expenses', expensesRoutes);
 app.use('/api/categories', categoriesRoutes);
 app.use('/api/users', usersRoutes);
@@ -160,40 +165,7 @@ app.use('/api/updates', updatesRoutes);
 app.use(observabilityErrorCapture);
 
 // Manejo de errores global
-app.use((err, req, res, next) => {
-  console.error('Error:', err);
-  
-  if (err.name === 'ZodError') {
-    return res.status(400).json({
-      error: 'Datos inválidos',
-      details: err.errors
-    });
-  }
-  
-  if (err.name === 'JsonWebTokenError') {
-    return res.status(401).json({ error: 'Token inválido' });
-  }
-  
-  if (err.name === 'TokenExpiredError') {
-    return res.status(401).json({ error: 'Token expirado' });
-  }
-  
-  if (err.code === 'P2002') {
-    return res.status(409).json({ error: 'El registro ya existe' });
-  }
-  
-  if (err.code === 'P2003') {
-    return res.status(409).json({ error: 'No se puede eliminar: está en uso en otros registros (por ejemplo, órdenes de compra).' });
-  }
-
-  if (err.code === 'P2025') {
-    return res.status(404).json({ error: 'Registro no encontrado' });
-  }
-  
-  res.status(err.status || 500).json({
-    error: err.message || 'Error interno del servidor'
-  });
-});
+app.use(errorHandler);
 
 // 404 handler
 app.use((req, res) => {

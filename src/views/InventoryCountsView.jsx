@@ -12,6 +12,7 @@ import Select from '../components/ui/Select.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
+import { useWarehouses } from '../hooks/useWarehouses.js';
 
 const STATUS = { abierto: ['Abierto', 'info'], en_revision: ['En revisión', 'warning'], aplicado: ['Aplicado', 'success'], cancelado: ['Cancelado', 'neutral'] };
 const errMsg = (e) => e?.message || e?.error || 'No se pudo completar la acción.';
@@ -28,6 +29,9 @@ const NewCountModal = ({ onClose, onCreated }) => {
     const [picked, setPicked] = useState([]);
     const [q, setQ] = useState('');
     const [busy, setBusy] = useState(false);
+    const { warehouses, workWarehouseId } = useWarehouses();
+    const [pickedWh, setPickedWh] = useState('');
+    const warehouseId = pickedWh || workWarehouseId;
 
     useEffect(() => {
         categoriesApi.list().then((r) => setCategories(rows(r))).catch(() => {});
@@ -46,7 +50,7 @@ const NewCountModal = ({ onClose, onCreated }) => {
         const scope = type === 'categoria' ? { type, categoryId } : type === 'productos' ? { type, productIds: picked.map((p) => p.id) } : { type };
         setBusy(true);
         try {
-            onCreated(await inventoryCounts.create({ name: name.trim(), scope }));
+            onCreated(await inventoryCounts.create({ name: name.trim(), scope, ...(warehouseId ? { warehouseId } : {}) }));
         } catch (err) { toast.error(errMsg(err)); } finally { setBusy(false); }
     };
 
@@ -54,6 +58,11 @@ const NewCountModal = ({ onClose, onCreated }) => {
         <Modal isOpen onClose={onClose} title="Nuevo conteo">
             <form onSubmit={submit} className="space-y-3">
                 <Input aria-label="Nombre del conteo" placeholder="Nombre (ej. Pasillo 1)" value={name} onChange={(e) => setName(e.target.value)} required />
+                {warehouses.length > 0 && (
+                    <Select aria-label="Almacén" value={warehouseId} onChange={(e) => setPickedWh(e.target.value)}>
+                        {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                    </Select>
+                )}
                 <Select aria-label="Alcance" value={type} onChange={(e) => setType(e.target.value)}>
                     <option value="todos">Todos los productos</option>
                     <option value="categoria">Una categoría</option>
@@ -242,6 +251,7 @@ const InventoryCountsView = ({ currentUserProfile }) => {
                     <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-xl font-semibold text-ink">Conteo #{count.number} – {count.name}</h2>
                         <Badge variant={tone}>{label}</Badge>
+                        {count.warehouseName && <span className="text-sm text-ink-muted">Almacén: {count.warehouseName}</span>}
                     </div>
                     {count.status === 'abierto' && (
                         <>
@@ -289,6 +299,7 @@ const InventoryCountsView = ({ currentUserProfile }) => {
                                     <div className="min-w-0">
                                         <p className="font-medium text-ink">#{c.number}</p>
                                         <p className="text-sm text-ink break-words">{c.name}</p>
+                                        {c.warehouseName && <p className="text-xs text-ink-muted">{c.warehouseName}</p>}
                                     </div>
                                     <div className="text-right shrink-0">
                                         <Badge variant={tone}>{label}</Badge>

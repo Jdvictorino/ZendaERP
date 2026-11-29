@@ -8,6 +8,14 @@ export const kitUnavailable = (e) => (e?.isKit && !(Number(e.stock) > 0) ? 'Sin 
 // El kit no tiene existencia propia: su disponible hace de stock (lo usan Pedidos y la caja).
 export const withKitStock = (p) => (p?.isKit ? { ...p, stock: p.available ?? 0 } : p);
 
+// La caja y Pedidos venden desde un almacén: su existencia hace de `stock` (y la del kit, de `available`).
+export const forWarehouse = (products) => (Array.isArray(products) ? products : []).map((p) => ({
+  ...p,
+  ...(p.warehouseStock != null ? { stock: p.warehouseStock } : {}),
+  ...(p.warehouseAvailable != null ? { available: p.warehouseAvailable } : {}),
+  ...(p.variants ? { variants: p.variants.map((v) => (v.warehouseStock != null ? { ...v, stock: v.warehouseStock } : v)) } : {}),
+}));
+
 // Entradas vendibles de la caja: cada producto (o variante) en unidad base y una más por cada empaque activo.
 // `baseId` agrupa las entradas de un mismo producto/variante (es la clave del chequeo de existencias);
 // `options` lista unidad base + empaques para el selector de la línea.
