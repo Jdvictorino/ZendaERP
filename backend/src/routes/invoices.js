@@ -207,7 +207,8 @@ router.get('/', async (req, res, next) => {
 router.get('/credit-notes', async (req, res, next) => {
   try {
     const { from, to } = req.query;
-    const where = { companyId: req.companyId, invoice: scopeWhere(await branchScope(req)) };
+    const scope = await branchScope(req);
+    const where = { companyId: req.companyId, ...(scope && { invoice: { branchId: scope } }) };
     if (from || to) {
       where.createdAt = {};
       if (from) where.createdAt.gte = new Date(`${from}T00:00:00-04:00`); // hora de RD
@@ -237,8 +238,9 @@ router.get('/credit-notes', async (req, res, next) => {
  */
 router.get('/:id/reminders', authorize(...rolesFor('finance-accounts-receivable')), denyLimited, async (req, res, next) => {
   try {
+    const scope = await branchScope(req);
     res.json(await prisma.collectionReminder.findMany({
-      where: { invoiceId: req.params.id, companyId: req.companyId, invoice: scopeWhere(await branchScope(req)) },
+      where: { invoiceId: req.params.id, companyId: req.companyId, ...(scope && { invoice: { branchId: scope } }) },
       orderBy: { createdAt: 'desc' },
     }));
   } catch (error) {
@@ -404,6 +406,7 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
           }
         },
         include: {
+          branch: BRANCH_SELECT,
           items: {
             include: {
               product: { select: { id: true, name: true, code: true, sku: true, unit: true, allowFractions: true } }
@@ -614,7 +617,7 @@ router.put('/:id', authorize(...rolesFor('orders', 'invoices')), async (req, res
 
     const results = await prisma.$transaction([
       ...noteUpdates,
-      prisma.invoice.update({ where: { id: invoice.id }, data: updateData, include: { items: { include: { product: { select: { id: true, name: true, code: true, sku: true, unit: true, allowFractions: true } } } } } })
+      prisma.invoice.update({ where: { id: invoice.id }, data: updateData, include: { branch: BRANCH_SELECT, items: { include: { product: { select: { id: true, name: true, code: true, sku: true, unit: true, allowFractions: true } } } } } })
     ]);
 
     res.json(results[results.length - 1]);
@@ -672,7 +675,8 @@ router.post('/:id/bill', authorize(...rolesFor('orders')), async (req, res, next
     const { ncfType, customerRnc } = req.body;
     
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId }
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
+      include: { branch: BRANCH_SELECT }
     });
 
     if (!invoice) {
@@ -731,7 +735,7 @@ router.post('/:id/bill', authorize(...rolesFor('orders')), async (req, res, next
         });
       }
 
-      return res.json({ ...updatedInvoice, ecfResult });
+      return res.json({ ...updatedInvoice, branch: invoice.branch, ecfResult });
     }
 
     // ── NCF Tradicional (B01, B02, B14, B15, NoFiscal) ──
@@ -749,7 +753,8 @@ router.post('/:id/bill', authorize(...rolesFor('orders')), async (req, res, next
       const ncf = ['B01', 'B02', 'B14', 'B15'].includes(ncfType) ? await takeNcf(tx, req.companyId, ncfType) : { number: 'NoFiscal', expiresAt: null };
       return tx.invoice.update({
         where: { id: invoice.id },
-        data: { invoiceNumber: invoice.orderNumber, ncfNumber: ncf.number, ncfExpiresAt: ncf.expiresAt ? new Date(ncf.expiresAt) : null, ncfType: ncfType || 'NoFiscal', customerRnc }
+        data: { invoiceNumber: invoice.orderNumber, ncfNumber: ncf.number, ncfExpiresAt: ncf.expiresAt ? new Date(ncf.expiresAt) : null, ncfType: ncfType || 'NoFiscal', customerRnc },
+        include: { branch: BRANCH_SELECT }
       });
     });
 

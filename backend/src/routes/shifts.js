@@ -185,7 +185,7 @@ router.post('/:id/close', authorize(...rolesFor('orders', 'finance-cash-shifts')
     }, 0);
 
     // Efectivo cobrado durante el turno (Prisma devuelve Decimal: todo pasa por Number para no concatenar texto)
-    const { efectivo } = shiftPayments(await shiftInvoices(req.companyId, shift.openedAt, await branchScope(req)), shift.openedAt, shift.id);
+    const { efectivo } = shiftPayments(await shiftInvoices(req.companyId, shift.openedAt, shift.branchId), shift.openedAt, shift.id);
     const counted = Number(closingAmount) || 0;
     const expectedAmount = round2(Number(shift.openingAmount) + efectivo + movementTotal);
     const difference = round2(counted - expectedAmount);
@@ -323,7 +323,7 @@ router.get('/closings', async (req, res, next) => {
     const closingsWithData = await Promise.all(closings.map(async (shift) => {
       // Obtener facturas del período del turno
       const end = shift.closedAt || new Date();
-      const touched = await shiftInvoices(req.companyId, shift.openedAt, scope);
+      const touched = await shiftInvoices(req.companyId, shift.openedAt, shift.branchId);
       const { efectivo: totalEfectivo, tarjeta: totalTarjeta } = shiftPayments(touched, shift.openedAt, shift.id, end);
       const invoices = touched.filter(i => i.date >= shift.openedAt && i.date <= end);
 
@@ -414,8 +414,8 @@ router.post('/:id/sign', authorize('admin', 'manager'), async (req, res, next) =
 router.post('/daily-close', authorize(...rolesFor('orders', 'finance-cash-shifts')), async (req, res, next) => {
   try {
     const { totals, invoiceIds, movementData, manualCashCount, lastMinuteExpenses } = req.body;
-    // Sin sucursal pedida (quien ve todo) el cierre queda en la Principal
-    const scope = (await branchScope(req)) ?? (await prisma.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
+    // Quien ve todo, sin ?branchId=, deja el cierre de toda la empresa (branchId null)
+    const scope = await branchScope(req);
 
     // Crear el cierre como un shift cerrado con datos adicionales
     const closingShift = await prisma.$transaction(async (tx) => {
