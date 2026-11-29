@@ -9,9 +9,9 @@ export const branchLine = (branch, activeBranchCount) => {
 
 // Las sucursales activas las fija la app al cargar (App.jsx), así cada impresión no necesita recibirlas.
 let known = { branches: [], count: 0 };
-export const setPrintBranches = (activeBranches, isLimited) => {
-  // shortcut: un usuario de sucursal solo recibe la suya, no sabe cuántas hay; se asume que hay varias
-  known = { branches: activeBranches || [], count: isLimited ? 2 : (activeBranches || []).length };
+// count: sucursales activas de la empresa (un usuario de sucursal solo recibe la suya, por eso viene aparte)
+export const setPrintBranches = (activeBranches, count) => {
+  known = { branches: activeBranches || [], count: count ?? (activeBranches || []).length };
 };
 
 // docData es una factura o un envío: trae `branch` o al menos `branchId` (la factura recién creada)

@@ -21,18 +21,20 @@ describe('branchLine', () => {
 });
 
 describe('impresión', () => {
-    beforeEach(() => setPrintBranches([{ id: 'b1', name: 'Principal' }, norte], false));
+    beforeEach(() => setPrintBranches([{ id: 'b1', name: 'Principal' }, norte]));
     it('ticket ESC/POS: sale con 2 sucursales y no con 1', () => {
         expect(generateThermalReceiptHTML(doc, 'invoice', { name: 'Tienda' }, {}, {})).toContain('Sucursal: Norte — Calle 1 — 809-555-0000');
-        setPrintBranches([norte], false);
+        setPrintBranches([norte]);
         expect(generateThermalReceiptHTML(doc, 'invoice', { name: 'Tienda' }, {}, {})).not.toContain('Sucursal:');
     });
     it('busca la sucursal por branchId si la factura no la trae', () => {
         expect(printBranchLine({ branchId: 'b2' })).toContain('Norte');
     });
-    it('un usuario de sucursal imprime la línea aunque solo conozca la suya', () => {
-        setPrintBranches([norte], true);
+    it('un usuario de sucursal usa el conteo del servidor, no las sucursales que recibe', () => {
+        setPrintBranches([norte], 3);
         expect(printBranchLine(doc)).toContain('Norte');
+        setPrintBranches([norte], 1);
+        expect(printBranchLine(doc)).toBeNull();
     });
     it('encabezado del PDF: lleva la línea o no', () => {
         const run = (d) => {
@@ -43,7 +45,7 @@ describe('impresión', () => {
             return texts.join('\n');
         };
         expect(run(doc)).toContain('Sucursal: Norte — Calle 1 — 809-555-0000');
-        setPrintBranches([norte], false);
+        setPrintBranches([norte]);
         expect(run(doc)).not.toContain('Sucursal:');
     });
 });

@@ -33,14 +33,15 @@ router.get('/', authorize(...rolesFor('products', 'orders')), async (req, res, n
       await ensureWarehouses(tx, req.companyId);
       // Un usuario de sucursal solo ve la suya; allWarehouses le sirve para elegir el destino de una transferencia
       const own = isLimited(req.user) ? req.user.branchId : null;
-      const [branches, warehouses, work, all] = await Promise.all([
+      const [branches, warehouses, work, all, activeBranchCount] = await Promise.all([
         tx.branch.findMany({ where: { companyId: req.companyId, ...(own && { id: own }) }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
         tx.warehouse.findMany({ where: { companyId: req.companyId, type: 'normal', ...(own && { branchId: own }) }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
         resolveWarehouse(tx, { companyId: req.companyId, user: req.user }),
-        own ? tx.warehouse.findMany({ where: { companyId: req.companyId, type: 'normal', isActive: true }, select: { id: true, name: true, branch: { select: { name: true } } }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }) : null
+        own ? tx.warehouse.findMany({ where: { companyId: req.companyId, type: 'normal', isActive: true }, select: { id: true, name: true, branch: { select: { name: true } } }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }) : null,
+        tx.branch.count({ where: { companyId: req.companyId, isActive: true } })
       ]);
       return {
-        branches, warehouses, workWarehouseId: work.id,
+        branches, warehouses, workWarehouseId: work.id, activeBranchCount,
         ...(all && { allWarehouses: all.map((w) => ({ id: w.id, name: w.name, branchName: w.branch.name })) })
       };
     });

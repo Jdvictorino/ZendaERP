@@ -362,8 +362,8 @@ export default function App() {
 
     const isMasterUser = user?.isAdmin || user?.role === 'admin';
     const currentRole = currentUserProfile?.role || 'viewer';
-    const { isLimited, activeBranches } = useBranchScope(user);
-    useEffect(() => { setPrintBranches(activeBranches, isLimited); }, [activeBranches, isLimited]);
+    const { isLimited, activeBranches, activeBranchCount } = useBranchScope(user);
+    useEffect(() => { setPrintBranches(activeBranches, activeBranchCount); }, [activeBranches, activeBranchCount]);
     const navItems = useNavigationItems(currentRole, isMasterUser, isLimited);
 
     const previousViewRef = useRef('dashboard');

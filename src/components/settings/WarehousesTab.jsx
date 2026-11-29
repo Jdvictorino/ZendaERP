@@ -89,10 +89,11 @@ const WarehousesTab = () => {
         try {
             await (kind === 'branch' ? api.updateBranch : api.update)(item.id, { isActive: !off });
             toast.success(off ? 'Desactivado.' : 'Activado.');
+            window.dispatchEvent(new Event('zenda:branches-changed'));
         } catch (e) { toast.error(errMsg(e)); }
         await load();
     };
-    const saved = () => { setForm(null); load(); };
+    const saved = () => { setForm(null); load(); window.dispatchEvent(new Event('zenda:branches-changed')); };
 
     if (!data) return <Spinner />;
     const activeBranches = data.branches.filter((b) => b.isActive);

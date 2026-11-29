@@ -11,11 +11,18 @@ export const storedUserIsLimited = () => {
 
 export function useBranchScope(user) {
   const [branches, setBranches] = useState([]);
+  const [activeBranchCount, setCount] = useState(0);
   useEffect(() => {
     if (!user) return undefined;
     let alive = true;
-    api.warehouses.list().then((r) => alive && setBranches(r?.branches || [])).catch(() => {});
-    return () => { alive = false; };
+    const load = () => api.warehouses.list().then((r) => {
+      if (!alive) return;
+      setBranches(r?.branches || []);
+      setCount(r?.activeBranchCount ?? (r?.branches || []).filter((b) => b.isActive !== false).length);
+    }).catch(() => {});
+    load();
+    window.addEventListener('zenda:branches-changed', load); // el admin creó o desactivó una sucursal
+    return () => { alive = false; window.removeEventListener('zenda:branches-changed', load); };
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const activeBranches = useMemo(() => branches.filter((b) => b.isActive !== false), [branches]);
   return {
@@ -23,5 +30,6 @@ export function useBranchScope(user) {
     branchId: user?.branchId ?? null,
     branches,
     activeBranches,
+    activeBranchCount,
   };
 }
