@@ -14,16 +14,16 @@ const TIPOS_PROVEEDOR = [
     ['exterior', 'Exterior'], ['any', 'Cualquiera'],
 ];
 
-const WithholdingsTab = ({ companyProfile, canEdit, onProfileUpdate }) => {
+const WithholdingsTab = ({ companyProfile, canEdit, onProfileUpdate, setDirty }) => {
     const [rows, setRows] = useState(() => withholdingsOf(companyProfile).map((c) => ({ ...c })));
     const [error, setError] = useState(null);
     const [saving, setSaving] = useState(false);
 
-    const change = (id, patch) => { setError(null); setRows((r) => r.map((c) => (c.id === id ? { ...c, ...patch } : c))); };
+    const change = (id, patch) => { setError(null); setDirty?.(true); setRows((r) => r.map((c) => (c.id === id ? { ...c, ...patch } : c))); };
 
     const restore = async () => {
         if (!(await confirmDialog('Se reemplazará la tabla por los valores iniciales. Los cambios sin guardar se pierden.', { title: 'Restaurar valores iniciales', confirmText: 'Restaurar' }))) return;
-        setError(null);
+        setError(null); setDirty?.(true);
         setRows(DEFAULT_WITHHOLDINGS.map((c) => ({ ...c })));
     };
 
@@ -34,6 +34,7 @@ const WithholdingsTab = ({ companyProfile, canEdit, onProfileUpdate }) => {
         setSaving(true);
         try {
             const saved = await settingsApi.update({ withholdings: list });
+            setDirty?.(false);
             if (onProfileUpdate) onProfileUpdate(saved);
             toast.success('Retenciones guardadas');
         } catch (e) {
@@ -44,7 +45,7 @@ const WithholdingsTab = ({ companyProfile, canEdit, onProfileUpdate }) => {
     };
 
     const add = () => {
-        setError(null);
+        setError(null); setDirty?.(true);
         setRows((r) => [...r, { id: `custom-${Date.now()}`, name: '', supplierTypes: ['any'], itbisPercent: 0, isrPercent: 0, isrType: null, active: true }]);
     };
 

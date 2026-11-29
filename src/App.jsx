@@ -37,6 +37,7 @@ import DeliveryConfirmView from './views/DeliveryConfirmViewSQL.jsx';
 import MobileScannerView from './views/MobileScannerView.jsx';
 import CompanyProfileView from './views/CompanyProfileViewSQL.jsx';
 import SettingsView from './views/SettingsViewSQL.jsx';
+import { confirmLeave } from './hooks/useUnsavedGuard.js';
 import PlatformBillingControlView from './views/PlatformBillingControlView.jsx';
 import useOverdueInvoiceChecker from './hooks/useOverdueInvoiceChecker.js';
 import MobileNavBar from './components/ui/MobileNavBar.jsx';
@@ -375,6 +376,9 @@ export default function App() {
             toast.error('No tienes permiso para acceder a esta sección.');
             return;
         }
+        // Configuración con cambios sin guardar: preguntar antes de salir
+        const leaving = targetView !== view && confirmLeave();
+        if (leaving) { leaving.then((ok) => ok && setViewWithGuard(targetView)); return; }
         if (targetView === 'company-profile' && view !== 'company-profile') {
             previousViewRef.current = view;
         }
