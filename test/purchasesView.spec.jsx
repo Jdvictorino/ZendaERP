@@ -17,6 +17,7 @@ vi.mock('../src/api/client.js', () => ({
 }));
 vi.mock('../src/utils/pdfGenerator.js', () => ({ generatePDF: vi.fn() }));
 
+import api, { purchaseOrders } from '../src/api/client.js';
 import PurchasesView from '../src/views/PurchasesView.jsx';
 import ReceiveModal from '../src/components/purchases/ReceiveModal.jsx';
 import PurchaseOrderForm from '../src/components/purchases/PurchaseOrderForm.jsx';
@@ -104,5 +105,15 @@ describe('ReceiveModal: gastos de importación', () => {
         fireEvent.click(screen.getByText('Registrar recepción'));
         expect(screen.getByRole('alert').textContent).toMatch(/seguro/i);
         expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('al elegir una sucursal pide las órdenes con branchId', async () => {
+        localStorage.setItem('user', JSON.stringify({ id: 'u', role: 'admin' }));
+        api.warehouses.list.mockResolvedValue({ branches: [{ id: 'b1', name: 'Matriz' }, { id: 'b2', name: 'Norte' }], warehouses: [] });
+        try {
+            render(<PurchasesView companyProfile={{}} currentUserProfile={{ role: 'admin' }} />);
+            fireEvent.change(await screen.findByLabelText('Sucursal'), { target: { value: 'b2' } });
+            await waitFor(() => expect(purchaseOrders.list).toHaveBeenLastCalledWith(expect.objectContaining({ branchId: 'b2' })));
+        } finally { localStorage.clear(); }
     });
 });

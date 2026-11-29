@@ -13,9 +13,9 @@ import Modal from '../components/ui/Modal.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
 import { useWarehouses } from '../hooks/useWarehouses.js';
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 
 const STATUS = { abierto: ['Abierto', 'info'], en_revision: ['En revisión', 'warning'], aplicado: ['Aplicado', 'success'], cancelado: ['Cancelado', 'neutral'] };
-import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 const errMsg = (e) => e?.message || e?.error || 'No se pudo completar la acción.';
 const rows = (r) => (Array.isArray(r) ? r : r?.data || []);
 const fmt = (n) => (n > 0 ? `+${n}` : String(n));

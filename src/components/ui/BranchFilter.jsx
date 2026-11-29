@@ -1,17 +1,23 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useBranchScope } from '../../hooks/useBranchScope.js';
 
 const keyOf = (screen) => `branchFilter:${screen}`;
 const storedUser = () => { try { return JSON.parse(localStorage.getItem('user')); } catch { return null; } };
 
 // Sucursal elegida en una pantalla ('' = Todas); se recuerda por pantalla. Sin localStorage vuelve a "Todas".
-export function useBranchFilter(screen) {
-  const [branchId, setBranchId] = useState(() => { try { return localStorage.getItem(keyOf(screen)) || ''; } catch { return ''; } });
+// Solo vale si el selector se ve y la sucursal sigue activa; si no, se descarta (y se borra de lo guardado).
+export function useBranchFilter(screen, user) {
+  const [stored, setStored] = useState(() => { try { return localStorage.getItem(keyOf(screen)) || ''; } catch { return ''; } });
+  const { isLimited, branches, activeBranches } = useBranchScope(user || storedUser());
   const change = (id) => {
-    setBranchId(id);
+    setStored(id);
     try { id ? localStorage.setItem(keyOf(screen), id) : localStorage.removeItem(keyOf(screen)); } catch { /* sin almacenamiento: no se recuerda */ }
   };
-  return [branchId, change];
+  const valid = !isLimited && activeBranches.length > 1 && activeBranches.some((b) => b.id === stored);
+  useEffect(() => {
+    if (stored && (isLimited || (branches.length > 0 && !valid))) change('');
+  }, [stored, isLimited, branches, valid]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [valid ? stored : '', change];
 }
 
 // No se muestra a usuarios de sucursal ni con una sola sucursal activa

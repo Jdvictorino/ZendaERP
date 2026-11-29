@@ -14,12 +14,12 @@ import EmptyState from '../components/ui/EmptyState.jsx';
 import PurchaseOrderForm from '../components/purchases/PurchaseOrderForm.jsx';
 import ReceiveModal from '../components/purchases/ReceiveModal.jsx';
 import SupplierInvoiceModal from '../components/purchases/SupplierInvoiceModal.jsx';
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 
 export const STATUS = {
     borrador: ['Borrador', 'neutral'], enviada: ['Enviada', 'info'], parcial: ['Recibida parcial', 'warning'],
     recibida: ['Recibida', 'success'], cancelada: ['Cancelada', 'danger']
 };
-import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 const errMsg = (e) => e?.message || e?.error || 'No se pudo completar la acción.';
 
 const SuggestionGroup = ({ title, lines: initial, needsSupplier, suppliers, onCreate }) => {

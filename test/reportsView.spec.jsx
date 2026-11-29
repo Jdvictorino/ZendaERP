@@ -45,11 +45,14 @@ describe('ReportsViewSQL', () => {
       expect(screen.queryByRole('tab', { name: 'Rentabilidad' })).toBeNull();
       expect(screen.queryByText('ITBIS del período')).toBeNull();
       expect(screen.queryByText('Gastos por tipo')).toBeNull();
+      expect(screen.queryByText('Margen bruto')).toBeNull();
+      expect(screen.queryByRole('tab', { name: 'Inventario' })).toBeNull();
     } finally { localStorage.removeItem('user'); }
   });
   it('quien ve todo conserva la pestaña de rentabilidad', async () => {
     const { default: ReportsViewSQL } = await import('../src/views/ReportsViewSQL.jsx');
     render(<ReportsViewSQL companyProfile={{ currency: 'DOP' }} />);
     expect(screen.getByRole('tab', { name: 'Rentabilidad' })).toBeTruthy();
+    expect(screen.getByText('Margen bruto')).toBeTruthy();
   });
 });

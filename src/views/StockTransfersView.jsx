@@ -10,9 +10,9 @@ import Input from '../components/ui/Input.jsx';
 import Select from '../components/ui/Select.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
+import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 
 const STATUS = { borrador: ['Borrador', 'neutral'], enviada: ['Enviada', 'info'], recibida: ['Recibida', 'success'], cancelada: ['Cancelada', 'neutral'] };
-import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 const errMsg = (e) => e?.message || e?.error || 'No se pudo completar la acción.';
 const rows = (r) => (Array.isArray(r) ? r : r?.data || []);
 const day = (d) => (d ? new Date(d).toLocaleDateString('es-DO') : '');

@@ -38,6 +38,8 @@ const PAYMENT_METHODS = [
     { key: 'credito', label: 'Crédito', color: 'bg-warning-500' },
 ];
 
+// Rentabilidad e inventario muestran costos y márgenes: un usuario de sucursal no los ve
+const LIMITED_HIDDEN_TABS = ['profit', 'inventory'];
 const DETAIL_TABS = [
     { value: 'customers', label: 'Clientes' },
     { value: 'employees', label: 'Vendedores' },
@@ -409,11 +411,13 @@ const ReportsViewSQL = ({ companyProfile }) => {
                         Tipo: 'Venta', ID: inv.id || '', Fecha: d ? d.toISOString() : '',
                         Cliente: inv.customerName || inv.customerId || 'Invitado',
                         Categoria: customerIndex.get(inv.customerId)?.category || '',
-                        Estado: inv.status || '', Total: num(inv.total), Items: JSON.stringify(inv.items || []),
+                        Estado: inv.status || '', Total: num(inv.total),
+                        // sin costo: un usuario de sucursal no ve márgenes
+                        Items: JSON.stringify(limited ? (inv.items || []).map(({ costPrice, cost, unitCost, ...rest }) => rest) : (inv.items || [])),
                     });
                 });
             }
-            if (reportScope !== 'sales') {
+            if (reportScope !== 'sales' && !limited) {
                 filteredExpenses.forEach(exp => {
                     const d = asDate(exp.date);
                     rows.push({
@@ -517,7 +521,7 @@ const ReportsViewSQL = ({ companyProfile }) => {
             <div className="kpi-grid mt-6">
                 <KpiCard label="Ventas netas" value={money(s.revenue)} icon={DollarSign} tone="brand" trend={s.trend}
                     hint={s.trend !== undefined ? `Período anterior: ${money(s.previousRevenue)}` : 'Sin ventas en el período anterior'} />
-                <KpiCard label="Margen bruto" value={money(s.margin)} icon={Percent} tone="success" hint={`${s.marginRate.toFixed(1)}% sobre ventas, según el costo registrado`} />
+                {!limited && <KpiCard label="Margen bruto" value={money(s.margin)} icon={Percent} tone="success" hint={`${s.marginRate.toFixed(1)}% sobre ventas, según el costo registrado`} />}
                 <KpiCard label="Ventas realizadas" value={s.orders} icon={ShoppingCart} tone="info"
                     hint={s.pending ? `${s.pending} ${s.pending === 1 ? 'pendiente' : 'pendientes'} de cobro o entrega` : 'Ninguna pendiente'} />
                 <KpiCard label="Ticket promedio" value={money(s.avgTicket)} icon={Receipt} tone="neutral" hint={`${s.avgItems.toFixed(1)} artículos por venta`} />
@@ -627,7 +631,7 @@ const ReportsViewSQL = ({ companyProfile }) => {
                 <h3 className="text-lg font-semibold text-ink">Detalle</h3>
                 <div className="mt-3 -mx-1 px-1 overflow-x-auto">
                     <div role="tablist" aria-label="Tablas de detalle" className="inline-flex rounded-lg bg-gray-100 dark:bg-gray-800 p-1">
-                        {DETAIL_TABS.filter(t => !(limited && t.value === 'profit')).map(t => (
+                        {DETAIL_TABS.filter(t => !(limited && LIMITED_HIDDEN_TABS.includes(t.value))).map(t => (
                             <button key={t.value} type="button" role="tab" aria-selected={detailTab === t.value} onClick={() => setDetailTab(t.value)}
                                 className={`h-8 px-3 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${detailTab === t.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft hover:text-ink'}`}>
                                 {t.label}
