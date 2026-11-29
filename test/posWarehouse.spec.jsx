@@ -74,6 +74,20 @@ describe('POS: almacén', () => {
         expect(api.invoices.create).not.toHaveBeenCalled();
     });
 
+    it('el cajero manda su almacén de trabajo en la venta', async () => {
+        data['/products'][0].warehouseStock = 5;
+        renderPos('cashier');
+        await waitFor(() => expect(api.warehouses.list).toHaveBeenCalled());
+        fireEvent.change(screen.getAllByLabelText('Buscar producto')[0], { target: { value: 'Pan' } });
+        fireEvent.click((await screen.findAllByText(/Existencia: 5/))[0]);
+        fireEvent.change(document.querySelector('#pos-d-cliente'), { target: { value: 'Cliente' } });
+        fireEvent.mouseDown((await screen.findAllByText('Cliente Uno'))[0]);
+        fireEvent.click(screen.getAllByText('Cobrar y facturar')[0]);
+        await waitFor(() => expect(api.invoices.create).toHaveBeenCalled());
+        expect(api.invoices.create.mock.calls[0][0].warehouseId).toBe('w1');
+        data['/products'][0].warehouseStock = 0;
+    });
+
     it('la venta manda el warehouseId elegido', async () => {
         data['/products'][0].warehouseStock = 5;
         renderPos('manager');

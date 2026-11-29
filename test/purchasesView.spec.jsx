@@ -6,7 +6,7 @@ vi.mock('../src/api/client.js', () => ({
     default: { warehouses: { list: vi.fn().mockResolvedValue({ warehouses: [{ id: 'w1', name: 'Principal', isActive: true }, { id: 'w2', name: 'Depósito', isActive: true }], workWarehouseId: 'w1' }) } },
     purchaseOrders: {
         list: vi.fn().mockResolvedValue([
-            { id: 'o1', number: 'OC-0001', status: 'borrador', supplierId: 's1', supplier: { id: 's1', name: 'Distribuidora Sol' }, total: '118.00', _count: { items: 1 } },
+            { id: 'o1', number: 'OC-0001', status: 'borrador', supplierId: 's1', supplier: { id: 's1', name: 'Distribuidora Sol' }, warehouse: { id: 'w2', name: 'Depósito' }, total: '118.00', _count: { items: 1 } },
             { id: 'o2', number: 'OC-0002', status: 'parcial', supplierId: 's1', supplier: { id: 's1', name: 'Distribuidora Sol' }, total: '50.00', _count: { items: 2 } }
         ]),
         get: vi.fn(), create: vi.fn(), update: vi.fn(), send: vi.fn(), cancel: vi.fn(), receive: vi.fn(), invoice: vi.fn(), suggestions: vi.fn()
@@ -26,6 +26,7 @@ describe('PurchasesView', () => {
         render(<PurchasesView companyProfile={{}} currentUserProfile={{ role: 'manager' }} />);
         expect(await screen.findByText('OC-0001')).toBeTruthy();
         expect(screen.getByText('OC-0002')).toBeTruthy();
+        expect(screen.getAllByText('Depósito').length).toBe(1); // columna Llega a de OC-0001
         expect(screen.getAllByText('Borrador').length).toBeGreaterThan(0); // también está en el filtro
         expect(screen.getAllByText('Recibida parcial').length).toBe(2); // filtro + badge
         expect(await screen.findByRole('option', { name: 'Distribuidora Sol' })).toBeTruthy(); // proveedores leídos de .data

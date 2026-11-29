@@ -1,7 +1,9 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-vi.mock('../src/api/client.js', () => ({ default: {} }));
+vi.mock('../src/api/client.js', () => ({
+    default: { warehouses: { list: () => new Promise(() => {}) }, products: { get: () => new Promise(() => {}) } }
+}));
 import ProductModal from '../src/components/modals/ProductModal.jsx';
 import { catalogEntries, kitUnavailable } from '../src/views/pos/catalogEntries.js';
 

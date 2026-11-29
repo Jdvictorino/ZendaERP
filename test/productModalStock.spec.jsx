@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('../src/api/client.js', () => ({
     default: {
@@ -7,6 +7,7 @@ vi.mock('../src/api/client.js', () => ({
         products: { get: vi.fn().mockResolvedValue({ id: 'p1', stockByWarehouse: [{ warehouseId: 'w1', warehouseName: 'Principal', variantId: null, quantity: 10 }] }) }
     }
 }));
+import api from '../src/api/client.js';
 import ProductModal from '../src/components/modals/ProductModal.jsx';
 
 const existing = { id: 'p1', name: 'Pan', purchasePrice: 5, salePrice: 10, stock: 10, packagings: [] };
@@ -35,6 +36,22 @@ describe('ProductModal: existencia', () => {
         expect(screen.getByText('Depósito')).toBeTruthy(); // sin fila: 0
         expect(screen.getByText('Para cambiarla usa Ajustar stock.')).toBeTruthy();
         expect(screen.getByLabelText('Existencia por almacén').textContent).toMatch(/Principal.*10/);
+    });
+
+    it('el desglose no suma las filas de variantes', async () => {
+        api.products.get.mockResolvedValueOnce({ id: 'p1', stockByWarehouse: [
+            { warehouseId: 'w1', variantId: null, quantity: 10 }, { warehouseId: 'w1', variantId: 'v1', quantity: 3 }] });
+        render(<ProductModal product={existing} products={[]} onClose={() => {}} onSave={vi.fn()} suppliers={[]} categories={[]} />);
+        await waitFor(() => expect(screen.getByLabelText('Existencia por almacén').textContent).toMatch(/Principal.*10Depósito/));
+    });
+
+    it('un kit no muestra existencia ni pide el desglose', async () => {
+        api.products.get.mockClear();
+        render(<ProductModal product={{ ...existing, id: 'k1', isKit: true, stock: 0 }} products={[]} onClose={() => {}} onSave={vi.fn()} suppliers={[]} categories={[]} />);
+        await act(async () => {});
+        expect(screen.queryByText('Existencia total')).toBeNull();
+        expect(screen.queryByLabelText('Existencia por almacén')).toBeNull();
+        expect(api.products.get).not.toHaveBeenCalled();
     });
 
     it('un producto nuevo manda stock (existencia inicial)', async () => {

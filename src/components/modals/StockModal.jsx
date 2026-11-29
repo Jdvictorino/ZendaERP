@@ -15,7 +15,7 @@ const StockModal = ({ product, onClose, onSave }) => {
     // la existencia por almacén solo viene en el detalle del producto
     const [byWarehouse, setByWarehouse] = useState([]);
     useEffect(() => {
-        Promise.resolve(api.products?.get?.(product.id)).then((p) => p?.stockByWarehouse && setByWarehouse(p.stockByWarehouse)).catch(() => {});
+        api.products.get(product.id).then((p) => setByWarehouse(p?.stockByWarehouse || [])).catch(() => {});
     }, [product.id]);
     const current = byWarehouse.filter((r) => r.warehouseId === warehouseId && !r.variantId).reduce((s, r) => s + Number(r.quantity), 0);
 

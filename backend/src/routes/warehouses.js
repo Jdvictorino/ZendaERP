@@ -26,7 +26,7 @@ const warehouseSchema = z.object({
 });
 
 // El almacén de tránsito es interno: nunca sale en las listas
-router.get('/', authorize(...rolesFor('products')), async (req, res, next) => {
+router.get('/', authorize(...rolesFor('products', 'orders')), async (req, res, next) => {
   try {
     const out = await prisma.$transaction(async (tx) => {
       await ensureWarehouses(tx, req.companyId);

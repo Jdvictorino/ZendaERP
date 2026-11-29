@@ -6,7 +6,7 @@ export function useWarehouses() {
   const [state, setState] = useState({ warehouses: [], workWarehouseId: '' });
   useEffect(() => {
     let alive = true;
-    Promise.resolve(api.warehouses?.list?.())
+    api.warehouses.list()
       .then((r) => alive && r && setState({ warehouses: (r.warehouses || []).filter((w) => w.isActive !== false), workWarehouseId: r.workWarehouseId || '' }))
       .catch(() => {});
     return () => { alive = false; };

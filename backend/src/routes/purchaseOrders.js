@@ -60,7 +60,7 @@ router.get('/', authorize(...rolesFor('purchases-view')), async (req, res, next)
     if (supplierId) where.supplierId = String(supplierId);
     const orders = await prisma.purchaseOrder.findMany({
       where,
-      include: { supplier: { select: { id: true, name: true } }, _count: { select: { items: true } } },
+      include: { supplier: { select: { id: true, name: true } }, warehouse: { select: { id: true, name: true } }, _count: { select: { items: true } } },
       orderBy: { createdAt: 'desc' }
     });
     res.json(orders);

@@ -60,10 +60,10 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
     const { warehouses } = useWarehouses();
     const [stockRows, setStockRows] = useState([]); // existencia por almacén (solo producto sin variantes)
     useEffect(() => {
-        if (!product?.id) return;
-        Promise.resolve(api.products?.get?.(product.id)).then((p) => p?.stockByWarehouse && setStockRows(p.stockByWarehouse)).catch(() => {});
-    }, [product?.id]);
-    const qtyIn = (wid) => stockRows.filter((r) => r.warehouseId === wid).reduce((s, r) => s + Number(r.quantity), 0);
+        if (!product?.id || product.isKit) return;
+        api.products.get(product.id).then((p) => setStockRows(p?.stockByWarehouse || [])).catch(() => {});
+    }, [product?.id, product?.isKit]);
+    const qtyIn = (wid) => stockRows.filter((r) => r.warehouseId === wid && !r.variantId).reduce((s, r) => s + Number(r.quantity), 0);
 
     const suppliersAvailable = Array.isArray(suppliers) && suppliers.length > 0;
 
@@ -226,7 +226,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             </div>
                         </div>
                         <div className="grid grid-cols-2 gap-4">
-                            {!(isKit && !product?.id) && (product?.id ? (
+                            {!isKit && (product?.id ? (
                                 <div>
                                     <span className="block text-ink-soft mb-1">Existencia total</span>
                                     <p className="font-mono font-bold">{formatQty(Number(product.stock) || 0, formData.allowFractions ? unitOf(formData.unit).abbr : '')}</p>
