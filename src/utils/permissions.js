@@ -51,11 +51,15 @@ export const canAccessView = (role, view) => {
   return allowed.includes(role);
 };
 
-export const filterNavItemsByRole = (role, navItems = []) => {
+// Pantallas financieras que un usuario de sucursal no ve (el servidor también las corta con 403)
+export const BRANCH_HIDDEN_VIEWS = ['finance-accounts-receivable', 'finance-accounts-payable', 'finance-expenses', 'finance-fiscal-management', 'finance-accounting'];
+
+export const filterNavItemsByRole = (role, navItems = [], isLimited = false) => {
   return navItems
     .map((item) => {
+      if (isLimited && BRANCH_HIDDEN_VIEWS.includes(item.id)) return null;
       if (item.children) {
-        const filteredChildren = filterNavItemsByRole(role, item.children);
+        const filteredChildren = filterNavItemsByRole(role, item.children, isLimited);
         if (filteredChildren.length === 0 && !canAccessView(role, item.id)) {
           return null;
         }

@@ -102,6 +102,8 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
     }, [isMasterUser]);
 
     useEffect(() => { refreshPriceCounts(); }, []);
+    const [branchList, setBranchList] = useState([]);
+    useEffect(() => { api.warehouses.list().then((r) => setBranchList((r?.branches || []).filter((b) => b.isActive))).catch(() => {}); }, []);
 
     // Load initial values from profile
     useEffect(() => {
@@ -477,7 +479,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                                     <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Cajas y Terminales Registradas</h4>
                                     <div className="space-y-3">
                                         {(formData.cash.registers || []).map((r, idx) => (
-                                            <div key={r.id || idx} className="grid grid-cols-1 md:grid-cols-5 gap-2 items-center rounded-lg border border-slate-100 p-3 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-900/30">
+                                            <div key={idx} className="grid grid-cols-1 md:grid-cols-5 gap-2 items-center rounded-lg border border-slate-100 p-3 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-900/30">
                                                 <input aria-label="Código Terminal (Ej. REG-1)" 
                                                     className="input-base md:col-span-2" 
                                                     placeholder="Código Terminal (Ej. REG-1)" 
@@ -502,6 +504,17 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                                                     }}
                                                     readOnly={!isMasterUser} 
                                                 />
+                                                {branchList.length > 1 && (
+                                                    <select aria-label="Sucursal de la caja" className="input-base md:col-span-5" value={r.branchId || ''} disabled={!isMasterUser}
+                                                        onChange={(e) => {
+                                                            const regs = [...(formData.cash.registers || [])];
+                                                            regs[idx] = { ...regs[idx], branchId: e.target.value || null };
+                                                            setFormData({ ...formData, cash: { ...formData.cash, registers: regs } });
+                                                        }}>
+                                                        <option value="">Sucursal: Principal</option>
+                                                        {branchList.map((b) => <option key={b.id} value={b.id}>{`Sucursal: ${b.name}`}</option>)}
+                                                    </select>
+                                                )}
                                                 <div className="flex items-center justify-between px-1">
                                                     <div className="flex items-center gap-2">
                                                         <input 

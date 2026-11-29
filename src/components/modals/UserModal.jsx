@@ -21,21 +21,22 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
         photoURL: '', firstName: '', lastName: '', idNumber: '', gender: 'F',
         cargo: '', empresa: '', address: { street: '', sector: '', city: '', zipCode: '', country: 'República Dominicana' },
         phone: '', cellphone: '', email: '', password: '', confirmPassword: '', employeeId: '',
-        role: 'cashier', pin: '', confirmPin: ''
+        role: 'cashier', pin: '', confirmPin: '', branchId: ''
     });
     const [photoFile, setPhotoFile] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
     const [warehouseList, setWarehouseList] = useState([]);
+    const [branchList, setBranchList] = useState([]);
 
     useEffect(() => {
-        if (!isEditing) return;
         api.warehouses.list().then((r) => {
             const active = (r?.warehouses || []).filter((w) => w.isActive);
             setWarehouseList(active);
+            setBranchList((r?.branches || []).filter((b) => b.isActive));
             // Un almacén que se desactivó no se puede volver a mandar (el servidor responde 400): queda en Principal
             setFormData((prev) => (active.some((w) => w.id === prev.warehouseId) ? prev : { ...prev, warehouseId: '' }));
         }).catch(() => {});
-    }, [isEditing]);
+    }, []);
 
     useEffect(() => {
         if (isEditing) {
@@ -44,6 +45,7 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                 ...formData,
                 ...userToEdit,
                 role: matchedRole,
+                branchId: userToEdit.branchId || '',
                 cargo: userToEdit.cargo || '',
                 address: {
                     ...(formData.address),
@@ -70,7 +72,12 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
 
     const handleChange = (e) => {
         const { name, value } = e.target;
-        setFormData(prev => ({ ...prev, [name]: value }));
+        // Al cambiar de sucursal, un almacén de trabajo de otra sucursal ya no vale
+        setFormData(prev => {
+            const next = { ...prev, [name]: value };
+            if (name === 'branchId' && value && !warehouseList.some((w) => w.id === prev.warehouseId && w.branchId === value)) next.warehouseId = '';
+            return next;
+        });
     };
     const handleAddressChange = (e) => setFormData(prev => ({ ...prev, address: { ...prev.address, [e.target.name]: e.target.value } }));
     const handleImageChange = (e) => {
@@ -105,6 +112,7 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                 // Solo si cambió respecto a lo que se mostró al abrir (un almacén desactivado se muestra como Principal)
                 const activeOrBlank = (id) => (warehouseList.some((w) => w.id === id) ? id : '');
                 const chosenWarehouse = activeOrBlank(formData.warehouseId);
+                if ((formData.branchId || '') !== (userToEdit.branchId || '')) dataToUpdate.branchId = formData.branchId || null;
                 if (warehouseList.length && chosenWarehouse !== activeOrBlank(userToEdit.warehouseId)) dataToUpdate.warehouseId = chosenWarehouse || null;
 
                 // Si hay foto nueva en base64, incluirla
@@ -148,6 +156,7 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                     idNumber: (formData.idNumber || '').trim(),
                     cargo: (formData.cargo || '').trim(),
                     role: formData.role || 'cashier',
+                    branchId: formData.branchId || null,
                 };
 
                 // Agregar PIN si se proporcionó
@@ -260,12 +269,22 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                                                         : (isEditingSelf && isAdminProfile ? 'Si dejas de ser administrador, perderás el acceso a esta pantalla.' : 'Selecciona el nivel de acceso que tendrá este usuario en la aplicación.')}
                                                 </span>
                                             </div>
+                                            {branchList.length > 1 && (
+                                                <div className="flex flex-col">
+                                                    <label htmlFor="branchId" className="text-sm font-medium text-ink-soft mb-1">Sucursal</label>
+                                                    <select id="branchId" name="branchId" value={formData.branchId || ''} onChange={handleChange} className="input-base">
+                                                        <option value="">Todas</option>
+                                                        {branchList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                                                    </select>
+                                                    <span className="text-xs text-ink-muted mt-1">Con una sucursal, el usuario solo ve y opera lo de esa sucursal (no aplica a administradores).</span>
+                                                </div>
+                                            )}
                                             {isEditing && (
                                                 <div className="flex flex-col">
                                                     <label htmlFor="warehouseId" className="text-sm font-medium text-ink-soft mb-1">Almacén de trabajo</label>
                                                     <select id="warehouseId" name="warehouseId" value={formData.warehouseId || ''} onChange={handleChange} className="input-base">
                                                         <option value="">Principal</option>
-                                                        {warehouseList.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                                                        {warehouseList.filter((w) => !formData.branchId || w.branchId === formData.branchId).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                                                     </select>
                                                     <span className="text-xs text-ink-muted mt-1">Donde se descuenta y recibe la existencia de este usuario.</span>
                                                 </div>

@@ -7,6 +7,7 @@ import { formatCurrency } from '../utils/formatCurrency.js';
 import { DollarSign, CreditCard, BarChart as BarChartIcon, ShoppingCart, AlertTriangle, Sun, CalendarDays, UserPlus, Ticket, TrendingUp, Award, Target, Loader2 } from 'lucide-react';
 import { getInventoryAlerts } from '../utils/inventory.js';
 import { useApiCrud } from '../hooks/useApi.js';
+import { storedUserIsLimited } from '../hooks/useBranchScope.js';
 import KpiCard from '../components/ui/KpiCard.jsx';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import { baseQuantity, roundQty } from '../utils/units.js';
@@ -54,7 +55,7 @@ const DashboardViewSQL = ({ setView, companyProfile }) => {
     const { data: invoicesData, loading: loadingInvoices } = useApiCrud('/invoices');
     const { data: productsData, loading: loadingProducts } = useApiCrud('/products');
     const { data: customersData, loading: loadingCustomers } = useApiCrud('/customers');
-    const { data: expensesData, loading: loadingExpenses } = useApiCrud('/expenses');
+    const { data: expensesData, loading: loadingExpenses } = useApiCrud('/expenses', { autoFetch: !storedUserIsLimited() });
     
     // La API devuelve arrays directamente (el hook ya extrae .data de la respuesta)
     const invoices = Array.isArray(invoicesData) ? invoicesData : (invoicesData?.data || []);

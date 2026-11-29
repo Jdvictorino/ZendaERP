@@ -15,13 +15,14 @@ import { formatCurrency } from '../utils/formatCurrency.js';
 
 // API PostgreSQL
 import { useApiCrud } from '../hooks/useApi.js';
+import { storedUserIsLimited } from '../hooks/useBranchScope.js';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import FilterBar, { SearchField } from '../components/ui/FilterBar.jsx';
 
 const SuppliersViewSQL = ({ companyProfile }) => {
     // Datos de la API
     const { data: suppliers, loading, error, create, update, remove, refetch } = useApiCrud('/suppliers');
-    const { data: expenses } = useApiCrud('/expenses');
+    const { data: expenses } = useApiCrud('/expenses', { autoFetch: !storedUserIsLimited() });
 
     const [editingSupplier, setEditingSupplier] = useState(null);
     const [showInactive, setShowInactive] = useState(false);

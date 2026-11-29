@@ -30,7 +30,7 @@ import FiscalManagementView from './views/FiscalManagementViewSQL.jsx';
 import UsersView from './views/UsersViewSQL.jsx';
 import ProductsImportView from './views/ProductsImportViewSQL.jsx';
 import { setNotificationSoundSettings } from './utils/soundPlayer.js';
-import { canAccessView } from './utils/permissions.js';
+import { canAccessView, BRANCH_HIDDEN_VIEWS } from './utils/permissions.js';
 import AccountingView from './views/AccountingViewSQL.jsx';
 import ShipmentsView from './views/ShipmentsViewSQL.jsx';
 import DeliveryConfirmView from './views/DeliveryConfirmViewSQL.jsx';
@@ -42,6 +42,8 @@ import useOverdueInvoiceChecker from './hooks/useOverdueInvoiceChecker.js';
 import MobileNavBar from './components/ui/MobileNavBar.jsx';
 import MobileMenuDrawer from './components/ui/MobileMenuDrawer.jsx';
 import { useNavigationItems } from './hooks/useNavigationItems.js';
+import { useBranchScope } from './hooks/useBranchScope.js';
+import { setPrintBranches } from './utils/branchLine.js';
 
 const INACTIVITY_LIMIT_MS = 30 * 60 * 1000;
 const ACTIVITY_EVENTS = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'];
@@ -360,7 +362,9 @@ export default function App() {
 
     const isMasterUser = user?.isAdmin || user?.role === 'admin';
     const currentRole = currentUserProfile?.role || 'viewer';
-    const navItems = useNavigationItems(currentRole, isMasterUser);
+    const { isLimited, activeBranches } = useBranchScope(user);
+    useEffect(() => { setPrintBranches(activeBranches, isLimited); }, [activeBranches, isLimited]);
+    const navItems = useNavigationItems(currentRole, isMasterUser, isLimited);
 
     const previousViewRef = useRef('dashboard');
 
@@ -446,6 +450,10 @@ export default function App() {
             currentUserProfile, 
             onProfileUpdate: handleProfileUpdate 
         };
+
+        if (isLimited && BRANCH_HIDDEN_VIEWS.includes(view)) {
+            return <div className="p-8 text-center text-ink-muted">Esta sección no está disponible para usuarios de sucursal.</div>;
+        }
 
         switch (view) {
             case 'products':
@@ -539,7 +547,7 @@ export default function App() {
 
     return (
         <div className="flex h-screen bg-surface-muted dark:bg-night-900 font-sans overflow-hidden">
-            <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} />
+            <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} />
             <main className="flex-1 flex flex-col overflow-hidden relative">
                 <Header 
                     user={user} 

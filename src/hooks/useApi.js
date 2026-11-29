@@ -217,9 +217,9 @@ export function useApiMutation(endpoint, options = {}) {
  * @param {Object} options - Opciones de configuración
  */
 export function useApiCrud(endpoint, options = {}) {
-  const { params, transform, onSuccess, onError } = options;
+  const { params, transform, onSuccess, onError, autoFetch } = options;
   
-  const query = useApi(endpoint, { params, transform });
+  const query = useApi(endpoint, { params, transform, autoFetch });
   const mutation = useApiMutation(endpoint, {
     onSuccess: (result, method) => {
       // Recargar datos después de mutación

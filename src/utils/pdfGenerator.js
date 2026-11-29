@@ -4,6 +4,7 @@ import { loadScript } from './loadScript.js';
 import { withEcfPrintData, qrModules } from './ecfPrint.js';
 import { docLine, docTotals, qtyText, customerTaxId, invoiceTitle, showNotesColumn, isEcfDoc, lineDiscount, modificationInfo, baseSplit, termLines, LATE_NOTE_LEGEND } from './docLines.js';
 import { round2 } from './tax.js';
+import { printBranchLine } from './branchLine.js';
 
 let pdfLibrariesPromise = null;
 
@@ -98,14 +99,15 @@ const setBodyTextColor = (doc, theme) => {
     doc.setTextColor(...(theme.textPrimary || DEFAULT_THEME.textPrimary));
 };
 
-const drawDocumentHeader = (doc, theme, { companyProfile = {}, docTitle, numberLabel, docNumber, documentDate, validUntil, modification }) => {
+export const drawDocumentHeader = (doc, theme, { companyProfile = {}, docTitle, numberLabel, docNumber, documentDate, validUntil, modification, docData }) => {
+    const branchText = printBranchLine(docData);
     // Encabezado blanco: texto oscuro sobre el papel y una línea fina debajo (sin banda de color)
     const rightLines = [
         validUntil ? `Válido hasta: ${String(validUntil).slice(0, 10).split('-').reverse().join('/')}` : '',
         modification?.ncf ? `${String(modification.ncf).startsWith('E') ? 'e-NCF' : 'NCF'} modificado: ${modification.ncf}` : '',
         modification ? modification.label : '',
     ].filter(Boolean);
-    const headerHeight = Math.max(48, 38 + rightLines.length * 6);
+    const headerHeight = Math.max(branchText ? 54 : 48, 38 + rightLines.length * 6);
     const ink = theme.textPrimary || DEFAULT_THEME.textPrimary;
     const muted = theme.textSecondary || DEFAULT_THEME.textSecondary;
 
@@ -140,6 +142,7 @@ const drawDocumentHeader = (doc, theme, { companyProfile = {}, docTitle, numberL
 
     const contactParts = [companyProfile.phone, companyProfile.email].filter(Boolean).join(' | ');
     addWrappedLine(contactParts);
+    addWrappedLine(branchText);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
@@ -779,7 +782,7 @@ export const generatePDF = async (docData, docType, companyProfile, customerDeta
 
     if (numberLabel === 'NCF:' && String(docNumber || '').startsWith('E')) numberLabel = 'e-NCF:';
 
-    const headerArgs = { companyProfile, docTitle, numberLabel, docNumber, documentDate, validUntil, modification: modificationInfo(docType, docData) };
+    const headerArgs = { docData, companyProfile, docTitle, numberLabel, docNumber, documentDate, validUntil, modification: modificationInfo(docType, docData) };
     // Página nueva con el encabezado repetido (DGII: el encabezado va en cada página)
     const newPage = () => { doc.addPage(); return drawDocumentHeader(doc, theme, headerArgs); };
     let cursorY = drawDocumentHeader(doc, theme, headerArgs);

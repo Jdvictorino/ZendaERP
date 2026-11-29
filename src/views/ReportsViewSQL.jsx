@@ -9,6 +9,7 @@ import ReportDataTable from '../components/ReportDataTable.jsx';
 import Card, { CardBody } from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import { useApiCrud } from '../hooks/useApi.js';
+import { storedUserIsLimited } from '../hooks/useBranchScope.js';
 import { loadScript } from '../utils/loadScript.js';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import { baseQuantity, roundQty } from '../utils/units.js';
@@ -106,7 +107,7 @@ function StackedBar({ segments, format, empty }) {
 
 const ReportsViewSQL = ({ companyProfile }) => {
     const { data: invoicesRaw, loading: loadingInvoices } = useApiCrud('/invoices');
-    const { data: expensesRaw, loading: loadingExpenses } = useApiCrud('/expenses');
+    const { data: expensesRaw, loading: loadingExpenses } = useApiCrud('/expenses', { autoFetch: !storedUserIsLimited() });
     const { data: productsRaw, loading: loadingProducts } = useApiCrud('/products');
     const { data: customersRaw, loading: loadingCustomers } = useApiCrud('/customers');
 
