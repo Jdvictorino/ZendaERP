@@ -31,9 +31,15 @@ export const sanitizeForBackend = (value) => {
     return undefined;
 };
 
+/** Lo que vuelve al perfil tras guardar: solo las claves enviadas, con el valor del servidor si lo trae. */
+export const sentFromSaved = (payload, saved) => {
+    const { _categoryMigrations, ...sent } = payload;
+    return Object.fromEntries(Object.keys(sent).map((k) => [k, saved?.[k] ?? sent[k]]));
+};
+
 /**
  * Guarda solo los campos de una pestaña (PUT /settings acepta parciales: lo que no viene no cambia).
- * Llama a onSaved con el perfil devuelto más lo enviado (la respuesta no trae orderMode).
+ * onSaved recibe solo esas claves: el resto del perfil no se toca.
  */
 export async function saveSettings(partial, { onSaved, onDone } = {}) {
     const payload = sanitizeForBackend(partial);
@@ -42,9 +48,8 @@ export async function saveSettings(partial, { onSaved, onDone } = {}) {
         loading: 'Guardando configuración...',
         success: (saved) => {
             playSuccessSound();
-            const { _categoryMigrations, ...sent } = payload;
             onDone?.(saved);
-            onSaved?.({ ...sent, ...saved });
+            onSaved?.(sentFromSaved(payload, saved));
             return '¡Configuración guardada!';
         },
         error: () => {

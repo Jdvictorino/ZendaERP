@@ -7,7 +7,7 @@ import { playSuccessSound, playErrorSound } from '../../utils/soundPlayer.js';
 import Card, { CardBody } from '../ui/Card.jsx';
 import Button from '../ui/Button.jsx';
 import { useDraft } from '../../hooks/useUnsavedGuard.js';
-import { saveSettings, sanitizeForBackend } from './saveSettings.js';
+import { saveSettings, sanitizeForBackend, sentFromSaved } from './saveSettings.js';
 
 const pick = (p) => ({ smtp: p.smtp || { host: '', port: 587, secure: false, user: '', pass: '', from: '' } });
 
@@ -50,9 +50,10 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
         `;
 
         try {
-            const saved = await settingsApi.update(sanitizeForBackend({ smtp: formData.smtp }));
+            const payload = sanitizeForBackend({ smtp: formData.smtp });
+            const saved = await settingsApi.update(payload);
             markSaved();
-            if (onSaved && saved) onSaved(saved);
+            if (onSaved) onSaved(sentFromSaved(payload, saved));
 
             const result = await api.email.send({
                 to: testEmail.trim(),

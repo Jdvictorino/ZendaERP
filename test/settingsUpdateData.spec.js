@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import router, { companyUpdateData } from '../backend/src/routes/settings.js';
+import router, { companyUpdateData, settingsFields } from '../backend/src/routes/settings.js';
+import { DEFAULT_CUSTOMER_CATEGORIES } from '../backend/src/services/categoryPrices.js';
 
 describe('companyUpdateData', () => {
   it('un guardado parcial no toca las columnas de la empresa', () => {
@@ -28,5 +29,14 @@ describe('ajustes y usuarios de sucursal', () => {
     expect(next).not.toHaveBeenCalled();
     deny({ user: { role: 'manager', isAdmin: false, branchId: null } }, res, next);
     expect(next).toHaveBeenCalled();
+  });
+});
+
+describe('settingsFields (respuesta de GET y PUT)', () => {
+  it('una empresa sin nada guardado recibe los valores por defecto, no vacíos', () => {
+    const f = settingsFields({});
+    expect(f.customerCategories).toEqual(DEFAULT_CUSTOMER_CATEGORIES);
+    expect(f.pricing).toEqual({ categoryDiscounts: {}, maxDiscountPercent: 5 });
+    expect(f.cash).toEqual({ tolerance: 0, requireSupervisorBeyondTolerance: true, registers: [], printing: { mode: 'html', printerName: '' } });
   });
 });

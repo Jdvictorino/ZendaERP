@@ -385,8 +385,11 @@ export default function App() {
         setView(targetView);
     }, [currentRole, view]);
 
-    const handleOpenCurrentUserProfile = useCallback(() => {
+    const handleOpenCurrentUserProfile = useCallback(async () => {
         if (!user?.id) return;
+        // Primero confirmar la salida de Configuración; si cancela, no queda la edición pendiente
+        const leaving = view !== 'users' && confirmLeave();
+        if (leaving && !(await leaving)) return;
         setAutoEditUserId(user.id);
         setAutoEditReturnView(view);
         setViewWithGuard('users');
@@ -426,9 +429,12 @@ export default function App() {
 
     useEffect(() => {
         if (!user) return;
-        const handlePopState = (e) => {
+        const handlePopState = async () => {
             const history = viewHistoryRef.current;
             if (history.length > 1) {
+                // Configuración con cambios sin guardar: si cancela, se repone la entrada que el navegador quitó
+                const leaving = confirmLeave();
+                if (leaving && !(await leaving)) { window.history.pushState({ view: history[history.length - 1] }, ''); return; }
                 history.pop();
                 const prevView = history[history.length - 1];
                 setView(prevView);

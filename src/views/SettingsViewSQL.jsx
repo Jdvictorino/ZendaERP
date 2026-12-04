@@ -130,7 +130,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     {activeTab === 'plazos' && <PaymentTermsTab {...legacyProps} />}
                     {activeTab === 'recordatorios' && <RemindersTab {...legacyProps} />}
                     {activeTab === 'talonarios' && <NcfTab {...tabProps} />}
-                    {activeTab === 'ecf' && <div className="space-y-6"><EcfConfigPanel /></div>}
+                    {activeTab === 'ecf' && <div className="space-y-6"><EcfConfigPanel setDirty={setDirty} /></div>}
                     {activeTab === 'retenciones' && <WithholdingsTab {...legacyProps} />}
                     {activeTab === 'almacenes' && canManageWarehouses && <WarehousesTab />}
                     {activeTab === 'correo' && <EmailTab {...tabProps} />}

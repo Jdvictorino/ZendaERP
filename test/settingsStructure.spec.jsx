@@ -110,6 +110,18 @@ describe('Configuración: estructura', () => {
         expect(arg.currency).toBe('USD');
     });
 
+    it('guardar Preferencias sin categorías guardadas no las borra del perfil', async () => {
+        // El servidor responde el perfil entero; una empresa nueva no tiene categorías ni precios guardados
+        update.mockImplementation(async (p) => ({ ...p, customerCategories: [], pricing: {}, cash: {} }));
+        const onProfileUpdate = vi.fn();
+        const { customerCategories, pricing, ...fresh } = profile;
+        renderView({ companyProfile: fresh, onProfileUpdate });
+        fireEvent.change(screen.getByLabelText('Divisa principal'), { target: { value: 'USD' } });
+        fireEvent.click(screen.getByRole('button', { name: /Guardar preferencias/ }));
+        await waitFor(() => expect(onProfileUpdate).toHaveBeenCalledTimes(1));
+        expect(Object.keys(onProfileUpdate.mock.calls[0][0]).sort()).toEqual(['allowCustomization', 'currency', 'notifications']);
+    });
+
     it('guardar Cajas manda solo cash, con la impresora que ya tenía', async () => {
         renderView({ companyProfile: { ...profile, cash: { ...profile.cash, printing: { mode: 'escpos', printerName: 'EPSON' } } } });
         const nav = screen.getByRole('navigation', { name: 'Secciones de configuración' });

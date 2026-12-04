@@ -152,9 +152,11 @@ const CustomerPricingTab = ({ profile, canEdit, canImportPrices = false, onSaved
                                         try {
                                             const r = await categoryPrices.importWholesale();
                                             if (r?.customerCategories) {
-                                                // Ya quedó guardado en el servidor: no es un cambio pendiente
+                                                // Las categorías ya quedaron guardadas; los descuentos sin guardar siguen pendientes
+                                                const pricingDirty = JSON.stringify(formData.pricing) !== JSON.stringify(pick(profile || {}).pricing);
                                                 setFormData(prev => ({ ...prev, customerCategories: r.customerCategories, origCategories: [...r.customerCategories], loadedCategories: [...r.customerCategories] }));
-                                                markSaved();
+                                                if (!pricingDirty) markSaved();
+                                                onSaved?.({ customerCategories: r.customerCategories });
                                             }
                                             toast.success(r?.created ? `Se crearon ${r.created} precios para Mayorista` : 'No había precios al por mayor nuevos');
                                             refreshPriceCounts();

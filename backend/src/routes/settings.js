@@ -47,6 +47,35 @@ const withSettingsLock = (companyId, fn) => prisma.$transaction(async (tx) => {
   return fn(tx);
 });
 
+// Campos guardados en settings JSON con sus valores por defecto: GET y PUT responden igual
+export const settingsFields = (settings) => ({
+  allowCustomization: settings.allowCustomization ?? true,
+  customerCategories: settings.customerCategories || DEFAULT_CUSTOMER_CATEGORIES,
+  pricing: { categoryDiscounts: {}, maxDiscountPercent: 5, ...(settings.pricing || {}) },
+  withholdings: withholdingsOf(settings),
+  paymentTerms: paymentTermsOf(settings),
+  collectionReminders: remindersOf(settings),
+  bankDetails: settings.bankDetails || {
+    entityType: 'Persona',
+    bankName: '',
+    beneficiaryName: '',
+    beneficiaryId: '',
+    accountType: 'Ahorro en Pesos RD$',
+    accountNumber: '',
+    bankEmail: ''
+  },
+  cash: settings.cash || {
+    tolerance: 0,
+    requireSupervisorBeyondTolerance: true,
+    registers: [],
+    printing: { mode: 'html', printerName: '' }
+  },
+  orderMode: settings.orderMode || 'craft',
+  availableOrderModes: settings.availableOrderModes || ['craft'],
+  businessType: settings.businessType || 'otro',
+  smtp: publicSettings({ smtp: settings.smtp }).smtp || { host: '', port: 587, secure: false, user: '', pass: '', from: '' },
+});
+
 router.get('/', async (req, res) => {
   try {
     const userId = req.user.id;
@@ -88,27 +117,7 @@ router.get('/', async (req, res) => {
       },
       
       // Campos guardados en settings JSON
-      allowCustomization: settings.allowCustomization ?? true,
-      customerCategories: settings.customerCategories || DEFAULT_CUSTOMER_CATEGORIES,
-      pricing: { categoryDiscounts: {}, maxDiscountPercent: 5, ...(settings.pricing || {}) },
-      withholdings: withholdingsOf(settings),
-      paymentTerms: paymentTermsOf(settings),
-      collectionReminders: remindersOf(settings),
-      bankDetails: settings.bankDetails || {
-        entityType: 'Persona',
-        bankName: '',
-        beneficiaryName: '',
-        beneficiaryId: '',
-        accountType: 'Ahorro en Pesos RD$',
-        accountNumber: '',
-        bankEmail: ''
-      },
-      cash: settings.cash || {
-        tolerance: 0,
-        requireSupervisorBeyondTolerance: true,
-        registers: [],
-        printing: { mode: 'html', printerName: '' }
-      },
+      ...settingsFields(settings),
       notifications: notifications || { sound: { enabled: true, volume: 0.7 } },
       
       // NCF para compatibilidad
@@ -125,21 +134,6 @@ router.get('/', async (req, res) => {
 
       // Talonarios NCF (Configuración > Secuencias NCF)
       ncfSequences: liveSequences(company),
-
-      // Modo de pedidos
-      orderMode: settings.orderMode || 'craft',
-      availableOrderModes: settings.availableOrderModes || ['craft'],
-      businessType: settings.businessType || 'otro',
-
-      // Configuración de Email (SMTP Propio)
-      smtp: publicSettings({ smtp: settings.smtp }).smtp || {
-        host: '',
-        port: 587,
-        secure: false,
-        user: '',
-        pass: '',
-        from: ''
-      },
     });
   } catch (error) {
     console.error('Error fetching settings:', error);
@@ -296,16 +290,8 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       currency: updated.currency || 'DOP',
       logo: updated.logoUrl || '',
       address: settings.address || { street: '', sector: '', city: '', zipCode: '', country: 'República Dominicana' },
-      bankDetails: settings.bankDetails || { bankName: '', accountType: '', accountNumber: '', accountHolder: '' },
-      cash: settings.cash || { enabled: true, defaultPaymentMethod: 'Efectivo' },
+      ...settingsFields(settings),
       notifications: newNotifications || { sound: { enabled: true, volume: 0.7 } },
-      pricing: settings.pricing || {},
-      withholdings: withholdingsOf(settings),
-      paymentTerms: paymentTermsOf(settings),
-      collectionReminders: remindersOf(settings),
-      allowCustomization: settings.allowCustomization !== undefined ? settings.allowCustomization : true,
-      customerCategories: settings.customerCategories || [],
-      smtp: publicSettings({ smtp: newSettings.smtp }).smtp || { host: '', port: 587, secure: false, user: '', pass: '', from: '' },
       ncfSequences: liveSequences(updated),
       ncf: settings.ncf || {
         b01_prefix: '',
