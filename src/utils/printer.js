@@ -1,5 +1,14 @@
 // Utilidad de impresión: usa IPC de Electron si está disponible, o window.print como fallback
 
+// Impresora de este equipo (localStorage) primero; si no hay, la de la empresa
+export const DEVICE_PRINTER_KEY = 'zenda:printerName';
+export const pickPrinterName = (device, company) => device || company || '';
+export const resolvePrinterName = (company = '') => {
+  let device = '';
+  try { device = localStorage.getItem(DEVICE_PRINTER_KEY) || ''; } catch { /* sin storage */ }
+  return pickPrinterName(device, company);
+};
+
 export const printHTML = async (htmlContent, options = {}) => {
   try {
     if (window?.electronAPI?.printHTML) {
@@ -48,7 +57,7 @@ export const printEscPosLines = async (lines = [], printerName = '') => {
     if (window?.electronAPI?.escposPrint) {
       // Back-compat: wrap lines as text blocks
       const blocks = (lines || []).map(l => ({ type: 'text', text: String(l || ''), align: 'left' }));
-      const res = await window.electronAPI.escposPrint(blocks, printerName);
+      const res = await window.electronAPI.escposPrint(blocks, resolvePrinterName(printerName));
       return !!res?.success;
     }
   } catch (e) {
@@ -62,7 +71,7 @@ export const printEscPosLines = async (lines = [], printerName = '') => {
 export const printEscPosReceipt = async (htmlString = '', printerName = '') => {
   try {
     if (window?.electronAPI?.printHTML) {
-      const res = await window.electronAPI.printHTML(htmlString, { silent: true, deviceName: printerName || undefined });
+      const res = await window.electronAPI.printHTML(htmlString, { silent: true, deviceName: resolvePrinterName(printerName) || undefined });
       if (!res?.success) console.warn('Impresión térmica rechazada:', res?.error);
       return !!res?.success;
     }

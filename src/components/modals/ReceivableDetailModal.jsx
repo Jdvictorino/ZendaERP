@@ -13,6 +13,7 @@ import SendEmailModal from './SendEmailModal.jsx';
 import { docLine } from '../../utils/docLines.js';
 import { installmentsOf } from '../../utils/paymentTerms.js';
 import { todayRD } from '../../utils/tax.js';
+import { smtpConfigured } from '../../utils/smtpConfigured.js';
 
 const ReceivableDetailModal = ({ open, onClose, entry, statementEntries = [], companyProfile = {} }) => {
   const currency = companyProfile?.currency || 'USD';
@@ -107,8 +108,7 @@ const ReceivableDetailModal = ({ open, onClose, entry, statementEntries = [], co
     const defaultSubject = `[Zenda ERP] Factura ${num}`;
     const defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su factura correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
 
-    const smtpSettings = companyProfile?.settings?.smtp || {};
-    const hasSmtpConfig = !!(smtpSettings.host && smtpSettings.user && smtpSettings.hasPassword);
+    const hasSmtpConfig = smtpConfigured(companyProfile);
 
     if (hasSmtpConfig) {
       try {
@@ -170,8 +170,7 @@ const ReceivableDetailModal = ({ open, onClose, entry, statementEntries = [], co
     const defaultSubject = `[Zenda ERP] Estado de Cuenta - ${customerName}`;
     const defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su estado de cuenta correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
 
-    const smtpSettings = companyProfile?.settings?.smtp || {};
-    const hasSmtpConfig = !!(smtpSettings.host && smtpSettings.user && smtpSettings.hasPassword);
+    const hasSmtpConfig = smtpConfigured(companyProfile);
 
     if (hasSmtpConfig) {
       try {

@@ -8,6 +8,7 @@ import { paymentTermsOf, validatePaymentTerms, missingTermId } from '../services
 import { remindersOf, remindersUpdate } from '../services/collectionReminders.js';
 import { DEFAULT_CUSTOMER_CATEGORIES, planCategoryChanges } from '../services/categoryPrices.js';
 import { denyLimited } from '../services/branchScope.js';
+import { orderModeError } from '../services/orderModes.js';
 
 
 // Columnas de la empresa que cambia el cuerpo: solo las claves presentes (un guardado parcial no borra el resto)
@@ -32,6 +33,9 @@ export const companyUpdateData = (body) => {
   };
 };
 
+// cash se completa con lo guardado: guardar la impresora no pisa las cajas ni la tolerancia, y al revés
+export const mergeCash = (current, incoming) => ({ ...(current || {}), ...(incoming || {}) });
+
 const router = express.Router();
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const prisma = new PrismaClient();
@@ -45,6 +49,35 @@ router.use(authenticate);
 const withSettingsLock = (companyId, fn) => prisma.$transaction(async (tx) => {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`ncf:${companyId}`}))::text`;
   return fn(tx);
+});
+
+// Campos guardados en settings JSON con sus valores por defecto: GET y PUT responden igual
+export const settingsFields = (settings) => ({
+  allowCustomization: settings.allowCustomization ?? true,
+  customerCategories: settings.customerCategories || DEFAULT_CUSTOMER_CATEGORIES,
+  pricing: { categoryDiscounts: {}, maxDiscountPercent: 5, ...(settings.pricing || {}) },
+  withholdings: withholdingsOf(settings),
+  paymentTerms: paymentTermsOf(settings),
+  collectionReminders: remindersOf(settings),
+  bankDetails: settings.bankDetails || {
+    entityType: 'Persona',
+    bankName: '',
+    beneficiaryName: '',
+    beneficiaryId: '',
+    accountType: 'Ahorro en Pesos RD$',
+    accountNumber: '',
+    bankEmail: ''
+  },
+  cash: settings.cash || {
+    tolerance: 0,
+    requireSupervisorBeyondTolerance: true,
+    registers: [],
+    printing: { mode: 'html', printerName: '' }
+  },
+  orderMode: settings.orderMode || 'craft',
+  availableOrderModes: settings.availableOrderModes || ['craft'],
+  businessType: settings.businessType || 'otro',
+  smtp: publicSettings({ smtp: settings.smtp }).smtp || { host: '', port: 587, secure: false, user: '', pass: '', from: '' },
 });
 
 router.get('/', async (req, res) => {
@@ -88,27 +121,7 @@ router.get('/', async (req, res) => {
       },
       
       // Campos guardados en settings JSON
-      allowCustomization: settings.allowCustomization ?? true,
-      customerCategories: settings.customerCategories || DEFAULT_CUSTOMER_CATEGORIES,
-      pricing: { categoryDiscounts: {}, maxDiscountPercent: 5, ...(settings.pricing || {}) },
-      withholdings: withholdingsOf(settings),
-      paymentTerms: paymentTermsOf(settings),
-      collectionReminders: remindersOf(settings),
-      bankDetails: settings.bankDetails || {
-        entityType: 'Persona',
-        bankName: '',
-        beneficiaryName: '',
-        beneficiaryId: '',
-        accountType: 'Ahorro en Pesos RD$',
-        accountNumber: '',
-        bankEmail: ''
-      },
-      cash: settings.cash || {
-        tolerance: 0,
-        requireSupervisorBeyondTolerance: true,
-        registers: [],
-        printing: { mode: 'html', printerName: '' }
-      },
+      ...settingsFields(settings),
       notifications: notifications || { sound: { enabled: true, volume: 0.7 } },
       
       // NCF para compatibilidad
@@ -125,21 +138,6 @@ router.get('/', async (req, res) => {
 
       // Talonarios NCF (Configuración > Secuencias NCF)
       ncfSequences: liveSequences(company),
-
-      // Modo de pedidos
-      orderMode: settings.orderMode || 'craft',
-      availableOrderModes: settings.availableOrderModes || ['craft'],
-      businessType: settings.businessType || 'otro',
-
-      // Configuración de Email (SMTP Propio)
-      smtp: publicSettings({ smtp: settings.smtp }).smtp || {
-        host: '',
-        port: 587,
-        secure: false,
-        user: '',
-        pass: '',
-        from: ''
-      },
     });
   } catch (error) {
     console.error('Error fetching settings:', error);
@@ -157,7 +155,7 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       logo, logoUrl, // logo o logoUrl por compatibilidad
       bankDetails, cash, notifications, pricing, allowCustomization,
       ncf, // Secuencias NCF
-      orderMode, availableOrderModes, businessType, // Modo de pedidos
+      orderMode, // Modo de pedidos (availableOrderModes y businessType los controla la licencia: se ignoran)
       smtp, // Configuración SMTP
       _categoryMigrations,
       withholdings,
@@ -236,7 +234,7 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       newSettings.bankDetails = bankDetails;
     }
     if (cash !== undefined) {
-      newSettings.cash = cash;
+      newSettings.cash = mergeCash(currentSettings.cash, cash);
     }
     if (pricing !== undefined) {
       newSettings.pricing = pricing;
@@ -248,13 +246,9 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       newSettings.ncf = ncf;
     }
     if (orderMode !== undefined) {
+      const bad = orderModeError(currentSettings, orderMode);
+      if (bad) return { rejected: bad };
       newSettings.orderMode = orderMode;
-    }
-    if (availableOrderModes !== undefined) {
-      newSettings.availableOrderModes = availableOrderModes;
-    }
-    if (businessType !== undefined) {
-      newSettings.businessType = businessType;
     }
     if (withholdings !== undefined) {
       newSettings.withholdings = withholdings;
@@ -296,16 +290,8 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       currency: updated.currency || 'DOP',
       logo: updated.logoUrl || '',
       address: settings.address || { street: '', sector: '', city: '', zipCode: '', country: 'República Dominicana' },
-      bankDetails: settings.bankDetails || { bankName: '', accountType: '', accountNumber: '', accountHolder: '' },
-      cash: settings.cash || { enabled: true, defaultPaymentMethod: 'Efectivo' },
+      ...settingsFields(settings),
       notifications: newNotifications || { sound: { enabled: true, volume: 0.7 } },
-      pricing: settings.pricing || {},
-      withholdings: withholdingsOf(settings),
-      paymentTerms: paymentTermsOf(settings),
-      collectionReminders: remindersOf(settings),
-      allowCustomization: settings.allowCustomization !== undefined ? settings.allowCustomization : true,
-      customerCategories: settings.customerCategories || [],
-      smtp: publicSettings({ smtp: newSettings.smtp }).smtp || { host: '', port: 587, secure: false, user: '', pass: '', from: '' },
       ncfSequences: liveSequences(updated),
       ncf: settings.ncf || {
         b01_prefix: '',
@@ -319,6 +305,7 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       }
     });
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
     console.error('Error updating settings:', error);
     res.status(500).json({ error: 'Error al actualizar configuraciones' });
   }

@@ -47,6 +47,7 @@ import { runBillingEnforcement } from './services/billingEnforcementService.js';
 import { runAutoReminders } from './services/reminderSender.js';
 
 import { requireJwtSecret } from './services/security.js';
+import { checkSettingsKey } from './services/secretBox.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -191,6 +192,7 @@ try {
   console.error(e.message);
   process.exit(1);
 }
+checkSettingsKey();
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
