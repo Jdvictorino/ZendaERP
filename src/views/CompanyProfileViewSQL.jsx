@@ -3,6 +3,7 @@ import { settings as settingsApi } from '../api/client.js';
 import ProfileModal from '../components/modals/ProfileModal.jsx';
 
 const CompanyProfileViewSQL = ({ companyProfile, onProfileUpdate, isMasterUser, setView, previousView }) => {
+  // Solo los datos que edita esta pantalla: mandar copias de otros ajustes deshacía cambios hechos en Configuración
   const handleSaveProfile = async (profileData) => {
     const savedProfile = await settingsApi.update({
       name: profileData.name || profileData.companyName,
@@ -10,15 +11,8 @@ const CompanyProfileViewSQL = ({ companyProfile, onProfileUpdate, isMasterUser, 
       phone: profileData.phone || '',
       email: profileData.email || '',
       address: profileData.address || {},
-      currency: profileData.currency || 'DOP',
       logo: profileData.logo || '',
       bankDetails: profileData.bankDetails || {},
-      notifications: profileData.notifications || {},
-      pricing: profileData.pricing || {},
-      allowCustomization: profileData.allowCustomization !== undefined ? profileData.allowCustomization : true,
-      customerCategories: profileData.customerCategories || [],
-      ncf: profileData.ncf || {},
-      orderMode: profileData.orderMode || 'craft',
     });
 
     if (onProfileUpdate) {
