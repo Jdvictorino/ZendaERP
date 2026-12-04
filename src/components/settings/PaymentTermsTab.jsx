@@ -14,32 +14,32 @@ const clone = (t) => ({ ...t, installments: t.installments.map((c) => ({ ...c })
 const toNum = (v) => (v === '' || v == null ? NaN : Number(v));
 const blank = (v) => v === '' || v == null;
 
-const PaymentTermsTab = ({ companyProfile, canEdit, onProfileUpdate }) => {
+const PaymentTermsTab = ({ companyProfile, canEdit, onProfileUpdate, setDirty }) => {
     const [rows, setRows] = useState(() => paymentTermsOf(companyProfile).map(clone));
     const [error, setError] = useState(null);
     const [saving, setSaving] = useState(false);
 
-    const change = (id, patch) => { setError(null); setRows((r) => r.map((t) => (t.id === id ? { ...t, ...patch } : t))); };
+    const change = (id, patch) => { setError(null); setDirty?.(true); setRows((r) => r.map((t) => (t.id === id ? { ...t, ...patch } : t))); };
     const changeInst = (t, i, patch) => change(t.id, { installments: t.installments.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
     const changeDisc = (t, patch) => change(t.id, { discount: { percent: '', days: '', ...t.discount, ...patch } });
 
     const restore = async () => {
         if (!(await confirmDialog('Se restaurarán los valores iniciales. Los plazos propios ya guardados se conservan desactivados; los cambios sin guardar se pierden.', { title: 'Restaurar valores iniciales', confirmText: 'Restaurar' }))) return;
-        setError(null);
+        setError(null); setDirty?.(true);
         const initial = new Set(DEFAULT_PAYMENT_TERMS.map((t) => t.id));
         const own = rows.filter((t) => !t.isNew && !initial.has(t.id)).map((t) => ({ ...clone(t), active: false }));
         setRows([...DEFAULT_PAYMENT_TERMS.map(clone), ...own]);
     };
 
     const add = () => {
-        setError(null);
+        setError(null); setDirty?.(true);
         // Id fijo desde el alta: no depende del nombre, así renombrar no rompe referencias.
         const id = `plazo-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
         // isNew: fila aún no guardada, la única que se puede quitar.
         setRows((r) => [...r, { isNew: true, id, name: '', installments: [{ percent: 100, days: 30, fromMonthEnd: false }], discount: null, active: true }]);
     };
 
-    const remove = (id) => { setError(null); setRows((r) => r.filter((t) => t.id !== id)); };
+    const remove = (id) => { setError(null); setDirty?.(true); setRows((r) => r.filter((t) => t.id !== id)); };
 
     const save = async () => {
         const list = rows.map((t) => {
@@ -54,6 +54,7 @@ const PaymentTermsTab = ({ companyProfile, canEdit, onProfileUpdate }) => {
         setSaving(true);
         try {
             const saved = await settingsApi.update({ paymentTerms: list });
+            setDirty?.(false);
             if (onProfileUpdate) onProfileUpdate(saved);
             const ids = new Set(list.map((t) => t.id));
             setRows((r) => r.map((t) => (ids.has(t.id) ? { ...t, isNew: false } : t)));

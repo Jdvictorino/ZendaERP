@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { open } from './secretBox.js';
 
 // Configuración básica SMTP desde variables de entorno
 const transporter = nodemailer.createTransport({
@@ -47,6 +48,21 @@ export async function sendMail({ to, subject, html, text, attachments = [] }) {
   });
 }
 
+const MAIL_ERRORS = {
+  EAUTH: 'El servidor de correo rechazó el usuario o la contraseña',
+  ETIMEDOUT: 'El servidor de correo no respondió a tiempo',
+  ECONNECTION: 'No se pudo conectar al servidor de correo; revisa el servidor y el puerto',
+  ECONNREFUSED: 'No se pudo conectar al servidor de correo; revisa el servidor y el puerto',
+  ESOCKET: 'Falló la conexión segura; revisa el puerto y la opción SSL',
+  EENVELOPE: 'El servidor de correo rechazó el remitente o el destinatario',
+};
+
+/** Error de nodemailer en español, con el texto original entre paréntesis. */
+export const mailErrorMessage = (err) => {
+  const es = MAIL_ERRORS[err?.code];
+  return es ? `${es} (${err.message})` : err?.message;
+};
+
 /**
  * Envío de email asociado a una empresa (con soporte multi-tenant de Resend y SMTP)
  * @param {Object} company - Objeto de la empresa con sus configuraciones
@@ -64,9 +80,12 @@ export async function sendCompanyMail(company, { to, subject, html, text, attach
       host: smtpSettings.host,
       port: smtpSettings.port ? Number(smtpSettings.port) : 587,
       secure: smtpSettings.secure === true || smtpSettings.secure === 'true',
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 20000,
       auth: {
         user: smtpSettings.user,
-        pass: smtpSettings.pass
+        pass: open(smtpSettings.pass)
       }
     });
 
@@ -79,14 +98,19 @@ export async function sendCompanyMail(company, { to, subject, html, text, attach
 
     const fromEmail = smtpSettings.from || smtpSettings.user;
 
-    return companyTransporter.sendMail({
-      from: fromEmail,
-      to,
-      subject,
-      text,
-      html,
-      attachments: smtpAttachments
-    });
+    try {
+      return await companyTransporter.sendMail({
+        from: fromEmail,
+        to,
+        subject,
+        text,
+        html,
+        attachments: smtpAttachments
+      });
+    } catch (err) {
+      err.message = mailErrorMessage(err);
+      throw err;
+    }
   } else {
     throw new Error('La empresa no tiene configurada una cuenta de correo SMTP válida.');
   }

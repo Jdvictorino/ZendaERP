@@ -8,7 +8,9 @@ import { ECF_TYPES, ECF_ENVIRONMENTS, SEQUENCE_STATUSES } from '../../utils/ecfC
 import { badgeClass } from '../ui/Badge.jsx';
 import { confirmDialog } from '../../utils/confirmDialog.jsx';
 
-const EcfConfigPanel = () => {
+const EMPTY_SEQ = { tipoEcf: '', nombre: '', rangoDesde: 1, rangoHasta: 0, fechaVencimiento: '' };
+
+const EcfConfigPanel = ({ setDirty }) => {
   const [config, setConfig] = useState(null);
   const [sequences, setSequences] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -16,7 +18,7 @@ const EcfConfigPanel = () => {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
   const [showAddSeq, setShowAddSeq] = useState(false);
-  const [newSeq, setNewSeq] = useState({ tipoEcf: '', nombre: '', rangoDesde: 1, rangoHasta: 0, fechaVencimiento: '' });
+  const [newSeq, setNewSeq] = useState(EMPTY_SEQ);
 
   const loadConfig = async () => {
     setLoading(true);
@@ -29,6 +31,8 @@ const EcfConfigPanel = () => {
   };
 
   useEffect(() => { loadConfig(); }, []);
+  // Una secuencia a medio escribir cuenta como cambio sin guardar
+  useEffect(() => { setDirty?.(showAddSeq && JSON.stringify(newSeq) !== JSON.stringify(EMPTY_SEQ)); }, [showAddSeq, newSeq, setDirty]);
 
   const handleToggleEcf = async () => {
     setSaving(true);
@@ -91,7 +95,7 @@ const EcfConfigPanel = () => {
       await api.ecf.createSequence({ ...newSeq, nombre: ecfType?.name || newSeq.tipoEcf });
       toast.success('Secuencia creada');
       setShowAddSeq(false);
-      setNewSeq({ tipoEcf: '', nombre: '', rangoDesde: 1, rangoHasta: 0, fechaVencimiento: '' });
+      setNewSeq(EMPTY_SEQ);
       loadConfig();
     } catch (err) { toast.error(err.message || 'Error al crear secuencia'); }
   };

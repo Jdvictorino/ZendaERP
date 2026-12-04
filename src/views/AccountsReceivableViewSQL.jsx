@@ -20,6 +20,7 @@ import { isVoidInvoice } from '../utils/invoiceStatus.js';
 import Segmented from '../components/ui/Segmented.jsx';
 import RemindersDueTab from '../components/receivables/RemindersDueTab.jsx';
 import FilterBar, { FilterField, SearchField } from '../components/ui/FilterBar.jsx';
+import { smtpConfigured } from '../utils/smtpConfigured.js';
 
 const parseTimestamp = (value) => {
     if (!value) return null;
@@ -106,8 +107,7 @@ const AccountsReceivableViewSQL = ({ companyProfile = {} }) => {
         const defaultSubject = `[Zenda ERP] Factura ${num}`;
         const defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su factura correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
 
-        const smtpSettings = companyProfile?.settings?.smtp || {};
-        const hasSmtpConfig = !!(smtpSettings.host && smtpSettings.user && smtpSettings.hasPassword);
+        const hasSmtpConfig = smtpConfigured(companyProfile);
 
         if (hasSmtpConfig) {
             try {
@@ -184,8 +184,7 @@ const AccountsReceivableViewSQL = ({ companyProfile = {} }) => {
         const defaultSubject = `[Zenda ERP] Estado de Cuenta - ${customerName}`;
         const defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su estado de cuenta correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
 
-        const smtpSettings = companyProfile?.settings?.smtp || {};
-        const hasSmtpConfig = !!(smtpSettings.host && smtpSettings.user && smtpSettings.hasPassword);
+        const hasSmtpConfig = smtpConfigured(companyProfile);
 
         if (hasSmtpConfig) {
             try {

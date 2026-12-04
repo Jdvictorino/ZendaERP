@@ -37,6 +37,7 @@ import DeliveryConfirmView from './views/DeliveryConfirmViewSQL.jsx';
 import MobileScannerView from './views/MobileScannerView.jsx';
 import CompanyProfileView from './views/CompanyProfileViewSQL.jsx';
 import SettingsView from './views/SettingsViewSQL.jsx';
+import { confirmLeave } from './hooks/useUnsavedGuard.js';
 import PlatformBillingControlView from './views/PlatformBillingControlView.jsx';
 import useOverdueInvoiceChecker from './hooks/useOverdueInvoiceChecker.js';
 import MobileNavBar from './components/ui/MobileNavBar.jsx';
@@ -329,7 +330,6 @@ export default function App() {
             ...prevProfile,
             ...updatedData
         }));
-        toast.success("Perfil actualizado.");
     };
 
     // Función para actualizar el usuario actual cuando se modifica desde gestión de usuarios
@@ -375,14 +375,20 @@ export default function App() {
             toast.error('No tienes permiso para acceder a esta sección.');
             return;
         }
+        // Configuración con cambios sin guardar: preguntar antes de salir
+        const leaving = targetView !== view && confirmLeave();
+        if (leaving) { leaving.then((ok) => ok && setViewWithGuard(targetView)); return; }
         if (targetView === 'company-profile' && view !== 'company-profile') {
             previousViewRef.current = view;
         }
         setView(targetView);
     }, [currentRole, view]);
 
-    const handleOpenCurrentUserProfile = useCallback(() => {
+    const handleOpenCurrentUserProfile = useCallback(async () => {
         if (!user?.id) return;
+        // Primero confirmar la salida de Configuración; si cancela, no queda la edición pendiente
+        const leaving = view !== 'users' && confirmLeave();
+        if (leaving && !(await leaving)) return;
         setAutoEditUserId(user.id);
         setAutoEditReturnView(view);
         setViewWithGuard('users');
@@ -422,9 +428,12 @@ export default function App() {
 
     useEffect(() => {
         if (!user) return;
-        const handlePopState = (e) => {
+        const handlePopState = async () => {
             const history = viewHistoryRef.current;
             if (history.length > 1) {
+                // Configuración con cambios sin guardar: si cancela, se repone la entrada que el navegador quitó
+                const leaving = confirmLeave();
+                if (leaving && !(await leaving)) { window.history.pushState({ view: history[history.length - 1] }, ''); return; }
                 history.pop();
                 const prevView = history[history.length - 1];
                 setView(prevView);

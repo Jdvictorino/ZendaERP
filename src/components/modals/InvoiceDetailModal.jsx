@@ -20,6 +20,7 @@ import { playSuccessSound, playErrorSound } from '../../utils/soundPlayer.js';
 import Button from '../ui/Button.jsx';
 import { openWhatsapp } from '../../utils/openWhatsapp.js';
 import { waNumber, waUrl, invoiceWhatsappText } from '../../utils/collectionReminders.js';
+import { smtpConfigured } from '../../utils/smtpConfigured.js';
 
 const InvoiceDetailModal = ({ invoice, companyProfile, customers, creditNotes, debitNotes, onClose, isMasterUser, currentUserProfile, couponRedemptionPolicy = 'both', onRefresh, fullPage = false }) => {
     const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -72,8 +73,7 @@ const InvoiceDetailModal = ({ invoice, companyProfile, customers, creditNotes, d
             defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su nota de débito correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
         }
 
-        const smtpSettings = companyProfile?.settings?.smtp || {};
-        const hasSmtpConfig = !!(smtpSettings.host && smtpSettings.user && smtpSettings.hasPassword);
+        const hasSmtpConfig = smtpConfigured(companyProfile);
 
         if (hasSmtpConfig) {
             try {

@@ -19,6 +19,7 @@ import { useApiCrud, useApi } from '../hooks/useApi';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import FilterBar, { DateRangeField, FilterField, SearchField } from '../components/ui/FilterBar.jsx';
 import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
+import { smtpConfigured } from '../utils/smtpConfigured.js';
 
 const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) => {
     const appId = 'zenda-erp';
@@ -65,8 +66,7 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
             defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su cotización correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
         }
 
-        const smtpSettings = companyProfile?.settings?.smtp || {};
-        const hasSmtpConfig = !!(smtpSettings.host && smtpSettings.user && smtpSettings.hasPassword);
+        const hasSmtpConfig = smtpConfigured(companyProfile);
 
         const emitterInfoForPDF = docObject.emitterInfo || (currentUserProfile ? {
             fullName: `${currentUserProfile.firstName} ${currentUserProfile.lastName}`,

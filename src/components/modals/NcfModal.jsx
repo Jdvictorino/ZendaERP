@@ -37,7 +37,8 @@ const NcfModal = ({ companyProfile, onClose, onSave, isMasterUser }) => {
             // Sin secuencia guardada se parte del prefijo y el contador que ya usa la facturación
             const key = type.code.toLowerCase();
             const next = Number(ncf[`${key}_sequence_next`]) || 1;
-            return existing || {
+            if (existing) return { ...existing }; // copia: cerrar sin guardar no toca el perfil
+            return {
                 code: type.code, name: type.name, prefix: ncf[`${key}_prefix`] || type.code,
                 start: 1, end: Math.max(100, next), next, active: !!ncf[`${key}_prefix`]
             };
@@ -46,7 +47,7 @@ const NcfModal = ({ companyProfile, onClose, onSave, isMasterUser }) => {
     }, [companyProfile]);
 
     const handleChange = (index, field, value) => {
-        const newSequences = [...sequences];
+        const newSequences = sequences.map((s, i) => (i === index ? { ...s } : s));
         // Asegura que los valores numéricos se guarden como números
         const isNumericField = ['start', 'end', 'next'].includes(field);
         const processedValue = isNumericField ? parseInt(value, 10) || 0 : value;
@@ -55,20 +56,19 @@ const NcfModal = ({ companyProfile, onClose, onSave, isMasterUser }) => {
     };
 
     const handleSaveChanges = async () => {
-        const promise = onSave(sequences);
-        await toast.promise(promise, {
+        // Un solo aviso; con error el modal sigue abierto y muestra el mensaje del servidor
+        await toast.promise(onSave(sequences), {
             loading: 'Guardando secuencias...',
-            success: () => { playSuccessSound(); return '¡Secuencias guardadas!'; },
-            error: () => { playErrorSound(); return 'No se pudo guardar.'; }
-        });
-        onClose();
+            success: () => { playSuccessSound(); onClose(); return '¡Secuencias guardadas!'; },
+            error: (e) => { playErrorSound(); return e?.message || 'No se pudo guardar.'; }
+        }).catch(() => {});
     };
 
     return (
         <div className="fixed inset-0 modal-backdrop flex items-center justify-center z-50 p-4">
             <div className="modal-panel p-6 w-full max-w-4xl max-h-[90vh] flex flex-col">
                 <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-4 gap-2">
-                    <h3 className="text-lg font-semibold text-ink">Gestionar Secuencias de NCF</h3>
+                    <h3 className="text-lg font-semibold text-ink">Gestionar secuencias de NCF</h3>
                     <button onClick={onClose}  aria-label="Cerrar" className="modal-close"><X size={18} /></button>
                 </div>
                 
@@ -122,7 +122,7 @@ const NcfModal = ({ companyProfile, onClose, onSave, isMasterUser }) => {
                     <Button type="button" variant="secondary" onClick={onClose}>Cerrar</Button>
                     {isMasterUser && (
                        <Button type="button" onClick={handleSaveChanges} className="flex items-center gap-2">
-                           <Save size={18}/> Guardar Cambios
+                           <Save size={18}/> Guardar cambios
                        </Button>
                     )}
                 </div>
