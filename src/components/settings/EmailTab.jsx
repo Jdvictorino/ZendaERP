@@ -1,5 +1,5 @@
 // Correo (SMTP): servidor propio para enviar documentos y prueba de envío
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { Save } from 'lucide-react';
 import api, { settings as settingsApi } from '../../api/client.js';
@@ -14,7 +14,8 @@ const pick = (p) => ({ smtp: p.smtp || { host: '', port: 587, secure: false, use
 const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
     const [formData, setFormData, markSaved] = useDraft(profile, pick, setDirty);
     const isMasterUser = canEdit;
-    const [testEmail, setTestEmail] = useState('');
+    const dirty = useRef(false);
+    const [testEmail, setTestEmail] = useState(() => api.auth?.getCurrentUser?.()?.email || '');
     const [testEmailLoading, setTestEmailLoading] = useState(false);
 
     const handleTestEmail = async () => {
@@ -23,7 +24,7 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
             return;
         }
 
-        const emailRegex = /^[^s@]+@[^s@]+.[^s@]+$/;
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         if (!emailRegex.test(testEmail.trim())) {
             toast.error('Por favor, ingresa un correo válido.');
             return;
@@ -50,10 +51,13 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
         `;
 
         try {
-            const payload = sanitizeForBackend({ smtp: formData.smtp });
-            const saved = await settingsApi.update(payload);
-            markSaved();
-            if (onSaved) onSaved(sentFromSaved(payload, saved));
+            if (isMasterUser && dirty.current) {
+                const payload = sanitizeForBackend({ smtp: formData.smtp });
+                const saved = await settingsApi.update(payload);
+                markSaved();
+                dirty.current = false;
+                if (onSaved) onSaved(sentFromSaved(payload, saved));
+            }
 
             const result = await api.email.send({
                 to: testEmail.trim(),
@@ -71,14 +75,20 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
             }
         } catch (err) {
             console.error('Error al probar email:', err);
-            toast.error('Error al enviar el correo de prueba. Verifica tus credenciales.');
+            toast.error(err?.message || 'Error al enviar el correo de prueba.');
             playErrorSound();
         } finally {
             setTestEmailLoading(false);
         }
     };
 
-    const setSmtp = (patch) => setFormData({ ...formData, smtp: { ...(formData.smtp || {}), ...patch } });
+    const setSmtp = (patch) => { dirty.current = true; setFormData({ ...formData, smtp: { ...(formData.smtp || {}), ...patch } }); };
+    const setPort = (v) => {
+        const port = v === '' ? '' : Number(v);
+        setSmtp({ port, ...(port === 465 ? { secure: true } : port === 587 || port === 25 ? { secure: false } : {}) });
+    };
+    const port = Number(formData.smtp?.port);
+    const portMismatch = (port === 465 && !formData.smtp?.secure) || ((port === 587 || port === 25) && !!formData.smtp?.secure);
 
     return (
         <Card>
@@ -108,7 +118,7 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
                             className="input-base"
                             placeholder="587"
                             value={formData.smtp?.port || ''}
-                            onChange={(e) => isMasterUser && setSmtp({ port: e.target.value })}
+                            onChange={(e) => isMasterUser && setPort(e.target.value)}
                             disabled={!isMasterUser}
                         />
                     </div>
@@ -124,6 +134,7 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
                             />
                             Usar SSL/TLS (puerto 465)
                         </label>
+                        {portMismatch && <p className="ml-3 text-xs text-amber-600">El puerto 465 usa SSL; el 587 usa STARTTLS</p>}
                     </div>
 
                     <div>
@@ -145,9 +156,14 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
                             className="input-base font-mono"
                             placeholder={formData.smtp?.hasPassword ? 'Guardada (escribe para cambiarla)' : '••••••••••••••••'}
                             value={formData.smtp?.pass || ''}
-                            onChange={(e) => isMasterUser && setSmtp({ pass: e.target.value })}
+                            onChange={(e) => isMasterUser && setSmtp({ pass: e.target.value, clearPassword: false })}
                             disabled={!isMasterUser}
                         />
+                        {isMasterUser && (formData.smtp?.hasPassword || formData.smtp?.pass) && !formData.smtp?.clearPassword && (
+                            <button type="button" className="mt-1 text-xs text-red-600 hover:underline"
+                                onClick={() => setSmtp({ pass: '', hasPassword: false, clearPassword: true })}>Borrar contraseña</button>
+                        )}
+                        {formData.smtp?.clearPassword && <p className="mt-1 text-xs text-slate-500">La contraseña se borrará al guardar</p>}
                     </div>
 
                     <div>
@@ -169,7 +185,7 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
 
                 {isMasterUser && (
                     <div className="flex justify-end pt-4 border-t border-slate-100 dark:border-slate-800">
-                        <Button onClick={() => saveSettings({ smtp: formData.smtp }, { onSaved, onDone: markSaved })} className="flex items-center gap-2">
+                        <Button onClick={() => saveSettings({ smtp: formData.smtp }, { onSaved, onDone: () => { markSaved(); dirty.current = false; } })} className="flex items-center gap-2">
                             <Save size={16} /> Guardar correo
                         </Button>
                     </div>
@@ -179,11 +195,11 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
                 <div className="border-t border-slate-100 pt-6 dark:border-slate-800 space-y-4">
                     <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">Probar conexión de envío</h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Ingresa una dirección de correo para enviar un mensaje de prueba con tus credenciales SMTP activas.
+                        Ingresa una dirección de correo para enviar un mensaje de prueba con tus credenciales SMTP activas. La prueba se envía a un cliente, proveedor o usuario de la empresa; usa tu propio correo.
                     </p>
                     <div className="flex gap-2 max-w-md">
                         <input aria-label="Correo de prueba"
-                            type="email"
+                            type="text"
                             value={testEmail}
                             onChange={(e) => setTestEmail(e.target.value)}
                             placeholder="correo-prueba@destinatario.com"

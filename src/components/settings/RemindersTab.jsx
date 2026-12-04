@@ -8,6 +8,7 @@ import { settings as settingsApi } from '../../api/client.js';
 import { confirmDialog } from '../../utils/confirmDialog.jsx';
 import { todayRD } from '../../utils/tax.js';
 import { DEFAULT_REMINDERS, remindersOf, validateReminders, renderReminder } from '../../utils/collectionReminders.js';
+import { smtpConfigured } from '../../utils/smtpConfigured.js';
 
 const MARKERS = ['{cliente}', '{empresa}', '{factura}', '{monto}', '{vence}', '{dias}', '{saldo}', '{vencido}', '{telefono}', '{correo}'];
 // Vacío => NaN para que la validación lo rechace en vez de guardarlo como 0.
@@ -17,9 +18,7 @@ const RemindersTab = ({ companyProfile, canEdit, onProfileUpdate, setDirty }) =>
     const [r, setR] = useState(() => remindersOf(companyProfile));
     const [error, setError] = useState(null);
     const [saving, setSaving] = useState(false);
-    // El GET de settings no manda la clave: solo hasPassword.
-    const s = companyProfile?.smtp;
-    const smtpOk = !!(s?.host && s?.user && s?.hasPassword);
+    const smtpOk = smtpConfigured(companyProfile);
 
     const change = (patch) => { setError(null); setDirty?.(true); setR((x) => ({ ...x, ...patch })); };
     const setStage = (i, v) => change({ stages: r.stages.map((x, j) => (j === i ? v : x)) });

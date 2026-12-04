@@ -1,3 +1,4 @@
+import { seal } from './secretBox.js';
 export const PASSWORD_MIN = 8;
 
 const EXAMPLE_SECRET = 'default-secret-change-in-production';
@@ -32,8 +33,9 @@ export function publicCompany(company) {
   return company ? { ...company, settings: publicSettings(company.settings) } : company;
 }
 
-// Un `pass` vacío o ausente conserva la contraseña guardada
+// Un `pass` vacío conserva la guardada (cifrándola si estaba en claro); `clearPassword` la borra
 export function mergeSmtp(current, incoming) {
-  const { hasPassword, ...rest } = incoming || {};
-  return { ...rest, pass: rest.pass ? rest.pass : (current?.pass || '') };
+  const { hasPassword, clearPassword, ...rest } = incoming || {};
+  const pass = clearPassword ? '' : seal(rest.pass || current?.pass || '');
+  return { ...rest, pass };
 }

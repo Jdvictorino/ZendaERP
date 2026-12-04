@@ -1,8 +1,9 @@
 import express from 'express';
 import { PrismaClient } from '@prisma/client';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, authorize } from '../middleware/auth.js';
 import { sendCompanyMail } from '../services/emailService.js';
 import { z } from 'zod';
+import { rolesFor } from '../permissions.js';
 import { createWindowCounter, isCompanyContact } from '../services/mailGuard.js';
 
 const router = express.Router();
@@ -11,7 +12,8 @@ const prisma = new PrismaClient();
 // Todas las rutas de email requieren autenticación
 router.use(authenticate);
 
-const mailLimiter = createWindowCounter(50, 60 * 60 * 1000);
+const MAIL_LIMIT = 50;
+const mailLimiter = createWindowCounter(MAIL_LIMIT, 60 * 60 * 1000);
 
 const sendEmailSchema = z.object({
   to: z.string().email('Email de destino inválido'),
@@ -22,7 +24,7 @@ const sendEmailSchema = z.object({
   base64Attachment: z.string().optional()
 });
 
-router.post('/send', async (req, res, next) => {
+router.post('/send', authorize(...rolesFor('invoices', 'finance-accounts-receivable')), async (req, res, next) => {
   try {
     const data = sendEmailSchema.parse(req.body);
     
@@ -39,7 +41,7 @@ router.post('/send', async (req, res, next) => {
     if (!(await isCompanyContact(prisma, req.companyId, data.to))) {
       return res.status(400).json({ error: 'Solo se puede enviar a clientes, proveedores o usuarios de la empresa' });
     }
-    if (!mailLimiter.hit(req.companyId)) {
+    if (mailLimiter.count(req.companyId) >= MAIL_LIMIT) {
       return res.status(429).json({ error: 'Se alcanzó el límite de 50 correos por hora' });
     }
 
@@ -59,6 +61,7 @@ router.post('/send', async (req, res, next) => {
       attachments
     });
 
+    mailLimiter.hit(req.companyId); // solo cuentan los envíos exitosos
     res.json({ success: true, result });
   } catch (error) {
     next(error);

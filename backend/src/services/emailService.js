@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { open } from './secretBox.js';
 
 // Configuración básica SMTP desde variables de entorno
 const transporter = nodemailer.createTransport({
@@ -64,9 +65,12 @@ export async function sendCompanyMail(company, { to, subject, html, text, attach
       host: smtpSettings.host,
       port: smtpSettings.port ? Number(smtpSettings.port) : 587,
       secure: smtpSettings.secure === true || smtpSettings.secure === 'true',
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 20000,
       auth: {
         user: smtpSettings.user,
-        pass: smtpSettings.pass
+        pass: open(smtpSettings.pass)
       }
     });
 
