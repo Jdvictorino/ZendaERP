@@ -30,6 +30,8 @@ const OrderModeTab = ({ profile, canEdit, onSaved, setDirty }) => {
                                     <button
                                         key={mode}
                                         type="button"
+                                        aria-pressed={formData.orderMode === mode}
+                                        disabled={!isMasterUser}
                                         onClick={() => setFormData(prev => ({ ...prev, orderMode: mode }))}
                                         className={`flex-1 min-w-[150px] px-4 py-3 rounded-xl border text-sm font-semibold transition-all shadow-sm ${
                                             formData.orderMode === mode
@@ -42,7 +44,7 @@ const OrderModeTab = ({ profile, canEdit, onSaved, setDirty }) => {
                                 ))}
                             </div>
                             <p className="text-xs text-slate-400 mt-2">
-                                * El **Modo Craft** habilita despacho directo e inventario unificado. El **Modo Distribuidor** agrega workflows logísticos.
+                                El modo Craft habilita despacho directo e inventario unificado. El modo Distribuidor agrega flujos logísticos.
                             </p>
                         </div>
                     ) : (

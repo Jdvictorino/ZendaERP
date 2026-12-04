@@ -52,9 +52,9 @@ export async function saveSettings(partial, { onSaved, onDone } = {}) {
             onSaved?.(sentFromSaved(payload, saved));
             return '¡Configuración guardada!';
         },
-        error: () => {
+        error: (e) => {
             playErrorSound();
-            return 'No se pudo guardar la configuración.';
+            return e?.message || 'No se pudo guardar la configuración.';
         }
     }).catch(() => {});
 }

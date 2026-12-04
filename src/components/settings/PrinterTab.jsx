@@ -5,8 +5,12 @@ import Card, { CardBody } from '../ui/Card.jsx';
 import Button from '../ui/Button.jsx';
 import { useDraft } from '../../hooks/useUnsavedGuard.js';
 import { saveSettings } from './saveSettings.js';
+import { DEVICE_PRINTER_KEY, resolvePrinterName } from '../../utils/printer.js';
 
-const pick = (p) => ({ mode: 'html', printerName: '', ...(p.cash?.printing || {}) });
+const pick = (p) => {
+    const printing = { mode: 'html', printerName: '', ...(p.cash?.printing || {}) };
+    return { ...printing, printerName: resolvePrinterName(printing.printerName) }; // este equipo primero
+};
 
 const PrinterTab = ({ profile, canEdit, onSaved, setDirty }) => {
     const [printing, setPrinting, markSaved] = useDraft(profile, pick, setDirty);
@@ -19,11 +23,15 @@ const PrinterTab = ({ profile, canEdit, onSaved, setDirty }) => {
         }
     }, [isMasterUser]);
 
-    const save = () => saveSettings(
-        // cash se guarda entero: se conservan las cajas y la tolerancia
-        { cash: { tolerance: 0, requireSupervisorBeyondTolerance: true, registers: [], ...(profile?.cash || {}), printing } },
-        { onSaved, onDone: markSaved }
-    );
+    // La impresora se guarda en este equipo; el valor de la empresa queda como predeterminado (no se pisa)
+    const save = () => {
+        try { localStorage.setItem(DEVICE_PRINTER_KEY, printing.printerName || ''); } catch { /* sin storage */ }
+        return saveSettings(
+            // cash se guarda entero: se conservan las cajas y la tolerancia
+            { cash: { tolerance: 0, requireSupervisorBeyondTolerance: true, registers: [], ...(profile?.cash || {}), printing: { ...printing, printerName: profile?.cash?.printing?.printerName || '' } } },
+            { onSaved, onDone: markSaved }
+        );
+    };
 
     return (
         <Card>

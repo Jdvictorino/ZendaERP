@@ -49,7 +49,7 @@ const PreferencesTab = ({ profile, canEdit, onSaved, setDirty }) => {
                                 onClick={() => isMasterUser && setFormData({ ...formData, allowCustomization: !formData.allowCustomization })}
                                 disabled={!isMasterUser}
                                 role="switch" aria-checked={!!formData.allowCustomization} aria-label="Personalizar productos"
-                                className={`relative inline-flex items-center h-6 rounded-full w-11 transition-colors focus:outline-none ${formData.allowCustomization ? 'bg-brand-600' : 'bg-slate-300'}`}
+                                className={`relative inline-flex items-center h-6 rounded-full w-11 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${formData.allowCustomization ? 'bg-brand-600' : 'bg-slate-300 dark:bg-slate-600'}`}
                             >
                                 <span className={`inline-block w-5 h-5 bg-white rounded-full shadow-sm transform transition-transform ${formData.allowCustomization ? 'translate-x-5' : 'translate-x-1'}`} />
                             </button>
@@ -75,7 +75,7 @@ const PreferencesTab = ({ profile, canEdit, onSaved, setDirty }) => {
                             }}
                             disabled={!isMasterUser}
                             role="switch" aria-checked={!!soundSettings.enabled} aria-label="Sonidos de notificación"
-                            className={`relative inline-flex items-center h-6 rounded-full w-11 transition-colors focus:outline-none ${soundSettings.enabled ? 'bg-brand-600' : 'bg-slate-300'}`}
+                            className={`relative inline-flex items-center h-6 rounded-full w-11 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${soundSettings.enabled ? 'bg-brand-600' : 'bg-slate-300 dark:bg-slate-600'}`}
                         >
                             <span className={`inline-block w-5 h-5 bg-white rounded-full shadow-sm transform transition-transform ${soundSettings.enabled ? 'translate-x-5' : 'translate-x-1'}`} />
                         </button>

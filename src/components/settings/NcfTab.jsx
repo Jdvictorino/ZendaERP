@@ -19,12 +19,16 @@ const buildNcfSummary = (sequences = []) => {
     return summary;
 };
 
-/** Talonarios activos por agotarse (también marca la pestaña en la barra lateral). */
-export const ncfAlerts = (sequences = []) => sequences
+const todayRD = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santo_Domingo' }).format(new Date());
+const isExpired = (seq, today) => !['B02', 'B04'].includes(seq.code) && !!seq.expiresAt && today > seq.expiresAt;
+
+/** Talonarios activos con menos de 10 disponibles, agotados o vencidos (end = 0 es sin límite: no avisa por cantidad). */
+export const ncfAlerts = (sequences = [], today = todayRD()) => sequences
     .filter(seq => seq.active)
     .filter(seq => {
-        const remaining = Number(seq.end || 0) - Number(seq.next || seq.start || 1) + 1;
-        return remaining <= 10 || Number(seq.next || 0) > Number(seq.end || 0);
+        const end = Number(seq.end || 0);
+        const remaining = end - Number(seq.next || seq.start || 1) + 1;
+        return (end > 0 && remaining < 10) || isExpired(seq, today);
     });
 
 const NcfTab = ({ profile, canEdit, onSaved }) => {
@@ -65,12 +69,13 @@ const NcfTab = ({ profile, canEdit, onSaved }) => {
                     <CardBody className="flex flex-col gap-3">
                         <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 font-semibold">
                             <AlertTriangle size={18} />
-                            <span>Talonarios próximos a agotarse (disponibles &lt; 10)</span>
+                            <span>Talonarios por agotarse o vencidos (menos de 10 disponibles)</span>
                         </div>
                         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                             {alertSequences.map(seq => {
                                 const remaining = Number(seq.end || 0) - Number(seq.next || seq.start || 1) + 1;
                                 const exhausted = Number(seq.next || 0) > Number(seq.end || 0);
+                                const expired = isExpired(seq, todayRD());
                                 return (
                                     <div key={seq.code} className="rounded-xl border border-amber-200 bg-surface p-3 text-xs dark:border-amber-800/40 dark:bg-slate-900">
                                         <p className="font-semibold text-slate-900 dark:text-slate-100">{seq.name}</p>
@@ -79,7 +84,7 @@ const NcfTab = ({ profile, canEdit, onSaved }) => {
                                             <p>Rango fin: <span className="font-mono text-slate-600 dark:text-slate-400">{seq.prefix}{String(seq.end).padStart(8, '0')}</span></p>
                                         </div>
                                         <p className={`mt-2 font-semibold ${exhausted ? 'text-red-600' : 'text-amber-600'}`}>
-                                            {exhausted ? 'Secuencia agotada' : `${remaining} comprobantes disponibles`}
+                                            {expired ? 'Secuencia vencida' : exhausted ? 'Secuencia agotada' : `${remaining} comprobantes disponibles`}
                                         </p>
                                     </div>
                                 );
@@ -107,7 +112,7 @@ const NcfTab = ({ profile, canEdit, onSaved }) => {
                             {ncfSequences.length > 0 ? (
                                 ncfSequences.map(seq => {
                                     const remaining = Number(seq.end || 0) - Number(seq.next || seq.start || 1) + 1;
-                                    const expired = !['B02', 'B04'].includes(seq.code) && seq.expiresAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santo_Domingo' }).format(new Date()) > seq.expiresAt;
+                                    const expired = isExpired(seq, todayRD());
                                     const exhausted = Number(seq.next || 0) > Number(seq.end || 0) || expired;
                                     return (
                                         <tr key={seq.code} className="hover:bg-slate-50/40 dark:hover:bg-slate-900/10">

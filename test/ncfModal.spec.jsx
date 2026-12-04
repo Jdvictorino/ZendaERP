@@ -1,0 +1,38 @@
+import React from 'react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+
+vi.mock('../src/api/client.js', () => ({ settings: { updateNcf: vi.fn() } }));
+vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), promise: vi.fn() }) }));
+vi.mock('../src/utils/soundPlayer.js', () => ({ playSuccessSound: vi.fn(), playErrorSound: vi.fn() }));
+
+import NcfModal from '../src/components/modals/NcfModal.jsx';
+import { ncfAlerts } from '../src/components/settings/NcfTab.jsx';
+
+describe('NcfModal', () => {
+  it('editar y cerrar sin guardar no cambia el arreglo original', () => {
+    const original = [{ code: 'B01', name: 'Crédito Fiscal (B01)', prefix: 'B01', start: 1, end: 100, next: 5, active: true }];
+    const profile = { ncfSequences: original, ncf: {} };
+    const snapshot = JSON.stringify(original);
+    render(<NcfModal companyProfile={profile} onClose={() => {}} onSave={vi.fn()} isMasterUser />);
+    fireEvent.change(screen.getAllByDisplayValue('B01')[0], { target: { value: 'XXX' } });
+    fireEvent.change(screen.getAllByDisplayValue('100')[0], { target: { value: '999' } });
+    expect(JSON.stringify(original)).toBe(snapshot);
+  });
+});
+
+describe('ncfAlerts', () => {
+  const seq = (o) => ({ code: 'B01', active: true, start: 1, ...o });
+  const today = '2026-06-01';
+  it('9 restantes avisa y 10 no', () => {
+    expect(ncfAlerts([seq({ end: 100, next: 92 })], today)).toHaveLength(1); // 9
+    expect(ncfAlerts([seq({ end: 100, next: 91 })], today)).toHaveLength(0); // 10
+  });
+  it('vencido avisa', () => {
+    expect(ncfAlerts([seq({ end: 100, next: 1, expiresAt: '2026-05-31' })], today)).toHaveLength(1);
+    expect(ncfAlerts([seq({ code: 'B02', end: 100, next: 1, expiresAt: '2026-05-31' })], today)).toHaveLength(0);
+  });
+  it('end = 0 (sin límite) no avisa', () => {
+    expect(ncfAlerts([seq({ end: 0, next: 1 })], today)).toHaveLength(0);
+  });
+});

@@ -330,7 +330,6 @@ export default function App() {
             ...prevProfile,
             ...updatedData
         }));
-        toast.success("Perfil actualizado.");
     };
 
     // Función para actualizar el usuario actual cuando se modifica desde gestión de usuarios

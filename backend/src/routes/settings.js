@@ -8,6 +8,7 @@ import { paymentTermsOf, validatePaymentTerms, missingTermId } from '../services
 import { remindersOf, remindersUpdate } from '../services/collectionReminders.js';
 import { DEFAULT_CUSTOMER_CATEGORIES, planCategoryChanges } from '../services/categoryPrices.js';
 import { denyLimited } from '../services/branchScope.js';
+import { orderModeError } from '../services/orderModes.js';
 
 
 // Columnas de la empresa que cambia el cuerpo: solo las claves presentes (un guardado parcial no borra el resto)
@@ -151,7 +152,7 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       logo, logoUrl, // logo o logoUrl por compatibilidad
       bankDetails, cash, notifications, pricing, allowCustomization,
       ncf, // Secuencias NCF
-      orderMode, availableOrderModes, businessType, // Modo de pedidos
+      orderMode, // Modo de pedidos (availableOrderModes y businessType los controla la licencia: se ignoran)
       smtp, // Configuración SMTP
       _categoryMigrations,
       withholdings,
@@ -242,13 +243,9 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       newSettings.ncf = ncf;
     }
     if (orderMode !== undefined) {
+      const bad = orderModeError(currentSettings, orderMode);
+      if (bad) return { rejected: bad };
       newSettings.orderMode = orderMode;
-    }
-    if (availableOrderModes !== undefined) {
-      newSettings.availableOrderModes = availableOrderModes;
-    }
-    if (businessType !== undefined) {
-      newSettings.businessType = businessType;
     }
     if (withholdings !== undefined) {
       newSettings.withholdings = withholdings;

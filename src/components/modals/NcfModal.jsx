@@ -37,7 +37,8 @@ const NcfModal = ({ companyProfile, onClose, onSave, isMasterUser }) => {
             // Sin secuencia guardada se parte del prefijo y el contador que ya usa la facturación
             const key = type.code.toLowerCase();
             const next = Number(ncf[`${key}_sequence_next`]) || 1;
-            return existing || {
+            if (existing) return { ...existing }; // copia: cerrar sin guardar no toca el perfil
+            return {
                 code: type.code, name: type.name, prefix: ncf[`${key}_prefix`] || type.code,
                 start: 1, end: Math.max(100, next), next, active: !!ncf[`${key}_prefix`]
             };
@@ -46,7 +47,7 @@ const NcfModal = ({ companyProfile, onClose, onSave, isMasterUser }) => {
     }, [companyProfile]);
 
     const handleChange = (index, field, value) => {
-        const newSequences = [...sequences];
+        const newSequences = sequences.map((s, i) => (i === index ? { ...s } : s));
         // Asegura que los valores numéricos se guarden como números
         const isNumericField = ['start', 'end', 'next'].includes(field);
         const processedValue = isNumericField ? parseInt(value, 10) || 0 : value;

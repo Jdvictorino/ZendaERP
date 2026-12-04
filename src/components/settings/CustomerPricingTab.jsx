@@ -35,6 +35,8 @@ const CustomerPricingTab = ({ profile, canEdit, canImportPrices = false, onSaved
     const setPendingMigrations = (fn) => setFormData((prev) => ({ ...prev, pendingMigrations: typeof fn === 'function' ? fn(prev.pendingMigrations) : fn }));
 
     const handleSave = () => {
+        const names = (formData.customerCategories || []).map((c) => String(c ?? '').trim().toLowerCase());
+        if (names.some(Boolean) && new Set(names).size !== names.length) { toast.error('Hay dos categorías con el mismo nombre'); return; }
         const { entries, error } = buildCategoryMigrations(origCategories, formData.customerCategories || [], pendingMigrations, loadedCategories);
         if (error) { toast.error(error); return; }
         return saveSettings({
@@ -60,6 +62,7 @@ const CustomerPricingTab = ({ profile, canEdit, canImportPrices = false, onSaved
                             {(formData.customerCategories || []).map((cat, idx) => (
                                 <div key={idx} className="flex items-center gap-2">
                                     <input
+                                        aria-label={`Categoría ${cat}`}
                                         className="input-base flex-1"
                                         value={cat}
                                         onChange={(e) => {
@@ -70,7 +73,8 @@ const CustomerPricingTab = ({ profile, canEdit, canImportPrices = false, onSaved
                                             arr[idx] = val;
 
                                             const discounts = { ...(formData.pricing?.categoryDiscounts || {}) };
-                                            if (old && old !== val && discounts.hasOwnProperty(old)) {
+                                            // El descuento sigue a la categoría aunque el nombre quede vacío un momento (sin pisar el de otra)
+                                            if (old !== val && discounts.hasOwnProperty(old) && !discounts.hasOwnProperty(val)) {
                                                 discounts[val] = discounts[old];
                                                 delete discounts[old];
                                             }
@@ -182,6 +186,7 @@ const CustomerPricingTab = ({ profile, canEdit, canImportPrices = false, onSaved
                                         <div className="col-span-2 text-sm text-slate-700 dark:text-slate-300 truncate font-medium" title={cat}>{cat}</div>
                                         <div className="relative">
                                             <input
+                                                aria-label={`Descuento de ${cat}`}
                                                 type="number"
                                                 className="input-base pr-6 text-right"
                                                 min={0}
