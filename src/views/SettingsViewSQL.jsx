@@ -118,7 +118,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                 <div className="lg:col-span-3 space-y-6">
                     {!canEdit && !OWN_PERMISSIONS.includes(activeTab) && (
                         <p role="note" className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300">
-                            Solo un administrador puede cambiar estas opciones
+                            {activeTab === 'impresora' ? 'Solo un administrador puede cambiar la impresora de la empresa' : 'Solo un administrador puede cambiar estas opciones'}
                         </p>
                     )}
 

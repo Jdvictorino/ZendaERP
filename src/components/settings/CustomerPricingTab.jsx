@@ -132,7 +132,7 @@ const CustomerPricingTab = ({ profile, canEdit, canImportPrices = false, onSaved
                                     type="button"
                                     className="inline-flex items-center gap-1 text-xs text-brand-600 font-semibold hover:text-brand-800 mt-1"
                                     onClick={() => {
-                                        const base = 'Nueva Categoría';
+                                        const base = 'Nueva categoría';
                                         let name = base;
                                         const set = new Set((formData.customerCategories || []));
                                         let i = 1;
@@ -179,10 +179,10 @@ const CustomerPricingTab = ({ profile, canEdit, canImportPrices = false, onSaved
                     <div className="space-y-3">
                         <label className="block text-slate-700 text-sm font-semibold dark:text-slate-300">Descuentos por categoría (%)</label>
                         <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
-                            {(formData.customerCategories || []).map((cat) => {
+                            {(formData.customerCategories || []).map((cat, idx) => {
                                 const val = Number((formData.pricing?.categoryDiscounts || {})[cat] ?? 0);
                                 return (
-                                    <div key={cat} className="grid grid-cols-3 gap-2 items-center p-2 rounded-lg bg-slate-50 dark:bg-slate-900/30">
+                                    <div key={idx} className="grid grid-cols-3 gap-2 items-center p-2 rounded-lg bg-slate-50 dark:bg-slate-900/30">
                                         <div className="col-span-2 text-sm text-slate-700 dark:text-slate-300 truncate font-medium" title={cat}>{cat}</div>
                                         <div className="relative">
                                             <input

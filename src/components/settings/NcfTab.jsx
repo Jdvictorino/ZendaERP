@@ -1,6 +1,5 @@
 // Talonarios NCF: secuencias manuales impresas (se guardan con su propia ruta)
 import React, { useState } from 'react';
-import toast from 'react-hot-toast';
 import { Settings, AlertTriangle } from 'lucide-react';
 import { settings as settingsApi } from '../../api/client.js';
 import NcfModal from '../modals/NcfModal.jsx';
@@ -36,18 +35,12 @@ const NcfTab = ({ profile, canEdit, onSaved }) => {
     const ncfSequences = profile?.ncfSequences || [];
     const alertSequences = ncfAlerts(ncfSequences);
 
+    // Los avisos los da NcfModal; un error sube con el mensaje del servidor
     const handleSaveNcf = async (sentSequences) => {
-        try {
-            // El servidor devuelve las secuencias con el contador real (nunca retrocede uno ya usado)
-            const saved = await settingsApi.updateNcf(sentSequences);
-            const newSequences = saved?.ncfSequences || sentSequences;
-            if (onSaved) onSaved({ ncfSequences: newSequences, ncf: buildNcfSummary(newSequences) });
-            toast.success('Secuencias NCF actualizadas');
-        } catch (error) {
-            console.error('Error al guardar secuencias NCF:', error);
-            toast.error('Error al guardar secuencias NCF');
-            throw error;
-        }
+        // El servidor devuelve las secuencias con el contador real (nunca retrocede uno ya usado)
+        const saved = await settingsApi.updateNcf(sentSequences);
+        const newSequences = saved?.ncfSequences || sentSequences;
+        if (onSaved) onSaved({ ncfSequences: newSequences, ncf: buildNcfSummary(newSequences) });
     };
 
     return (
@@ -111,9 +104,10 @@ const NcfTab = ({ profile, canEdit, onSaved }) => {
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                             {ncfSequences.length > 0 ? (
                                 ncfSequences.map(seq => {
+                                    const unlimited = !Number(seq.end || 0); // end = 0: sin límite, como en ncfAlerts
                                     const remaining = Number(seq.end || 0) - Number(seq.next || seq.start || 1) + 1;
                                     const expired = isExpired(seq, todayRD());
-                                    const exhausted = Number(seq.next || 0) > Number(seq.end || 0) || expired;
+                                    const exhausted = (!unlimited && Number(seq.next || 0) > Number(seq.end || 0)) || expired;
                                     return (
                                         <tr key={seq.code} className="hover:bg-slate-50/40 dark:hover:bg-slate-900/10">
                                             <td className="p-3 font-semibold text-slate-800 dark:text-slate-200">{seq.name}</td>
@@ -133,7 +127,7 @@ const NcfTab = ({ profile, canEdit, onSaved }) => {
                                                     {expired ? 'Vencida' : exhausted ? 'Agotado' : seq.active ? 'Activo' : 'Inactivo'}
                                                 </span>
                                                 <p className="mt-1 text-xs text-slate-400 font-medium">
-                                                    {remaining > 0 ? `${remaining} disponibles` : 'Renovar secuencia'}
+                                                    {unlimited ? 'Sin límite' : remaining > 0 ? `${remaining} disponibles` : 'Renovar secuencia'}
                                                 </p>
                                             </td>
                                         </tr>

@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import crypto from 'node:crypto';
-import { seal, open } from '../backend/src/services/secretBox.js';
+import { seal, open, checkSettingsKey } from '../backend/src/services/secretBox.js';
 import { publicSettings, mergeSmtp } from '../backend/src/services/security.js';
 import { smtpReady } from '../backend/src/services/reminderSender.js';
 
@@ -29,6 +29,29 @@ describe('secretBox', () => {
     const s = seal('x');
     process.env.SETTINGS_KEY = k2;
     expect(() => open(s)).toThrow('No se pudo descifrar la contraseña del correo; revisa SETTINGS_KEY');
+  });
+  it('una clave con espacios o salto de línea al final sirve igual', () => {
+    process.env.SETTINGS_KEY = `  ${k1}\n`;
+    const s = seal('x');
+    process.env.SETTINGS_KEY = k1;
+    expect(open(s)).toBe('x');
+  });
+  it('una clave que no da 32 bytes: 400 con un mensaje para el usuario', () => {
+    process.env.SETTINGS_KEY = 'corta';
+    let err;
+    try { mergeSmtp({}, { host: 'h', pass: 'x' }); } catch (e) { err = e; }
+    expect(err.status).toBe(400);
+    expect(err.message).toBe('La clave SETTINGS_KEY del servidor no es válida; avisa al administrador del sistema');
+  });
+  it('al arrancar, una clave inválida avisa en el log sin lanzar; una válida no avisa', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.SETTINGS_KEY = 'corta';
+    expect(() => checkSettingsKey()).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    process.env.SETTINGS_KEY = k1;
+    checkSettingsKey();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
   it('sin clave guarda en claro', () => {
     delete process.env.SETTINGS_KEY;

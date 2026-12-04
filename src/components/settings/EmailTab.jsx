@@ -34,12 +34,12 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
 
         const html = `
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #4f46e5; border-radius: 8px; background-color: #fcfcff;">
-                <h2 style="color: #4f46e5; margin-bottom: 10px;">Zenda ERP - Prueba de Correo SMTP Exitosa 🎉</h2>
+                <h2 style="color: #4f46e5; margin-bottom: 10px;">Zenda ERP: prueba de correo SMTP exitosa 🎉</h2>
                 <p style="font-size: 15px; color: #1e293b; line-height: 1.6;">
                     ¡Felicitaciones! Este es un correo electrónico de prueba enviado exitosamente desde la configuración SMTP de <strong>Zenda ERP</strong>.
                 </p>
                 <div style="background-color: #f1f5f9; border-left: 4px solid #4f46e5; padding: 12px; font-size: 13px; color: #475569; margin: 20px 0;">
-                    <strong>Proveedor:</strong> Servidor SMTP Propio de la Empresa<br/>
+                    <strong>Proveedor:</strong> Servidor SMTP propio de la empresa<br/>
                     <strong>Servidor:</strong> ${formData.smtp?.host || 'N/A'}:${formData.smtp?.port || '587'}<br/>
                     <strong>Usuario SMTP:</strong> ${formData.smtp?.user || 'N/A'}<br/>
                     <strong>Destino:</strong> ${testEmail}
@@ -57,11 +57,12 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
                 markSaved();
                 dirty.current = false;
                 if (onSaved) onSaved(sentFromSaved(payload, saved));
+                toast.success('Configuración de correo guardada');
             }
 
             const result = await api.email.send({
                 to: testEmail.trim(),
-                subject: 'Zenda ERP - Prueba de Conexión de Correo SMTP',
+                subject: 'Zenda ERP: prueba de conexión del correo SMTP',
                 html,
                 text: '¡Prueba exitosa! Tu conexión de correo SMTP en Zenda ERP funciona perfectamente.'
             });
@@ -134,7 +135,7 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
                             />
                             Usar SSL/TLS (puerto 465)
                         </label>
-                        {portMismatch && <p className="ml-3 text-xs text-amber-600">El puerto 465 usa SSL; el 587 usa STARTTLS</p>}
+                        <p aria-live="polite" className="ml-3 text-xs text-amber-600">{portMismatch ? 'El puerto 465 usa SSL; el 587 usa STARTTLS' : ''}</p>
                     </div>
 
                     <div>
@@ -199,7 +200,7 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
                     </p>
                     <div className="flex gap-2 max-w-md">
                         <input aria-label="Correo de prueba"
-                            type="text"
+                            type="email"
                             value={testEmail}
                             onChange={(e) => setTestEmail(e.target.value)}
                             placeholder="correo-prueba@destinatario.com"

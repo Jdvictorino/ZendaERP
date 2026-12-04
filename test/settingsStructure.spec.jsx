@@ -122,7 +122,7 @@ describe('Configuración: estructura', () => {
         expect(Object.keys(onProfileUpdate.mock.calls[0][0]).sort()).toEqual(['allowCustomization', 'currency', 'notifications']);
     });
 
-    it('guardar Cajas manda solo cash, con la impresora que ya tenía', async () => {
+    it('guardar Cajas manda solo cash, sin la impresora (el servidor la conserva)', async () => {
         renderView({ companyProfile: { ...profile, cash: { ...profile.cash, printing: { mode: 'escpos', printerName: 'EPSON' } } } });
         const nav = screen.getByRole('navigation', { name: 'Secciones de configuración' });
         fireEvent.click(within(nav).getByRole('button', { name: 'Cajas y terminales' }));
@@ -132,7 +132,7 @@ describe('Configuración: estructura', () => {
         const arg = update.mock.calls[0][0];
         expect(Object.keys(arg)).toEqual(['cash']);
         expect(arg.cash.tolerance).toBe(5);
-        expect(arg.cash.printing).toEqual({ mode: 'escpos', printerName: 'EPSON' });
+        expect(arg.cash).not.toHaveProperty('printing');
     });
 
     it('un gerente ve la nota de solo lectura y los campos deshabilitados', () => {
@@ -140,5 +140,13 @@ describe('Configuración: estructura', () => {
         expect(screen.getByText('Solo un administrador puede cambiar estas opciones')).toBeInTheDocument();
         expect(screen.getByLabelText('Divisa principal')).toBeDisabled();
         expect(screen.queryByRole('button', { name: /Guardar preferencias/ })).toBeNull();
+    });
+
+    it('en Impresora, la nota del gerente dice que solo la de la empresa está bloqueada', async () => {
+        renderView({ isMasterUser: false });
+        const nav = screen.getByRole('navigation', { name: 'Secciones de configuración' });
+        fireEvent.click(within(nav).getByRole('button', { name: 'Impresora de tickets' }));
+        expect(await screen.findByText('Solo un administrador puede cambiar la impresora de la empresa')).toBeInTheDocument();
+        expect(screen.getByLabelText('Impresora de este equipo')).not.toBeDisabled();
     });
 });

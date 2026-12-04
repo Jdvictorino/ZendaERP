@@ -1,13 +1,15 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-vi.mock('../src/api/client.js', () => ({ settings: { updateNcf: vi.fn() } }));
-vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), promise: vi.fn() }) }));
+const updateNcf = vi.hoisted(() => vi.fn());
+vi.mock('../src/api/client.js', () => ({ settings: { updateNcf } }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), promise: vi.fn(), shown: [] }));
+vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), toast) }));
 vi.mock('../src/utils/soundPlayer.js', () => ({ playSuccessSound: vi.fn(), playErrorSound: vi.fn() }));
 
 import NcfModal from '../src/components/modals/NcfModal.jsx';
-import { ncfAlerts } from '../src/components/settings/NcfTab.jsx';
+import NcfTab, { ncfAlerts } from '../src/components/settings/NcfTab.jsx';
 
 describe('NcfModal', () => {
   it('editar y cerrar sin guardar no cambia el arreglo original', () => {
@@ -18,6 +20,31 @@ describe('NcfModal', () => {
     fireEvent.change(screen.getAllByDisplayValue('B01')[0], { target: { value: 'XXX' } });
     fireEvent.change(screen.getAllByDisplayValue('100')[0], { target: { value: '999' } });
     expect(JSON.stringify(original)).toBe(snapshot);
+  });
+});
+
+describe('guardar NCF', () => {
+  it('un error del servidor se muestra con su mensaje, una sola vez, y el modal sigue abierto', async () => {
+    // toast.promise como el real: muestra el texto de error y rechaza
+    toast.promise.mockImplementation((p, m) => p.then((v) => { toast.shown.push(m.success(v)); return v; }, (e) => { toast.shown.push(m.error(e)); throw e; }));
+    updateNcf.mockRejectedValue(new Error('Revisa la secuencia B01: el inicio debe ser 1 o más'));
+    render(<NcfTab profile={{ ncfSequences: [], ncf: {} }} canEdit onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByText('Configurar secuencias NCF'));
+    fireEvent.click(screen.getByRole('button', { name: /Guardar/ }));
+    await waitFor(() => expect(toast.shown).toHaveLength(1));
+    expect(toast.shown[0]).toBe('Revisa la secuencia B01: el inicio debe ser 1 o más');
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.getByText('Gestionar secuencias de NCF')).toBeInTheDocument();
+  });
+});
+
+describe('tabla de NCF', () => {
+  it('end = 0 se muestra sin límite, no agotado', () => {
+    render(<NcfTab profile={{ ncfSequences: [{ code: 'B01', name: 'Crédito Fiscal (B01)', prefix: 'B01', start: 1, end: 0, next: 5, active: true }] }} canEdit onSaved={vi.fn()} />);
+    expect(screen.getByText('Sin límite')).toBeInTheDocument();
+    expect(screen.queryByText('Agotado')).toBeNull();
+    expect(screen.getByText('Activo')).toBeInTheDocument();
   });
 });
 

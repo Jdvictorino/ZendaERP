@@ -53,11 +53,36 @@ describe('EmailTab', () => {
         fireEvent.click(screen.getByLabelText(/Usar SSL/));
         expect(screen.getByText('El puerto 465 usa SSL; el 587 usa STARTTLS')).toBeInTheDocument();
     });
-    it('probar muestra el error del servidor y guarda el puerto como número', async () => {
+    it('probar muestra el error del servidor', async () => {
         send.mockRejectedValue(new Error('Invalid login: 535'));
         setup();
         fireEvent.click(screen.getByText('Probar envío'));
         await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Invalid login: 535')));
+    });
+    it('guarda el puerto como número', async () => {
+        setup();
+        fireEvent.change(screen.getByLabelText('Puerto SMTP'), { target: { value: '465' } });
+        fireEvent.click(screen.getByText('Guardar correo'));
+        await waitFor(() => expect(update).toHaveBeenCalled());
+        expect(update.mock.calls[0][0].smtp.port).toBe(465);
+    });
+    it('Probar con cambios guarda solo { smtp } y lo avisa', async () => {
+        send.mockResolvedValue({ success: true });
+        setup();
+        fireEvent.change(screen.getByLabelText('Servidor SMTP (host)'), { target: { value: 'smtp.y.com' } });
+        fireEvent.click(screen.getByText('Probar envío'));
+        await waitFor(() => expect(send).toHaveBeenCalled());
+        expect(update).toHaveBeenCalledTimes(1);
+        expect(Object.keys(update.mock.calls[0][0])).toEqual(['smtp']);
+        expect(update.mock.calls[0][0].smtp.host).toBe('smtp.y.com');
+        expect(toast.success).toHaveBeenCalledWith('Configuración de correo guardada');
+    });
+    it('Probar sin cambios no guarda', async () => {
+        send.mockResolvedValue({ success: true });
+        setup();
+        fireEvent.click(screen.getByText('Probar envío'));
+        await waitFor(() => expect(send).toHaveBeenCalled());
+        expect(update).not.toHaveBeenCalled();
     });
     it('Borrar contraseña manda clearPassword', async () => {
         setup();

@@ -4,12 +4,18 @@ import crypto from 'node:crypto';
 const PREFIX = 'enc:v1:';
 let warned = false;
 
-function getKey() {
-  const raw = process.env.SETTINGS_KEY;
+// La clave (base64 o hex, 32 bytes); null si no está definida. Una clave inválida es un 400: el usuario no puede arreglarla.
+export function getKey() {
+  const raw = process.env.SETTINGS_KEY?.trim();
   if (!raw) return null;
   const key = /^[0-9a-f]{64}$/i.test(raw) ? Buffer.from(raw, 'hex') : Buffer.from(raw, 'base64');
-  if (key.length !== 32) throw new Error('SETTINGS_KEY debe tener 32 bytes (base64 o hex)');
+  if (key.length !== 32) throw Object.assign(new Error('La clave SETTINGS_KEY del servidor no es válida; avisa al administrador del sistema'), { status: 400 });
   return key;
+}
+
+// Al arrancar: una clave inválida se avisa en el log una vez, sin detener el servidor
+export function checkSettingsKey() {
+  try { getKey(); } catch { console.warn('[secretBox] SETTINGS_KEY no da 32 bytes (base64 o hex): no se podrá guardar la contraseña del correo'); }
 }
 
 export const isSealed = (text) => typeof text === 'string' && text.startsWith(PREFIX);

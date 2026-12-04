@@ -39,10 +39,21 @@ describe('RegistersTab', () => {
     expect(screen.getAllByLabelText(/Código de la terminal/)[2]).toBe(input);
   });
 
-  it('no manda la clave interna al guardar', async () => {
-    render(<RegistersTab profile={profile} canEdit onSaved={() => {}} setDirty={() => {}} />);
+  it('no manda la clave interna ni la impresora al guardar', async () => {
+    render(<RegistersTab profile={{ cash: { ...profile.cash, printing: { mode: 'escpos', printerName: 'EPSON' } } }} canEdit onSaved={() => {}} setDirty={() => {}} />);
     fireEvent.click(screen.getByText('Guardar cajas'));
     await waitFor(() => expect(update).toHaveBeenCalled());
-    expect(JSON.stringify(update.mock.calls[0][0])).not.toContain('_key');
+    const sent = update.mock.calls[0][0];
+    expect(JSON.stringify(sent)).not.toMatch(/_key|_saved/);
+    expect(Object.keys(sent.cash).sort()).toEqual(['registers', 'requireSupervisorBeyondTolerance', 'tolerance']);
+  });
+
+  it('escribir REG-12 en una caja nueva con REG-1 guardada no bloquea el campo', () => {
+    render(<RegistersTab profile={profile} canEdit onSaved={() => {}} setDirty={() => {}} />);
+    fireEvent.click(screen.getByText(/Añadir caja/));
+    const input = screen.getAllByLabelText(/Código de la terminal/)[2];
+    for (const v of ['R', 'REG-', 'REG-1', 'REG-12']) fireEvent.change(input, { target: { value: v } });
+    expect(input.disabled).toBe(false);
+    expect(input.value).toBe('REG-12');
   });
 });

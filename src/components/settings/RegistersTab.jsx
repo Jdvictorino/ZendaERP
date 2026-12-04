@@ -15,7 +15,8 @@ const newKey = () => `reg-${++keySeq}`;
 const pick = (p) => ({
     tolerance: p.cash?.tolerance ?? 0,
     requireSupervisorBeyondTolerance: p.cash?.requireSupervisorBeyondTolerance ?? true,
-    registers: (p.cash?.registers || []).map((r) => ({ ...r, _key: newKey() })),
+    // _saved: la caja ya existe en el servidor (los turnos usan su código); no se compara con el texto que se escribe
+    registers: (p.cash?.registers || []).map((r) => ({ ...r, _key: newKey(), _saved: true })),
 });
 
 const RegistersTab = ({ profile, canEdit, onSaved, setDirty }) => {
@@ -25,14 +26,13 @@ const RegistersTab = ({ profile, canEdit, onSaved, setDirty }) => {
     useEffect(() => { api.warehouses.list().then((r) => setBranchList((r?.branches || []).filter((b) => b.isActive))).catch(() => {}); }, []);
 
     const setRegisters = (regs) => setCash({ ...cash, registers: regs });
-    const savedIds = new Set((profile?.cash?.registers || []).map((r) => r.id)); // los turnos usan estos códigos
     const save = () => {
         const ids = (cash.registers || []).map((r) => String(r.id || '').trim().toLowerCase());
         if (ids.some((id) => !id)) return toast.error('Cada caja necesita un código');
         if (new Set(ids).size !== ids.length) return toast.error('Dos cajas tienen el mismo código');
-        // cash se guarda entero: se conserva la impresora y lo demás que ya tenía
+        // Solo lo de esta pestaña: el servidor conserva la impresora
         return saveSettings(
-            { cash: { printing: { mode: 'html', printerName: '' }, ...(profile?.cash || {}), ...cash, registers: cash.registers.map(({ _key, ...r }) => r) } },
+            { cash: { ...cash, registers: cash.registers.map(({ _key, _saved, ...r }) => r) } },
             { onSaved, onDone: markSaved }
         );
     };
@@ -97,8 +97,8 @@ const RegistersTab = ({ profile, canEdit, onSaved, setDirty }) => {
                                         regs[idx] = { ...regs[idx], id: e.target.value };
                                         setRegisters(regs);
                                     }}
-                                    disabled={!isMasterUser || savedIds.has(r.id)}
-                                    title={savedIds.has(r.id) ? 'El código de una caja guardada no se puede cambiar' : undefined}
+                                    disabled={!isMasterUser || r._saved}
+                                    title={r._saved ? 'El código de una caja guardada no se puede cambiar' : undefined}
                                 />
                                 <input aria-label="Nombre de la terminal"
                                     className="input-base md:col-span-2"

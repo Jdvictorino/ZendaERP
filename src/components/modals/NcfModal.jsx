@@ -56,20 +56,19 @@ const NcfModal = ({ companyProfile, onClose, onSave, isMasterUser }) => {
     };
 
     const handleSaveChanges = async () => {
-        const promise = onSave(sequences);
-        await toast.promise(promise, {
+        // Un solo aviso; con error el modal sigue abierto y muestra el mensaje del servidor
+        await toast.promise(onSave(sequences), {
             loading: 'Guardando secuencias...',
-            success: () => { playSuccessSound(); return '¡Secuencias guardadas!'; },
-            error: () => { playErrorSound(); return 'No se pudo guardar.'; }
-        });
-        onClose();
+            success: () => { playSuccessSound(); onClose(); return '¡Secuencias guardadas!'; },
+            error: (e) => { playErrorSound(); return e?.message || 'No se pudo guardar.'; }
+        }).catch(() => {});
     };
 
     return (
         <div className="fixed inset-0 modal-backdrop flex items-center justify-center z-50 p-4">
             <div className="modal-panel p-6 w-full max-w-4xl max-h-[90vh] flex flex-col">
                 <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-4 gap-2">
-                    <h3 className="text-lg font-semibold text-ink">Gestionar Secuencias de NCF</h3>
+                    <h3 className="text-lg font-semibold text-ink">Gestionar secuencias de NCF</h3>
                     <button onClick={onClose}  aria-label="Cerrar" className="modal-close"><X size={18} /></button>
                 </div>
                 
@@ -123,7 +122,7 @@ const NcfModal = ({ companyProfile, onClose, onSave, isMasterUser }) => {
                     <Button type="button" variant="secondary" onClick={onClose}>Cerrar</Button>
                     {isMasterUser && (
                        <Button type="button" onClick={handleSaveChanges} className="flex items-center gap-2">
-                           <Save size={18}/> Guardar Cambios
+                           <Save size={18}/> Guardar cambios
                        </Button>
                     )}
                 </div>

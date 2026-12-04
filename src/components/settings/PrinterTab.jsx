@@ -13,7 +13,7 @@ const pick = (p) => ({ mode: 'html', printerName: '', ...(p.cash?.printing || {}
 const readDevice = () => { try { return localStorage.getItem(DEVICE_PRINTER_KEY) || ''; } catch { return ''; } };
 
 // Lista de impresoras del sistema si la app las da; si no, texto libre
-const PrinterField = ({ label, value, onChange, disabled, systemPrinters, emptyLabel }) => (
+const PrinterField = ({ label, value, onChange, disabled, systemPrinters, emptyLabel, hint }) => (
     <div>
         <label className="block text-slate-700 text-sm font-medium mb-1 dark:text-slate-300">{label}</label>
         {systemPrinters.length > 0 ? (
@@ -25,6 +25,7 @@ const PrinterField = ({ label, value, onChange, disabled, systemPrinters, emptyL
             <input aria-label={label} className="input-base" value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}
                 placeholder="Introduce el nombre exacto de la impresora térmica" />
         )}
+        {hint && <p className="text-xs text-ink-muted mt-1">{hint}</p>}
     </div>
 );
 
@@ -43,12 +44,11 @@ const PrinterTab = ({ profile, canEdit, onSaved, setDirty }) => {
     // La impresora de este equipo es solo de este equipo (localStorage): no pide permisos. Vacía = usar la de la empresa.
     const save = async () => {
         try { localStorage.setItem(DEVICE_PRINTER_KEY, device.trim()); } catch { /* sin storage */ }
-        if (!isMasterUser) { markSaved(); toast.success('Impresora de este equipo guardada'); return; }
-        // cash se guarda entero: se conservan las cajas y la tolerancia
-        await saveSettings(
-            { cash: { tolerance: 0, requireSupervisorBeyondTolerance: true, registers: [], ...(profile?.cash || {}), printing } },
-            { onSaved, onDone: markSaved }
-        );
+        // Solo printing: el servidor lo completa con las cajas guardadas. Sin cambios de empresa no hay PUT.
+        if (!isMasterUser || JSON.stringify(printing) === JSON.stringify(pick(profile || {}))) {
+            markSaved(); toast.success('Impresora de este equipo guardada'); return;
+        }
+        await saveSettings({ cash: { printing } }, { onSaved, onDone: markSaved });
     };
 
     return (
@@ -74,7 +74,7 @@ const PrinterTab = ({ profile, canEdit, onSaved, setDirty }) => {
                     </div>
 
                     <PrinterField label="Impresora de este equipo" value={device} systemPrinters={systemPrinters}
-                        emptyLabel="-- Usar la de la empresa --"
+                        emptyLabel="-- Usar la de la empresa --" hint="Esta opción se guarda solo en este equipo"
                         onChange={(v) => { setDevice(v); setDirty?.(true); }} />
 
                     <PrinterField label="Impresora predeterminada de la empresa" value={printing.printerName || ''} systemPrinters={systemPrinters}

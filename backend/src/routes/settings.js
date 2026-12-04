@@ -33,6 +33,9 @@ export const companyUpdateData = (body) => {
   };
 };
 
+// cash se completa con lo guardado: guardar la impresora no pisa las cajas ni la tolerancia, y al revés
+export const mergeCash = (current, incoming) => ({ ...(current || {}), ...(incoming || {}) });
+
 const router = express.Router();
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const prisma = new PrismaClient();
@@ -231,7 +234,7 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       newSettings.bankDetails = bankDetails;
     }
     if (cash !== undefined) {
-      newSettings.cash = cash;
+      newSettings.cash = mergeCash(currentSettings.cash, cash);
     }
     if (pricing !== undefined) {
       newSettings.pricing = pricing;
@@ -302,6 +305,7 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       }
     });
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
     console.error('Error updating settings:', error);
     res.status(500).json({ error: 'Error al actualizar configuraciones' });
   }
