@@ -114,6 +114,11 @@ describe('takeStock con lotes', () => {
     expect(tx.product.findFirst).not.toHaveBeenCalled();
     expect(tx.$queryRaw).not.toHaveBeenCalled();
   });
+  it('usa el today que se le pasa (uno por documento): antes del 01/12 el lote B todavía se vende', async () => {
+    const tx = lotTx();
+    expect(await takeStock(tx, { warehouseId: 'pri', productId: 'p1', quantity: 6, today: '2026-11-30' }))
+      .toEqual([{ lotId: null, quantity: 2 }, { lotId: 'B', quantity: 4 }]);
+  });
   it('producto sin lotes: una sola fila "Sin lote", como siempre', async () => {
     const tx = lotTx({ tracksLots: false });
     expect(await takeStock(tx, { warehouseId: 'pri', productId: 'p1', quantity: 2 })).toEqual([{ lotId: null, quantity: 2 }]);
@@ -167,7 +172,12 @@ describe('findOrCreateLot', () => {
     await expect(findOrCreateLot(tx, { companyId: 'c1', productId: 'p1', code: 'A-01', expiresAt: '2027-01-15' }))
       .rejects.toMatchObject({ status: 409, message: 'El lote A-01 ya existe con vencimiento 09/12/2026' });
   });
-  it.each([[{ code: '', expiresAt: '2026-12-09' }], [{ code: 'A', expiresAt: '2026-02-30' }], [{ code: 'A', expiresAt: 'mañana' }], [{ code: 'A' }]])('rechaza %j', async (input) => {
+  it.each([
+    [{ code: '', expiresAt: '2026-12-09' }], [{ code: 'A', expiresAt: '2026-02-30' }], [{ code: 'A', expiresAt: 'mañana' }], [{ code: 'A' }],
+    // fechas que darían RangeError en toISOString (500) y años antes de 1900
+    [{ code: 'A', expiresAt: '2026-13-01' }], [{ code: 'A', expiresAt: '2026-12-32' }], [{ code: 'A', expiresAt: '2026-00-10' }],
+    [{ code: 'A', expiresAt: '1899-12-31' }], [{ code: 'A', expiresAt: '0026-12-09' }],
+  ])('rechaza %j', async (input) => {
     const tx = lotTxFor(null);
     await expect(findOrCreateLot(tx, { companyId: 'c1', productId: 'p1', ...input })).rejects.toMatchObject({ status: 400 });
     expect(tx.$executeRaw).not.toHaveBeenCalled();

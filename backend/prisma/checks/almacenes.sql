@@ -1,4 +1,5 @@
 -- Comprobación de los disparadores de almacenes (migración 20261203000000_almacenes).
+-- Desde 20261205000000_lotes el único es (warehouseId, productId, variantId, lotId) NULLS NOT DISTINCT, y es el que usa addStock.
 -- Correr contra una base DESECHABLE con todas las migraciones aplicadas:
 --   psql -v ON_ERROR_STOP=1 -f backend/prisma/checks/almacenes.sql "$DATABASE_URL"
 -- Crea sus propios datos dentro de una transacción y la deshace al final (ROLLBACK). Imprime "OK almacenes".
@@ -59,16 +60,16 @@ BEGIN
   -- 2. Sumar con el mismo INSERT … ON CONFLICT de warehouseStock.addStock, en dos almacenes
   INSERT INTO "warehouse_stock" ("id", "warehouseId", "productId", "variantId", "quantity", "updatedAt")
     VALUES (gen_random_uuid()::text, w1, pa, NULL, 5, now())
-    ON CONFLICT ("warehouseId", "productId") WHERE "variantId" IS NULL
+    ON CONFLICT ("warehouseId", "productId", "variantId", "lotId")
     DO UPDATE SET "quantity" = "warehouse_stock"."quantity" + EXCLUDED."quantity", "updatedAt" = now();
   INSERT INTO "warehouse_stock" ("id", "warehouseId", "productId", "variantId", "quantity", "updatedAt")
     VALUES (gen_random_uuid()::text, w2, pa, NULL, 2, now())
-    ON CONFLICT ("warehouseId", "productId") WHERE "variantId" IS NULL
+    ON CONFLICT ("warehouseId", "productId", "variantId", "lotId")
     DO UPDATE SET "quantity" = "warehouse_stock"."quantity" + EXCLUDED."quantity", "updatedAt" = now();
   -- choca con la fila de w1: suma (con un double, como lo manda Prisma)
   INSERT INTO "warehouse_stock" ("id", "warehouseId", "productId", "variantId", "quantity", "updatedAt")
     VALUES (gen_random_uuid()::text, w1, pa, NULL, 1.5::float8, now())
-    ON CONFLICT ("warehouseId", "productId") WHERE "variantId" IS NULL
+    ON CONFLICT ("warehouseId", "productId", "variantId", "lotId")
     DO UPDATE SET "quantity" = "warehouse_stock"."quantity" + EXCLUDED."quantity", "updatedAt" = now();
   SELECT COUNT(*) INTO n FROM "warehouse_stock" WHERE "warehouseId" = w1 AND "productId" = pa AND "variantId" IS NULL;
   IF n <> 1 THEN RAISE EXCEPTION 'FALLO 2: ON CONFLICT creó % filas en vez de 1', n; END IF;
@@ -77,11 +78,11 @@ BEGIN
   -- Variante en dos almacenes: suma a la variante, no al producto
   INSERT INTO "warehouse_stock" ("id", "warehouseId", "productId", "variantId", "quantity", "updatedAt")
     VALUES (gen_random_uuid()::text, w1, pa, va, 4, now())
-    ON CONFLICT ("warehouseId", "variantId") WHERE "variantId" IS NOT NULL
+    ON CONFLICT ("warehouseId", "productId", "variantId", "lotId")
     DO UPDATE SET "quantity" = "warehouse_stock"."quantity" + EXCLUDED."quantity", "updatedAt" = now();
   INSERT INTO "warehouse_stock" ("id", "warehouseId", "productId", "variantId", "quantity", "updatedAt")
     VALUES (gen_random_uuid()::text, w2, pa, va, 1, now())
-    ON CONFLICT ("warehouseId", "variantId") WHERE "variantId" IS NOT NULL
+    ON CONFLICT ("warehouseId", "productId", "variantId", "lotId")
     DO UPDATE SET "quantity" = "warehouse_stock"."quantity" + EXCLUDED."quantity", "updatedAt" = now();
   IF (SELECT "stock" FROM "product_variants" WHERE "id" = va) <> 5 THEN RAISE EXCEPTION 'FALLO 2: variante debía quedar en 5'; END IF;
   IF (SELECT "stock" FROM "products" WHERE "id" = pa) <> 8.5 THEN RAISE EXCEPTION 'FALLO 2: la variante cambió el total del producto'; END IF;
@@ -91,13 +92,13 @@ BEGIN
   UPDATE "warehouse_stock" SET "quantity" = "quantity" - 100 WHERE "warehouseId" = w1 AND "productId" = pa AND "variantId" IS NULL AND "quantity" >= 100;
   IF (SELECT "stock" FROM "products" WHERE "id" = pa) <> 6.5 THEN RAISE EXCEPTION 'FALLO 2: producto debía quedar en 6.5 tras restar'; END IF;
 
-  -- Únicos parciales: una segunda fila sin variante en el mismo almacén choca
+  -- Único: una segunda fila sin variante (y sin lote) en el mismo almacén choca
   ok := false;
   BEGIN
     INSERT INTO "warehouse_stock" ("id", "warehouseId", "productId", "quantity", "updatedAt") VALUES (gen_random_uuid()::text, w1, pa, 1, now());
   EXCEPTION WHEN unique_violation THEN ok := true;
   END;
-  IF NOT ok THEN RAISE EXCEPTION 'FALLO 2: el único parcial (warehouseId, productId) WHERE variantId IS NULL no rechazó el duplicado'; END IF;
+  IF NOT ok THEN RAISE EXCEPTION 'FALLO 2: el único (warehouseId, productId, variantId, lotId) no rechazó el duplicado sin variante'; END IF;
 
   -- Cambio de destino en un UPDATE: la fila (w1, variante) pasa a Plato sin variante
   UPDATE "warehouse_stock" SET "productId" = pb, "variantId" = NULL WHERE "warehouseId" = w1 AND "variantId" = va;

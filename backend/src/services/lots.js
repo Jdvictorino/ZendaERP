@@ -35,7 +35,12 @@ export function planLotTake(rows, quantity, today) {
   return { takes, expiredQty };
 }
 
-const validDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && ymd(new Date(`${s}T00:00:00Z`)) === s;
+// 'AAAA-MM-DD' de un día que existe (2026-02-30 no) y desde 1900. Una fecha inválida da false, no un RangeError (500).
+function validDate(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s) || s < '1900') return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
 
 // Un solo INSERT … ON CONFLICT DO NOTHING (un create que choca abortaría la transacción) y luego se lee el lote.
 export async function findOrCreateLot(tx, { companyId, productId, variantId = null, code, expiresAt }) {

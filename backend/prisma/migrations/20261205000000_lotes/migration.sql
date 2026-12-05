@@ -29,6 +29,9 @@ CREATE INDEX "lots_companyId_expiresAt_idx" ON "lots"("companyId", "expiresAt");
 DROP INDEX "warehouse_stock_warehouseId_productId_key";
 DROP INDEX "warehouse_stock_warehouseId_variantId_key";
 CREATE UNIQUE INDEX "warehouse_stock_unique_key" ON "warehouse_stock"("warehouseId", "productId", "variantId", "lotId") NULLS NOT DISTINCT;
+-- Conteo: una línea por lote (NULL = sin variante / "Sin lote"). Las líneas ya son únicas por producto o variante.
+DROP INDEX "inventory_count_lines_countId_productId_variantId_key";
+CREATE UNIQUE INDEX "inventory_count_lines_countId_productId_variantId_lotId_key" ON "inventory_count_lines"("countId", "productId", "variantId", "lotId") NULLS NOT DISTINCT;
 
 -- AddForeignKey
 ALTER TABLE "lots" ADD CONSTRAINT "lots_productId_fkey" FOREIGN KEY ("productId") REFERENCES "products"("id") ON DELETE CASCADE ON UPDATE CASCADE;

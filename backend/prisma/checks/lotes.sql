@@ -12,6 +12,7 @@ DECLARE
   w2 TEXT := gen_random_uuid()::text;
   pl TEXT := gen_random_uuid()::text;
   va TEXT := gen_random_uuid()::text;
+  ic TEXT := gen_random_uuid()::text;
   la TEXT;
   lb TEXT;
   lv TEXT;
@@ -29,6 +30,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
                  WHERE c.relname = 'lots_productId_variantId_code_key' AND i.indisunique AND i.indnullsnotdistinct) THEN
     RAISE EXCEPTION 'FALLO 0: lots_productId_variantId_code_key no es único NULLS NOT DISTINCT';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'inventory_count_lines_countId_productId_variantId_key')
+     OR NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+                    WHERE c.relname = 'inventory_count_lines_countId_productId_variantId_lotId_key' AND i.indisunique AND i.indnullsnotdistinct) THEN
+    RAISE EXCEPTION 'FALLO 0: el único de las líneas de conteo no es (countId, productId, variantId, lotId) NULLS NOT DISTINCT';
   END IF;
 
   -- Datos de prueba: empresa con dos almacenes, producto con lotes y una variante
@@ -110,6 +116,24 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN ok := true;
   END;
   IF NOT ok THEN RAISE EXCEPTION 'FALLO 4: se aceptó una segunda fila del lote A'; END IF;
+
+  -- 4b. Conteo: una línea por lote del mismo producto; repetir el lote o "Sin lote" choca (NULLS NOT DISTINCT)
+  INSERT INTO "inventory_counts" ("id", "companyId", "number", "name", "scope", "updatedAt") VALUES (ic, co, 1, 'Conteo lotes', '{"type":"todos"}', CURRENT_TIMESTAMP);
+  INSERT INTO "inventory_count_lines" ("id", "countId", "productId", "variantId", "lotId") VALUES
+    (gen_random_uuid()::text, ic, pl, NULL, la), (gen_random_uuid()::text, ic, pl, NULL, lb), (gen_random_uuid()::text, ic, pl, NULL, NULL),
+    (gen_random_uuid()::text, ic, pl, va, lv), (gen_random_uuid()::text, ic, pl, va, NULL);
+  ok := false;
+  BEGIN
+    INSERT INTO "inventory_count_lines" ("id", "countId", "productId", "lotId") VALUES (gen_random_uuid()::text, ic, pl, la);
+  EXCEPTION WHEN unique_violation THEN ok := true;
+  END;
+  IF NOT ok THEN RAISE EXCEPTION 'FALLO 4b: se aceptó una segunda línea de conteo del lote A'; END IF;
+  ok := false;
+  BEGIN
+    INSERT INTO "inventory_count_lines" ("id", "countId", "productId", "variantId") VALUES (gen_random_uuid()::text, ic, pl, va);
+  EXCEPTION WHEN unique_violation THEN ok := true;
+  END;
+  IF NOT ok THEN RAISE EXCEPTION 'FALLO 4b: se aceptó una segunda línea "Sin lote" de la variante'; END IF;
 
   -- 5. La lectura con bloqueo del reparto (warehouseStock.takeLots): filas de w1 sin variante, con su lote
   SELECT COUNT(*) INTO n FROM (

@@ -75,9 +75,9 @@ Que un negocio que vende productos con fecha de vencimiento (farmacia, colmado, 
 Migración `20261205000000_lotes`:
 - columna `products."tracksLots" BOOLEAN NOT NULL DEFAULT false`;
 - tabla `lots` (`id`, `companyId`, `productId` CASCADE, `variantId?` CASCADE, `code`, `expiresAt DATE`, `createdAt`), única por `(productId, variantId, code)` con `NULLS NOT DISTINCT`, con índice `(companyId, expiresAt)`;
-- en `warehouse_stock`, columna `"lotId"` (FK a `lots`, RESTRICT); se quitan los dos índices únicos parciales y se crea el único `(warehouseId, productId, variantId, lotId) NULLS NOT DISTINCT`;
+- en `warehouse_stock`, columna `"lotId"` (FK a `lots`, NO ACTION: como en almacenes, se revisa al final de la sentencia y el borrado en cascada de un producto o una empresa no choca); se quitan los dos índices únicos parciales y se crea el único `(warehouseId, productId, variantId, lotId) NULLS NOT DISTINCT`;
 - columnas JSON opcionales `invoice_items."lots"` y `stock_transfer_lines."lots"`;
-- columna `inventory_count_lines."lotId"` opcional;
+- columna `inventory_count_lines."lotId"` opcional (FK a `lots`, CASCADE); se quita el único `(countId, productId, variantId)` y se crea `(countId, productId, variantId, lotId) NULLS NOT DISTINCT` (una línea por lote);
 - en settings, `inventory.expiryWarningDays` (JSON, sin migración).
 
 ## Qué queda a quien construye

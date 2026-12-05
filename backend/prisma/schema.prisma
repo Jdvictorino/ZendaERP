@@ -383,7 +383,9 @@ model InventoryCountLine {
   lotId       String?
   lot         Lot?            @relation(fields: [lotId], references: [id], onDelete: Cascade)
 
-  @@unique([countId, productId, variantId])
+  // Único NULLS NOT DISTINCT en el SQL (migración 20261205000000_lotes), por eso va como @@index: una línea por lote.
+  // Nunca aceptar una migración de drift de prisma migrate dev: borraría ese único.
+  @@index([countId, productId, variantId, lotId], map: "inventory_count_lines_countId_productId_variantId_lotId_key")
   @@index([productId])
   @@map("inventory_count_lines")
 }
