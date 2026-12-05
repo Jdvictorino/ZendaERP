@@ -17,6 +17,7 @@ import { requireApproval } from '../services/approvals.js';
 import { readLineCost } from '../services/saleCost.js';
 import { kitCost, kitRestoreLines, planSaleTakes } from '../services/kits.js';
 import { addStock, defaultWarehouse, resolveWarehouse, takeStock as takeWarehouseStock } from '../services/warehouseStock.js';
+import { hoyRD, lotEntries, lotsToStore, restoreAllocation } from '../services/lots.js';
 import { priceInvoiceLines } from '../services/invoiceAmounts.js';
 import { discountedAmounts } from '../services/ecfXmlBuilder.js';
 import { isTaxExempt, todayRD, voucherError } from '../services/tax.js';
@@ -39,8 +40,9 @@ const canManageInvoices = (user) => !!user?.isAdmin || ['admin', 'manager'].incl
 
 // Descuenta del almacén (en unidad base) la existencia del producto, o de la variante si la línea es de una variante.
 // El servicio no mira la empresa: quien llama ya validó las líneas contra los productos de la empresa (validateInvoiceLines).
-export const takeStock = (tx, warehouseId, { productId, variantId = null, quantity: sold, packagingFactor = 1 }) =>
-  takeWarehouseStock(tx, { warehouseId, productId, variantId, quantity: baseQuantity({ quantity: sold, factor: packagingFactor }) });
+// Devuelve el reparto por lote [{ lotId, quantity }]; `today` (hoyRD de la factura) es el mismo para todas las líneas.
+export const takeStock = (tx, warehouseId, { productId, variantId = null, quantity: sold, packagingFactor = 1 }, today) =>
+  takeWarehouseStock(tx, { warehouseId, productId, variantId, quantity: baseQuantity({ quantity: sold, factor: packagingFactor }), ...(today && { today }) });
 
 // Comprobante de una nota: el mismo tipo de la factura que modifica. Una factura electrónica se modifica con e-CF
 // (E34/E33); una en papel (B01/B02) con B04/B03, o con e-CF si la empresa ya emite electrónicos y no tiene esa
@@ -56,7 +58,8 @@ export function noteVoucher(invoice, company, paperCode) {
 // de la factura; las facturas anteriores a los almacenes (sin almacén) vuelven al Principal.
 export async function restoreStock(tx, invoice, userId, reason, referenceType, referenceId = invoice.id) {
   // Una línea de kit vuelve a sus componentes según la foto de la venta; item.quantity ya es lo que se devuelve ahora
-  const lines = invoice.items.flatMap((i) => kitRestoreLines(i, i.quantity)).filter((i) => i.productId);
+  // (cada línea lleva sus `lots` para devolver al lote del que salió)
+  const lines = invoice.items.flatMap((i) => kitRestoreLines(i, i.quantity).map((l) => ({ ...l, lots: i.lots }))).filter((i) => i.productId);
   if (!lines.length) return;
   const warehouseId = invoice.warehouseId ?? (await defaultWarehouse(tx, invoice.companyId)).id;
   // Si el producto/variante se borró después de la venta (p. ej. un componente de kit), se salta sin error
@@ -68,7 +71,9 @@ export async function restoreStock(tx, invoice, userId, reason, referenceType, r
   for (const item of lines) {
     if (!alive.has(item.productId) || (item.variantId && !alive.has(item.variantId))) continue;
     const quantity = baseQuantity({ quantity: item.quantity, factor: item.packagingFactor ?? 1 });
-    await addStock(tx, { warehouseId, productId: item.productId, variantId: item.variantId ?? null, quantity });
+    for (const a of restoreAllocation(item.lots, item.productId, item.variantId ?? null, quantity)) {
+      await addStock(tx, { warehouseId, productId: item.productId, variantId: item.variantId ?? null, lotId: a.lotId, quantity: a.quantity });
+    }
     await tx.inventoryLog.create({ data: { productId: item.productId, userId, type: 'entrada', quantity, reason, referenceId, referenceType } });
   }
 }
@@ -355,13 +360,17 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
 
       // Primero se descuenta la existencia y luego se lee el costo: así una recepción simultánea no deja un costo viejo
       const costs = [];
+      const lotsByLine = [];
+      const today = hoyRD();
       for (const [n, item] of data.items.entries()) {
+        const entries = [];
         for (const take of sale.plans[n].takes) {
-          try { await takeStock(tx, warehouse.id, take); } catch (e) {
+          try { entries.push(...lotEntries(take, await takeStock(tx, warehouse.id, take, today))); } catch (e) {
             if (sale.plans[n].kitName && e.status === 409) e.message = `${e.message} Es componente del kit "${sale.plans[n].kitName}".`;
             throw e;
           }
         }
+        lotsByLine.push(lotsToStore(entries));
         if (sale.plans[n].kitName) {
           const byComponent = {};
           for (const c of sale.plans[n].snapshot) byComponent[c.componentId] = await readLineCost(tx, req.companyId, { productId: c.componentId });
@@ -399,6 +408,7 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
               ...i,
               costPrice: costs[n],
               kitComponents: sale.plans[n].snapshot ?? undefined,
+              lots: lotsByLine[n],
               customizationNotes: i.customizationNotes || null,
               customImageUrls: i.customImageUrls || [],
               variantInfo: i.variantInfo || null

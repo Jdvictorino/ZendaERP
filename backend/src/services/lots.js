@@ -56,3 +56,25 @@ export async function findOrCreateLot(tx, { companyId, productId, variantId = nu
   }
   return lot;
 }
+
+// Entradas de InvoiceItem.lots que salen de un descuento: [{ productId, variantId, lotId, quantity }]
+export const lotEntries = (take, allocation) =>
+  allocation.map((a) => ({ productId: take.productId, variantId: take.variantId ?? null, lotId: a.lotId, quantity: a.quantity }));
+
+// Lo que se guarda en la línea: solo si algo salió de un lote (sin lotes, la línea queda como siempre)
+export const lotsToStore = (entries) => (entries.some((e) => e.lotId) ? entries : undefined);
+
+// A qué lotes vuelve `quantity` (base) de un producto/variante de una línea: proporcional a lo que salió de cada lote.
+// El resto del redondeo va al último para que la suma sea exacta. Sin `lots` (línea vieja) o sin entradas: "Sin lote".
+export function restoreAllocation(lots, productId, variantId, quantity) {
+  const mine = (Array.isArray(lots) ? lots : []).filter((e) => e.productId === productId && (e.variantId ?? null) === (variantId ?? null) && Number(e.quantity) > 0);
+  const total = roundQty(mine.reduce((s, e) => s + Number(e.quantity), 0));
+  if (!mine.length) return [{ lotId: null, quantity }];
+  let left = roundQty(quantity);
+  const out = mine.map((e, i) => {
+    const q = i === mine.length - 1 ? left : roundQty(Math.min(left, (Number(e.quantity) * quantity) / total));
+    left = roundQty(left - q);
+    return { lotId: e.lotId ?? null, quantity: q };
+  });
+  return out.filter((a) => a.quantity > 0);
+}

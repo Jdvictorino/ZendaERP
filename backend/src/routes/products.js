@@ -8,7 +8,8 @@ import { assertSameCompany } from '../services/ownership.js';
 import { BASE_UNITS, quantityError, roundQty } from '../services/units.js';
 import { savePackagings, assertBarcodeNotInPackagings } from '../services/packagings.js';
 import { validateKit, kitAvailable } from '../services/kits.js';
-import { resolveWarehouse, resolveWarehouseOrNull, addStock, takeStock, setTotal, lockTotal } from '../services/warehouseStock.js';
+import { resolveWarehouse, resolveWarehouseOrNull, addStock, takeStock, setTotal, lockTotal, stockIn } from '../services/warehouseStock.js';
+import { hoyRD } from '../services/lots.js';
 import { branchScope, isLimited } from '../services/branchScope.js';
 import { branchStock } from '../services/branchStock.js';
 import { saveCategoryPrices, DEFAULT_CUSTOMER_CATEGORIES } from '../services/categoryPrices.js';
@@ -123,10 +124,9 @@ async function attachKits(products, warehouseId = null, whIds = null) {
     where: { kitId: { in: kitIds } },
     select: { kitId: true, componentId: true, quantity: true, component: { select: { name: true, stock: true, status: true } } }
   });
-  const whRows = warehouseId
-    ? await prisma.warehouseStock.findMany({ where: { warehouseId, variantId: null, productId: { in: [...new Set(rows.map((r) => r.componentId))] } }, select: { productId: true, quantity: true } })
-    : [];
-  const whQty = new Map(whRows.map((r) => [r.productId, Number(r.quantity)]));
+  // Disponible para vender: sin lotes vencidos y sumando las filas de cada lote
+  const compKeys = [...new Set(rows.map((r) => r.componentId))].map((productId) => ({ productId, variantId: null }));
+  const whQty = warehouseId ? await stockIn(prisma, warehouseId, compKeys, { saleable: true, today: hoyRD() }) : new Map();
   // Con vista de sucursal, la existencia de cada componente es la de sus almacenes
   const bRows = whIds
     ? await prisma.warehouseStock.findMany({ where: { warehouseId: { in: whIds }, variantId: null, productId: { in: [...new Set(rows.map((r) => r.componentId))] } }, select: { warehouseId: true, productId: true, variantId: true, quantity: true } })
@@ -137,7 +137,7 @@ async function attachKits(products, warehouseId = null, whIds = null) {
     const mine = rows.filter((r) => r.kitId === p.id);
     const components = mine.map((r) => ({ componentId: r.componentId, quantity: Number(r.quantity), name: r.component.name }));
     const stockById = Object.fromEntries(mine.map((r) => [r.componentId, r.component.status === 'active' ? (whIds ? (bQty.get(`${r.componentId}:`) ?? 0) : Number(r.component.stock)) : 0]));
-    const whById = Object.fromEntries(mine.map((r) => [r.componentId, r.component.status === 'active' ? (whQty.get(r.componentId) ?? 0) : 0]));
+    const whById = Object.fromEntries(mine.map((r) => [r.componentId, r.component.status === 'active' ? (whQty.get(`${r.componentId}:`) ?? 0) : 0]));
     return { ...p, components, available: kitAvailable(components, stockById), ...(warehouseId ? { warehouseAvailable: kitAvailable(components, whById) } : {}) };
   });
 }
@@ -287,11 +287,9 @@ router.get('/', async (req, res, next) => {
       prisma.product.count({ where })
     ]);
 
-    const rows = warehouse ? await prisma.warehouseStock.findMany({
-      where: { warehouseId: warehouse.id, productId: { in: products.map((p) => p.id) } },
-      select: { productId: true, variantId: true, quantity: true }
-    }) : [];
-    const qty = new Map(rows.map((r) => [`${r.productId}:${r.variantId || ''}`, Number(r.quantity)]));
+    // Disponible para vender: sin lotes vencidos, sumando las filas de cada lote
+    const keys = products.flatMap((p) => [{ productId: p.id, variantId: null }, ...p.variants.map((v) => ({ productId: p.id, variantId: v.id }))]);
+    const qty = warehouse ? await stockIn(prisma, warehouse.id, keys, { saleable: true, today: hoyRD() }) : new Map();
     const withWarehouse = (await withBranchStock(await attachKits(products, warehouse?.id ?? null, whIds), whIds)).map((p) => ({
       ...p,
       warehouseStock: qty.get(`${p.id}:`) ?? 0,
