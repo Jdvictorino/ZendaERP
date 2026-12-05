@@ -51,15 +51,15 @@ describe('resolveWarehouse', () => {
 });
 
 describe('addStock', () => {
-  it('un solo INSERT … ON CONFLICT contra el índice parcial correcto', async () => {
+  it('un solo INSERT … ON CONFLICT contra el único (almacén, producto, variante, lote)', async () => {
     const tx = fakeTx();
     await addStock(tx, { warehouseId: 'pri', productId: 'p1', quantity: 2 });
-    await addStock(tx, { warehouseId: 'pri', productId: 'p1', variantId: 'v1', quantity: 3 });
+    await addStock(tx, { warehouseId: 'pri', productId: 'p1', variantId: 'v1', lotId: 'L1', quantity: 3 });
     const [noVar, withVar] = tx.$executeRaw.mock.calls.map(([sql, ...vals]) => ({ sql: sql.join('?'), vals }));
-    expect(noVar.sql).toContain('ON CONFLICT ("warehouseId", "productId") WHERE "variantId" IS NULL');
-    expect(noVar.vals).toEqual(['pri', 'p1', 2]);
-    expect(withVar.sql).toContain('ON CONFLICT ("warehouseId", "variantId") WHERE "variantId" IS NOT NULL');
-    expect(withVar.vals).toEqual(['pri', 'p1', 'v1', 3]);
+    expect(noVar.sql).toMatch(/ON CONFLICT \("warehouseId", "productId", "variantId", "lotId"\)\s+DO UPDATE/);
+    expect(noVar.vals).toEqual(['pri', 'p1', null, null, 2]);
+    expect(withVar.sql).toBe(noVar.sql);
+    expect(withVar.vals).toEqual(['pri', 'p1', 'v1', 'L1', 3]);
   });
 });
 
@@ -68,7 +68,7 @@ describe('takeStock', () => {
     const tx = fakeTx();
     await takeStock(tx, { warehouseId: 'pri', productId: 'p1', quantity: 2, label: 'Taza' });
     expect(tx.warehouseStock.updateMany).toHaveBeenCalledWith({
-      where: { warehouseId: 'pri', productId: 'p1', variantId: null, quantity: { gte: 2 } },
+      where: { warehouseId: 'pri', productId: 'p1', variantId: null, lotId: null, quantity: { gte: 2 } },
       data: { quantity: { decrement: 2 } },
     });
   });
@@ -92,7 +92,7 @@ describe('moveStock', () => {
     const tx = fakeTx();
     await moveStock(tx, { fromId: 'pri', toId: 'sur', productId: 'p1', variantId: null, quantity: 4, label: 'Taza' });
     expect(tx.warehouseStock.updateMany.mock.calls[0][0].where.warehouseId).toBe('pri');
-    expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual(['sur', 'p1', 4]);
+    expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual(['sur', 'p1', null, null, 4]);
     expect(tx.warehouseStock.updateMany.mock.invocationCallOrder[0]).toBeLessThan(tx.$executeRaw.mock.invocationCallOrder[0]);
   });
   it('si la resta falla no suma', async () => {
@@ -174,7 +174,7 @@ describe('validaciones de entrada', () => {
   it('addStock convierte a número antes del SQL', async () => {
     const tx = fakeTx();
     await addStock(tx, { warehouseId: 'pri', productId: 'p1', quantity: '2.5' });
-    expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual(['pri', 'p1', 2.5]);
+    expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual(['pri', 'p1', null, null, 2.5]);
   });
   it.each([[0], [-3], ['x']])('takeStock rechaza cantidad %s', async (quantity) => {
     const tx = fakeTx();
@@ -198,7 +198,7 @@ describe('setTotal (ajuste manual al total)', () => {
   it('sube: suma la diferencia al almacén', async () => {
     const tx = fakeTx();
     await setTotal(tx, { warehouseId: 'pri', productId: 'p1', current: 4, target: 10 });
-    expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual(['pri', 'p1', 6]);
+    expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual(['pri', 'p1', null, null, 6]);
   });
   it('baja: resta la diferencia (takeStock)', async () => {
     const tx = fakeTx();
@@ -221,13 +221,15 @@ describe('revisión final', () => {
   it('takeStock sin existencia busca producto y variante dentro de la empresa del almacén', async () => {
     const tx = fakeTx({ updateCounts: [0] });
     await expect(takeStock(tx, { warehouseId: 'sur', productId: 'p1', variantId: 'v9', quantity: 1 })).rejects.toMatchObject({ status: 409 });
-    expect(tx.product.findFirst.mock.calls[0][0].where).toEqual({ id: 'p1', companyId: 'c1' });
+    // la primera búsqueda solo lee si controla lotes
+    expect(tx.product.findFirst.mock.calls[0][0]).toEqual({ where: { id: 'p1' }, select: { tracksLots: true } });
+    expect(tx.product.findFirst.mock.calls[1][0].where).toEqual({ id: 'p1', companyId: 'c1' });
     expect(tx.productVariant.findFirst.mock.calls[0][0].where).toEqual({ id: 'v9', productId: 'p1' });
   });
 
   it('takeStock con un producto de otra empresa no muestra su nombre', async () => {
     const tx = fakeTx({ updateCounts: [0] });
-    tx.product.findFirst.mockResolvedValueOnce(null);
+    tx.product.findFirst.mockResolvedValueOnce({ tracksLots: false }).mockResolvedValueOnce(null);
     await expect(takeStock(tx, { warehouseId: 'sur', productId: 'ajeno', quantity: 1 })).rejects.toMatchObject({ status: 409, message: 'Uno de los productos del pedido no existe.' });
   });
 
@@ -235,11 +237,11 @@ describe('revisión final', () => {
     const sqls = [];
     const tx = { $queryRaw: vi.fn(async (sql) => { sqls.push(sql.join('?')); return sqls.length === 2 ? [{ stock: '7.5' }] : []; }) };
     expect(await lockTotal(tx, { warehouseId: 'pri', productId: 'p1' })).toBe(7.5);
-    expect(sqls[0]).toMatch(/FROM "warehouse_stock".*"variantId" IS NULL FOR UPDATE/);
+    expect(sqls[0]).toMatch(/FROM "warehouse_stock".*"variantId" IS NULL ORDER BY id FOR UPDATE/);
     expect(sqls[1]).toMatch(/FROM products .*FOR UPDATE/);
     sqls.length = 0;
     expect(await lockTotal(tx, { warehouseId: 'pri', productId: 'p1', variantId: 'v1' })).toBe(7.5);
-    expect(sqls[0]).toMatch(/FROM "warehouse_stock".*"variantId" = \? FOR UPDATE/);
+    expect(sqls[0]).toMatch(/FROM "warehouse_stock".*"variantId" = \? ORDER BY id FOR UPDATE/);
     expect(sqls[1]).toMatch(/FROM product_variants .*FOR UPDATE/);
   });
 
