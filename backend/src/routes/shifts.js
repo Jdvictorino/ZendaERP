@@ -160,7 +160,7 @@ router.post('/open', authorize(...rolesFor('orders', 'finance-cash-shifts')), as
  * POST /api/shifts/:id/close
  * Cerrar turno
  */
-router.post('/:id/close', authorize(...rolesFor('orders', 'finance-cash-shifts')), async (req, res, next) => {
+router.post('/:id/close', authorize(...rolesFor('orders', 'finance-cash-shifts', 'salon-barber')), async (req, res, next) => {
   try {
     const { closingAmount, notes } = req.body;
 
@@ -170,6 +170,11 @@ router.post('/:id/close', authorize(...rolesFor('orders', 'finance-cash-shifts')
 
     if (!shift) {
       return res.status(404).json({ error: 'Turno no encontrado' });
+    }
+
+    // Un barbero solo cuadra su propio turno
+    if (req.user.role === 'barber' && shift.userId !== req.user.id) {
+      return res.status(403).json({ error: 'Solo puedes cerrar tu propio turno' });
     }
 
     if (shift.status !== 'open') {

@@ -10,6 +10,7 @@ import { DEFAULT_CUSTOMER_CATEGORIES, planCategoryChanges } from '../services/ca
 import { denyLimited } from '../services/branchScope.js';
 import { orderModeError } from '../services/orderModes.js';
 import { expiryWarningDays, validWarningDays } from '../services/lots.js';
+import { mergeSalon } from '../services/salon.js';
 
 
 // Columnas de la empresa que cambia el cuerpo: solo las claves presentes (un guardado parcial no borra el resto)
@@ -79,6 +80,7 @@ export const settingsFields = (settings) => ({
   availableOrderModes: settings.availableOrderModes || ['craft'],
   businessType: settings.businessType || 'otro',
   inventory: { expiryWarningDays: expiryWarningDays(settings) },
+  salon: { enabled: !!settings.salon?.enabled, barberOwnShift: !!settings.salon?.barberOwnShift },
   smtp: publicSettings({ smtp: settings.smtp }).smtp || { host: '', port: 587, secure: false, user: '', pass: '', from: '' },
 });
 
@@ -163,6 +165,7 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       withholdings,
       paymentTerms,
       inventory,
+      salon,
     } = req.body; // collectionReminders se ignora aquí: tiene su ruta propia (la app 1.1.20 manda todo el perfil)
 
     if (Array.isArray(customerCategories) && customerCategories.some((c) => !String(c ?? '').trim())) {
@@ -265,6 +268,9 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
     }
     if (inventory?.expiryWarningDays !== undefined) {
       newSettings.inventory = { ...currentSettings.inventory, expiryWarningDays: inventory.expiryWarningDays };
+    }
+    if (salon && typeof salon === 'object') {
+      newSettings.salon = mergeSalon(currentSettings.salon, salon);
     }
     if (smtp !== undefined) {
       newSettings.smtp = mergeSmtp(currentSettings.smtp, smtp);

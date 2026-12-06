@@ -84,6 +84,7 @@ model Company {
   alerts            Alert[]
   billingEvents     CompanyBillingEvent[]
   branches          Branch[]
+  staffPresence     StaffPresence[]
   warehouses        Warehouse[]
   stockTransfers    StockTransfer[]
 
@@ -133,6 +134,7 @@ model User {
   countLinesCounted    InventoryCountLine[]
   cashShifts           CashShift[]
   cashMovements        CashMovement[]
+  staffPresence        StaffPresence[]
   passwordResetTokens  PasswordResetToken[]
   transfersCreated     StockTransfer[]      @relation("TransferCreatedBy")
   transfersSent        StockTransfer[]      @relation("TransferSentBy")
@@ -1042,10 +1044,13 @@ model Branch {
   phone     String?
   isDefault Boolean  @default(false)
   isActive  Boolean  @default(true)
+  // QR de entrada de los barberos (se puede regenerar)
+  staffQrToken String @unique @default(dbgenerated("md5(gen_random_uuid()::text)"))
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   warehouses Warehouse[]
+  staffPresence  StaffPresence[]
   users          User[]
   invoices       Invoice[]
   cashShifts     CashShift[]
@@ -1055,6 +1060,23 @@ model Branch {
 
   @@index([companyId])
   @@map("branches")
+}
+
+// Entrada y salida de un barbero (checkOutAt nulo = presente). Único parcial (userId) WHERE checkOutAt IS NULL solo en el SQL.
+model StaffPresence {
+  id         String    @id @default(uuid())
+  companyId  String
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branchId   String
+  branch     Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  checkInAt  DateTime  @default(now()) @db.Timestamptz(3)
+  checkOutAt DateTime? @db.Timestamptz(3)
+  shiftId    String?
+
+  @@index([branchId, checkOutAt])
+  @@map("staff_presence")
 }
 
 // Únicos parciales solo en el SQL: un isDefault y un 'transito' por empresa (también un isDefault en branches).

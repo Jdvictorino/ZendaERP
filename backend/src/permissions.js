@@ -26,7 +26,8 @@ export const VIEW_PERMISSIONS = {
   users: ['admin'],
   offers: ['admin', 'manager'],
   'company-profile': ['admin', 'manager', 'supervisor', 'cashier', 'driver', 'accountant', 'viewer'],
-  settings: ['admin', 'manager']
+  settings: ['admin', 'manager'],
+  'salon-barber': ['barber']
 };
 
 export const rolesFor = (...views) => [...new Set(views.flatMap((v) => VIEW_PERMISSIONS[v] || []))];
