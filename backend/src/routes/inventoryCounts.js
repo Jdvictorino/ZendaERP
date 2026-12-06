@@ -5,7 +5,7 @@ import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { quantityError } from '../services/units.js';
 import { resolveWarehouse, defaultWarehouse, addStock, takeStock, stockIn } from '../services/warehouseStock.js';
-import { countLinesFor, overlapError, maskCount, reviewLines, planApply, splitCounted } from '../services/inventoryCounts.js';
+import { countLinesFor, keyOf, overlapError, maskCount, reviewLines, planApply, splitCounted } from '../services/inventoryCounts.js';
 import { denyLimited, branchScope, scopeWhere, assertInScope } from '../services/branchScope.js';
 
 const router = Router();
@@ -28,14 +28,21 @@ const createSchema = z.object({
 });
 
 const lineInclude = {
-  product: { select: { name: true, code: true, barcode: true, unit: true, allowFractions: true, costPrice: true } },
-  variant: { select: { name: true, barcode: true } }
+  product: { select: { name: true, code: true, barcode: true, unit: true, allowFractions: true, costPrice: true, tracksLots: true } },
+  variant: { select: { name: true, barcode: true } },
+  lot: { select: { code: true, expiresAt: true } }
+};
+
+// "Leche — Lote A1 (vence 05/01/2027)"; un producto con lotes sin lote queda "— Sin lote"
+const lotSuffix = (l) => {
+  if (l.lot) return ` — Lote ${l.lot.code}${l.lot.expiresAt ? ` (vence ${new Date(l.lot.expiresAt).toISOString().slice(0, 10).split('-').reverse().join('/')})` : ''}`;
+  return l.product.tracksLots ? ' — Sin lote' : '';
 };
 
 // Línea plana para la app; las cantidades de Prisma (Decimal) pasan a Number
 const flatLine = (l) => ({
-  id: l.id, productId: l.productId, variantId: l.variantId,
-  name: l.variant ? `${l.product.name} – ${l.variant.name}` : l.product.name,
+  id: l.id, productId: l.productId, variantId: l.variantId, lotId: l.lotId,
+  name: (l.variant ? `${l.product.name} – ${l.variant.name}` : l.product.name) + lotSuffix(l),
   productName: l.product.name, variantName: l.variant?.name || null,
   code: l.product.code, barcode: l.variant?.barcode || l.product.barcode, unit: l.product.unit,
   allowFractions: l.product.allowFractions,
@@ -111,17 +118,19 @@ router.post('/', authorize(...rolesFor('inventory-counts')), async (req, res, ne
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`inventoryCount:${req.companyId}`}))::text`;
       const products = await tx.product.findMany({
         where: { companyId: req.companyId, isKit: false },
-        select: { id: true, isKit: true, status: true, categoryId: true, variants: { select: { id: true } } }
+        select: { id: true, isKit: true, status: true, categoryId: true, tracksLots: true, variants: { select: { id: true } } }
       });
-      let newLines;
-      try { newLines = countLinesFor(products, data.scope); } catch (e) { throw bad(e.message); }
       const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
+      const tracked = products.filter((p) => p.tracksLots).map((p) => p.id);
+      const lotRows = tracked.length ? await tx.warehouseStock.findMany({ where: { warehouseId: warehouse.id, productId: { in: tracked }, quantity: { gt: 0 } }, select: { productId: true, variantId: true, lotId: true } }) : [];
+      let newLines;
+      try { newLines = countLinesFor(products, data.scope, lotRows); } catch (e) { throw bad(e.message); }
       // El solapamiento es por almacén: el mismo producto se puede contar en dos almacenes a la vez
       const open = await tx.inventoryCountLine.findMany({
         where: { count: { companyId: req.companyId, warehouseId: warehouse.id, status: { in: ['abierto', 'en_revision'] } } },
-        select: { productId: true, variantId: true, count: { select: { number: true } } }
+        select: { productId: true, variantId: true, lotId: true, count: { select: { number: true } } }
       });
-      const overlap = overlapError(newLines, open.map((l) => ({ productId: l.productId, variantId: l.variantId, countNumber: l.count.number })));
+      const overlap = overlapError(newLines, open.map((l) => ({ productId: l.productId, variantId: l.variantId, lotId: l.lotId, countNumber: l.count.number })));
       if (overlap) throw bad(overlap, 409);
       const { _max } = await tx.inventoryCount.aggregate({ where: { companyId: req.companyId }, _max: { number: true } });
       const made = await tx.inventoryCount.create({
@@ -152,8 +161,10 @@ router.patch('/:id/lines/:lineId', authorize(...rolesFor('inventory-counts')), a
         const owned = await tx.product.count({ where: { id: cur.productId, companyId: req.companyId } });
         if (!owned) throw bad('No se encontró la existencia del producto', 404);
         const warehouseId = count.warehouseId ?? (await defaultWarehouse(tx, req.companyId)).id;
-        const key = `${cur.productId}:${cur.variantId || ''}`;
-        const stock = (await stockIn(tx, warehouseId, [{ productId: cur.productId, variantId: cur.variantId }])).get(key);
+        // Con lotes: la existencia de esa fila (lote o "Sin lote"); sin lotes, la de siempre
+        const stock = cur.product.tracksLots
+          ? Number((await tx.warehouseStock.findFirst({ where: { warehouseId, productId: cur.productId, variantId: cur.variantId, lotId: cur.lotId }, select: { quantity: true } }))?.quantity ?? 0)
+          : (await stockIn(tx, warehouseId, [{ productId: cur.productId, variantId: cur.variantId }])).get(keyOf(cur));
         data = { countedQty, systemQty: stock, countedById: req.user.id, countedAt: new Date() };
       }
       return tx.inventoryCountLine.update({ where: { id: cur.id }, data, include: lineInclude });
@@ -190,18 +201,19 @@ router.post('/:id/apply', authorize(...staff), async (req, res, next) => {
       for (const p of await tx.product.findMany({ where: { id: { in: [...new Set(counted.map((l) => l.productId))] }, companyId: req.companyId }, select: { id: true, costPrice: true } })) cost[p.id] = Number(p.costPrice);
       if (counted.some((l) => !(l.productId in cost))) throw bad('Uno de los productos del conteo ya no existe.', 409);
       // Una fila faltante equivale a 0; el bloqueo es sobre las filas de warehouse_stock del almacén
-      const current = Object.fromEntries(changed.map((l) => [`${l.productId}:${l.variantId || ''}`, 0]));
-      const rows = await tx.$queryRaw`SELECT id, "productId", "variantId", quantity FROM warehouse_stock
+      const current = Object.fromEntries(changed.map((l) => [keyOf(l), 0]));
+      const rows = await tx.$queryRaw`SELECT id, "productId", "variantId", "lotId", quantity FROM warehouse_stock
         WHERE "warehouseId" = ${warehouseId} AND (("variantId" IS NULL AND "productId" = ANY(${productIds}::text[])) OR "variantId" = ANY(${variantIds}::text[]))
         ORDER BY id FOR UPDATE`;
-      for (const r of rows) current[`${r.productId}:${r.variantId || ''}`] = Number(r.quantity);
+      for (const r of rows) current[keyOf(r)] = Number(r.quantity);
       const lines = changed;
       let plan;
       try { plan = planApply(lines, current, cost); } catch (e) { throw bad(e.message); }
-      const byKey = Object.fromEntries(lines.map((l) => [`${l.productId}:${l.variantId || ''}`, l]));
+      const byKey = Object.fromEntries(lines.map((l) => [keyOf(l), l]));
       for (const u of plan.updates) {
-        const l = byKey[`${u.productId}:${u.variantId || ''}`];
-        const move = { warehouseId, productId: u.productId, variantId: u.variantId, quantity: Math.abs(u.difference), label: l.name };
+        const l = byKey[keyOf(u)];
+        // lotId explícito (aunque sea null): suma o saca de esa fila, también de un lote vencido
+        const move = { warehouseId, productId: u.productId, variantId: u.variantId, lotId: u.lotId ?? null, quantity: Math.abs(u.difference), label: l.name };
         if (u.difference > 0) await addStock(tx, move);
         else await takeStock(tx, move);
         await tx.inventoryLog.create({

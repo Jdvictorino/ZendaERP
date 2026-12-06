@@ -63,7 +63,7 @@ vi.mock('../backend/src/services/warehouseStock.js', () => ({ moveStock: moveSvc
 describe('enviar transferencia', async () => {
   const { default: router } = await import('../backend/src/routes/stockTransfers.js');
   const send = router.stack.find((l) => l.route?.path === '/:id/send' && l.route.methods.post).route.stack.at(-1).handle;
-  const saved = { id: 'tr1', number: 1, status: 'borrador', fromWarehouseId: 'a', toWarehouseId: 'b', lines: [{ productId: 'p1', variantId: null, quantity: '2', product: { name: 'Pan' } }] };
+  const saved = { id: 'tr1', number: 1, status: 'borrador', fromWarehouseId: 'a', toWarehouseId: 'b', lines: [{ id: 'l1', productId: 'p1', variantId: null, quantity: '2', product: { name: 'Pan' } }] };
   const setup = ({ warehouses = [W.a, W.b], products = [P.p1] } = {}) => Object.assign(tx, {
     $queryRaw: vi.fn(async () => [{ id: 'tr1' }]),
     stockTransfer: { findFirst: vi.fn(async () => saved), update: vi.fn(async () => ({ ...saved, status: 'enviada' })) },
@@ -92,5 +92,60 @@ describe('enviar transferencia', async () => {
     expect(next).not.toHaveBeenCalled();
     expect(moveSvc).toHaveBeenCalledWith(tx, expect.objectContaining({ fromId: 'a', toId: 't', productId: 'p1', quantity: 2 }));
     expect(res.json).toHaveBeenCalled();
+  });
+
+  it('con lotes guarda el reparto en la línea', async () => {
+    moveSvc.mockReset();
+    moveSvc.mockResolvedValueOnce([{ lotId: 'L1', quantity: 1 }, { lotId: 'L2', quantity: 1 }]);
+    setup();
+    tx.stockTransferLine = { update: vi.fn() };
+    await run();
+    expect(tx.stockTransferLine.update).toHaveBeenCalledWith({
+      where: { id: 'l1' },
+      data: { lots: [{ productId: 'p1', variantId: null, lotId: 'L1', quantity: 1 }, { productId: 'p1', variantId: null, lotId: 'L2', quantity: 1 }] },
+    });
+  });
+
+  it('sin lotes no toca la línea', async () => {
+    moveSvc.mockReset();
+    moveSvc.mockResolvedValueOnce([{ lotId: null, quantity: 2 }]);
+    setup();
+    tx.stockTransferLine = { update: vi.fn() };
+    await run();
+    expect(tx.stockTransferLine.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('recibir transferencia', async () => {
+  const { default: router } = await import('../backend/src/routes/stockTransfers.js');
+  const receive = router.stack.find((l) => l.route?.path === '/:id/receive' && l.route.methods.post).route.stack.at(-1).handle;
+  const line = (o) => ({ id: 'l1', productId: 'p1', variantId: null, quantity: '3', product: { name: 'Leche' }, ...o });
+  const run = async (lines) => {
+    const saved = { id: 'tr1', number: 1, status: 'enviada', fromWarehouseId: 'a', toWarehouseId: 'b', lines };
+    Object.assign(tx, {
+      $queryRaw: vi.fn(async () => [{ id: 'tr1' }]),
+      stockTransfer: { findFirst: vi.fn(async () => saved), update: vi.fn(async () => ({ ...saved, status: 'recibida' })) },
+      warehouse: { count: vi.fn(async () => 1) },
+      product: { findMany: vi.fn(async () => [{ id: 'p1' }]) },
+      inventoryLog: { create: vi.fn() },
+    });
+    moveSvc.mockReset();
+    const next = vi.fn();
+    await receive({ params: { id: 'tr1' }, companyId: 'c1', user: { id: 'u1' } }, { json: vi.fn() }, next);
+    expect(next).not.toHaveBeenCalled();
+  };
+
+  it('mueve cada entrada de lots al mismo lote, aunque venza en el tránsito', async () => {
+    await run([line({ lots: [{ productId: 'p1', variantId: null, lotId: 'LVENCIDO', quantity: 2 }, { productId: 'p1', variantId: null, lotId: null, quantity: 1 }] })]);
+    expect(moveSvc).toHaveBeenCalledTimes(2);
+    expect(moveSvc).toHaveBeenNthCalledWith(1, tx, expect.objectContaining({ fromId: 't', toId: 'b', productId: 'p1', lotId: 'LVENCIDO', quantity: 2 }));
+    expect(moveSvc).toHaveBeenNthCalledWith(2, tx, expect.objectContaining({ lotId: null, quantity: 1 }));
+  });
+
+  it('línea sin lots (enviada antes) se mueve como siempre', async () => {
+    await run([line()]);
+    expect(moveSvc).toHaveBeenCalledTimes(1);
+    expect(moveSvc.mock.calls[0][1].lotId).toBeUndefined();
+    expect(moveSvc.mock.calls[0][1].quantity).toBe(3);
   });
 });

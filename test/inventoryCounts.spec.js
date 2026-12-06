@@ -121,3 +121,34 @@ describe('splitCounted', () => {
     expect(r.changed.map((l) => [l.id, l.difference])).toEqual([[2, -1], [4, 0.25]]);
   });
 });
+
+describe('conteo por lote', () => {
+  const lot = (productId, variantId, lotId, quantity = 5) => ({ productId, variantId, lotId, quantity });
+  it('un producto con lotes da una línea por fila (incluida "Sin lote")', () => {
+    const r = countLinesFor([p('a', { tracksLots: true }), p('b')], { type: 'todos' }, [lot('a', null, 'L1'), lot('a', null, 'L2'), lot('a', null, null)]);
+    expect(r).toEqual([
+      { productId: 'a', variantId: null, lotId: 'L1' }, { productId: 'a', variantId: null, lotId: 'L2' }, { productId: 'a', variantId: null, lotId: null },
+      { productId: 'b', variantId: null },
+    ]);
+  });
+  it('por variante y sin existencia -> una línea "Sin lote"', () => {
+    const r = countLinesFor([p('a', { tracksLots: true, variants: [{ id: 'v1' }, { id: 'v2' }] })], { type: 'todos' }, [lot('a', 'v1', 'L1')]);
+    expect(r).toEqual([{ productId: 'a', variantId: 'v1', lotId: 'L1' }, { productId: 'a', variantId: 'v2', lotId: null }]);
+  });
+  it('overlapError distingue el lote', () => {
+    const nl = [{ productId: 'a', variantId: null, lotId: 'L1' }, { productId: 'a', variantId: null, lotId: 'L2' }];
+    expect(overlapError(nl, [{ productId: 'a', variantId: null, lotId: 'L3', countNumber: 2 }])).toBeNull();
+    expect(overlapError(nl, [{ productId: 'a', variantId: null, lotId: 'L2', countNumber: 2 }])).toBe('1 producto ya está en el Conteo #2');
+  });
+  it('planApply usa la existencia de cada lote y lo deja en la actualización', () => {
+    const l = (lotId, countedQty) => ({ productId: 'a', variantId: null, lotId, name: 'Leche', countedQty, systemQty: 5 });
+    const r = planApply([l('L2', 7), l('L1', 3), l(null, 5)], { 'a::L1': 5, 'a::L2': 6 }, { a: 1 });
+    expect(r.updates).toEqual([
+      { productId: 'a', variantId: null, lotId: 'L1', previous: 5, next: 3, difference: -2, unitCost: 1 },
+      { productId: 'a', variantId: null, lotId: 'L2', previous: 6, next: 8, difference: 2, unitCost: 1 },
+    ]);
+  });
+  it('planApply sin la fila de ese lote -> error', () => {
+    expect(() => planApply([{ productId: 'a', variantId: null, lotId: 'L1', name: 'Leche', countedQty: 1, systemQty: 5 }], { 'a:': 5 }, {})).toThrow('No se encontró la existencia de «Leche»');
+  });
+});

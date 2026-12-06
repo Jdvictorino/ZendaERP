@@ -2,16 +2,21 @@
 import { roundQty } from './units.js';
 import { round2 } from './tax.js';
 
-const keyOf = (l) => `${l.productId}:${l.variantId || ''}`;
+// producto:variante, y :lote si lo hay (un producto sin lotes queda como siempre)
+export const keyOf = (l) => `${l.productId}:${l.variantId || ''}${l.lotId ? `:${l.lotId}` : ''}`;
 
-export function countLinesFor(products, scope) {
+// lotRows: filas { productId, variantId, lotId } con existencia en el almacén; solo cuentan para productos con tracksLots.
+export function countLinesFor(products, scope, lotRows = []) {
   const out = [];
   for (const p of products) {
     if (p.isKit || p.status !== 'active') continue;
     if (scope.type === 'categoria' && p.categoryId !== scope.categoryId) continue;
     if (scope.type === 'productos' && !(scope.productIds || []).includes(p.id)) continue;
-    if (p.variants?.length) for (const v of p.variants) out.push({ productId: p.id, variantId: v.id });
-    else out.push({ productId: p.id, variantId: null });
+    for (const variantId of p.variants?.length ? p.variants.map((v) => v.id) : [null]) {
+      if (!p.tracksLots) { out.push({ productId: p.id, variantId }); continue; }
+      const rows = lotRows.filter((r) => r.productId === p.id && (r.variantId ?? null) === variantId);
+      for (const r of rows.length ? rows : [{ lotId: null }]) out.push({ productId: p.id, variantId, lotId: r.lotId ?? null });
+    }
   }
   if (!out.length) throw new Error('El conteo no tiene productos');
   return out;
@@ -65,7 +70,7 @@ export function planApply(lines, currentByKey, costByProduct) {
     if (!Number.isFinite(previous)) throw new Error(`No se encontró la existencia de «${l.name}»`);
     const next = roundQty(previous + difference);
     if (next < 0) throw new Error(`«${l.name}» quedaría en negativo; vuelve a contarlo`);
-    updates.push({ productId: l.productId, variantId: l.variantId || null, previous, next, difference, unitCost });
+    updates.push({ productId: l.productId, variantId: l.variantId || null, ...(l.lotId !== undefined && { lotId: l.lotId || null }), previous, next, difference, unitCost });
     rows.push({ value });
   }
   // Orden fijo: dos aplicaciones a la vez tocan los totales (por el disparador) en el mismo orden y no se traban
