@@ -1,0 +1,97 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { auth, salon, shifts } from '../../api/client.js';
+
+const BTN = 'w-full min-h-[44px] rounded-lg px-4 py-2 font-medium bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-60';
+const INPUT = 'w-full min-h-[44px] rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3';
+export const PAGE = 'min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 p-4 flex flex-col gap-4 max-w-md mx-auto';
+
+export const ErrorText = ({ children }) => children ? <p role="alert" className="text-red-600 dark:text-red-400">{children}</p> : null;
+
+export const LoginForm = ({ onDone, notice }) => {
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [error, setError] = useState('');
+    const submit = async (e) => {
+        e.preventDefault();
+        try { await auth.login(email, password); onDone(); } catch (err) { setError(err.message); }
+    };
+    return (
+        <form onSubmit={submit} className={PAGE}>
+            <h1 className="text-xl font-semibold">Entrar</h1>
+            {notice && <p>{notice}</p>}
+            <label className="flex flex-col gap-1">Correo
+                <input type="email" className={INPUT} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+            </label>
+            <label className="flex flex-col gap-1">Contraseña
+                <input type="password" className={INPUT} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+            </label>
+            <ErrorText>{error}</ErrorText>
+            <button type="submit" className={BTN}>Entrar</button>
+        </form>
+    );
+};
+
+// Salida: si hay turno propio abierto cuenta el efectivo, lo cierra y vuelve a marcar la salida
+export const CheckOut = ({ label = 'Salir', shiftId: knownShift, onDone }) => {
+    const [shiftId, setShiftId] = useState(knownShift || null);
+    const [counting, setCounting] = useState(false);
+    const [amount, setAmount] = useState('');
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+
+    const run = async (fn) => {
+        setBusy(true); setError('');
+        try { await fn(); onDone(); } catch (err) {
+            if (err.status === 409 && err.data?.shiftId) { setShiftId(err.data.shiftId); setCounting(true); } else setError(err.message);
+        } finally { setBusy(false); }
+    };
+    const start = () => (knownShift ? setCounting(true) : run(() => salon.checkOut()));
+    const close = (e) => {
+        e.preventDefault();
+        const closingAmount = Number(amount);
+        if (amount === '' || !(closingAmount >= 0)) return setError('Escribe el efectivo contado');
+        run(async () => { await shifts.close(shiftId, closingAmount); await salon.checkOut(); });
+    };
+
+    if (!counting) return <><ErrorText>{error}</ErrorText><button className={BTN} disabled={busy} onClick={start}>{label}</button></>;
+    return (
+        <form onSubmit={close} className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1">Efectivo contado
+                <input type="number" inputMode="decimal" min="0" step="0.01" className={INPUT} value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </label>
+            <ErrorText>{error}</ErrorText>
+            <button type="submit" className={BTN} disabled={busy}>Cerrar turno y salir</button>
+        </form>
+    );
+};
+
+const BarberView = () => {
+    const [authed, setAuthed] = useState(() => auth.isAuthenticated());
+    const [me, setMe] = useState(null);
+    const [error, setError] = useState('');
+    const load = useCallback(() => salon.me().then(setMe).catch((e) => setError(e.message)), []);
+    useEffect(() => { if (authed) load(); }, [authed, load]);
+
+    if (!authed) return <LoginForm onDone={() => setAuthed(true)} />;
+    if (error) return <div className={PAGE}><ErrorText>{error}</ErrorText></div>;
+    if (!me) return <div className={PAGE}><p>Cargando…</p></div>;
+
+    const name = auth.getCurrentUser()?.name;
+    const since = me.present && new Date(me.presence.checkInAt).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' });
+    return (
+        <div className={PAGE}>
+            {name && <h1 className="text-xl font-semibold">{name}</h1>}
+            {me.present ? (
+                <>
+                    <p className="text-lg">{me.branch?.name}</p>
+                    <p>Presente desde las {since}</p>
+                    {me.shift && <p>Tu turno de caja está abierto</p>}
+                    <p className="text-gray-600 dark:text-gray-400">Tu fila aparecerá aquí</p>
+                    <CheckOut shiftId={me.shift?.id} onDone={load} />
+                </>
+            ) : <p>No has marcado tu entrada. Escanea el código QR de tu estación</p>}
+        </div>
+    );
+};
+
+export default BarberView;

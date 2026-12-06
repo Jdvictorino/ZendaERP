@@ -36,6 +36,8 @@ import AccountingView from './views/AccountingViewSQL.jsx';
 import ShipmentsView from './views/ShipmentsViewSQL.jsx';
 import DeliveryConfirmView from './views/DeliveryConfirmViewSQL.jsx';
 import MobileScannerView from './views/MobileScannerView.jsx';
+import BarberView from './views/salon/BarberView.jsx';
+import StaffCheckInView from './views/salon/StaffCheckInView.jsx';
 import CompanyProfileView from './views/CompanyProfileViewSQL.jsx';
 import SettingsView from './views/SettingsViewSQL.jsx';
 import { confirmLeave } from './hooks/useUnsavedGuard.js';
@@ -72,6 +74,14 @@ export default function App() {
 
     if (typeof window !== 'undefined' && window.location.pathname === '/mobile-scanner') {
         return <MobileScannerView />;
+    }
+
+    // Páginas del barbero: antes del bloque por hostname, que mandaría admin.zendaerp.online al panel de la plataforma
+    if (typeof window !== 'undefined' && window.location.pathname === '/barbero') {
+        return <BarberView />;
+    }
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/entrada/')) {
+        return <StaffCheckInView />;
     }
 
     if (

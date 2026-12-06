@@ -290,6 +290,14 @@ export const users = {
   resetPassword: (id) => post(`/users/${id}/reset-password`)
 };
 
+export const salon = {
+  me: () => get('/salon/me'),
+  checkIn: (token) => post('/salon/check-in', { token }),
+  checkOut: () => post('/salon/check-out', {}),
+  presence: (branchId) => get('/salon/presence', { branchId }),
+  regenerateStaffQr: (branchId) => post(`/salon/branches/${branchId}/staff-qr`, {})
+};
+
 export const shifts = {
   list: (params) => get('/shifts', params),
   getCurrent: (registerId) => get('/shifts/current', { registerId }),
@@ -672,6 +680,7 @@ const api = {
   expenses,
   users,
   shifts,
+  salon,
   shipments,
   backup,
   offers,
