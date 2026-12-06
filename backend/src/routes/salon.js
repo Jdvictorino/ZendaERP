@@ -12,7 +12,7 @@ router.use(authenticate);
 const barber = authorize(...rolesFor('salon-barber'));
 const openPresence = (req) => prisma.staffPresence.findFirst({ where: { companyId: req.companyId, userId: req.user.id, checkOutAt: null } });
 const ownOpenShift = (req, tx = prisma) =>
-  tx.cashShift.findFirst({ where: { companyId: req.companyId, registerId: barberRegisterId(req.user.id), status: 'open' } });
+  tx.cashShift.findFirst({ where: { companyId: req.companyId, userId: req.user.id, registerId: barberRegisterId(req.user.id), status: 'open' } });
 const ownShiftOn = async (companyId) =>
   !!(await prisma.company.findUnique({ where: { id: companyId }, select: { settings: true } }))?.settings?.salon?.barberOwnShift;
 

@@ -110,6 +110,10 @@ Autorizado por: ${`${u?.firstName || ''} ${u?.lastName || ''}`.trim()}`.trim();
 router.post('/open', authorize(...rolesFor('orders', 'finance-cash-shifts')), async (req, res, next) => {
   try {
     const { openingAmount, registerId, notes } = req.body;
+    // Las cajas 'barber:<id>' son los turnos propios de los barberos: solo los abre su entrada (routes/salon.js)
+    if (typeof registerId === 'string' && registerId.startsWith('barber:')) {
+      return res.status(400).json({ error: 'Esa caja es de un barbero' });
+    }
 
     const approverId = await requireApproval(req, res, 'shift_open');
     if (approverId === false) return;

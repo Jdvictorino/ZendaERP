@@ -6,10 +6,14 @@ const state = { branches: [], presence: [], shifts: [], settings: {} };
 const match = (row, where = {}) => Object.entries(where).every(([k, v]) => row[k] === v);
 const pick = (row, select) => (row && select ? Object.fromEntries(Object.keys(select).map((k) => [k, row[k]])) : row || null);
 const db = {
-  branch: { findFirst: vi.fn(async ({ where, select }) => pick(state.branches.find((b) => match(b, where)), select)) },
-  company: { findUnique: vi.fn(async () => ({ settings: state.settings })) },
+  branch: {
+    findFirst: vi.fn(async ({ where, select }) => pick(state.branches.find((b) => match(b, where)), select)),
+    update: vi.fn(async ({ where, data }) => Object.assign(state.branches.find((b) => b.id === where.id), data)),
+  },
+  company: { findUnique: vi.fn(async () => ({ settings: state.settings })), update: vi.fn(async () => ({})) },
   staffPresence: {
     findFirst: vi.fn(async ({ where }) => state.presence.find((p) => match(p, where)) || null),
+    findMany: vi.fn(async ({ where }) => state.presence.filter((p) => match(p, where))),
     create: vi.fn(async ({ data }) => { const p = { id: `p${state.presence.length + 1}`, checkOutAt: null, ...data }; state.presence.push(p); return p; }),
     update: vi.fn(async ({ where, data }) => Object.assign(state.presence.find((p) => p.id === where.id), data)),
   },
@@ -20,16 +24,24 @@ const db = {
   },
   cashMovement: { findMany: vi.fn(async () => []) },
   invoice: { findMany: vi.fn(async () => []) },
-  user: { findUnique: vi.fn(async () => null) },
+  user: {
+    findUnique: vi.fn(async () => null),
+    findFirst: vi.fn(async () => null),
+    count: vi.fn(async () => 1),
+    create: vi.fn(async ({ data }) => ({ id: 'new', ...data })),
+  },
+  $queryRaw: vi.fn(async () => []),
 };
 db.$transaction = vi.fn(async (fn) => fn(db));
 vi.mock('../backend/src/db.js', () => ({ default: db }));
 vi.mock('../backend/src/middleware/auth.js', () => ({ authenticate: (q, s, n) => n(), authorize: () => (q, s, n) => n() }));
 vi.mock('../backend/src/services/approvals.js', () => ({ requireApproval: vi.fn(async () => null) }));
+vi.mock('../backend/src/services/employeeNumber.js', () => ({ nextEmployeeId: vi.fn(async () => 'EMP-00001') }));
 
 const { barberRegisterId, shouldAutoEnableOwnShift, mergeSalon, autoEnableOwnShift } = await import('../backend/src/services/salon.js');
 const { default: router } = await import('../backend/src/routes/salon.js');
 const { default: shiftsRouter } = await import('../backend/src/routes/shifts.js');
+const { default: usersRouter } = await import('../backend/src/routes/users.js');
 const handler = (method, path, r = router) => r.stack.find((l) => l.route?.path === path && l.route.methods[method]).route.stack.at(-1).handle;
 
 const BARBER = { id: 'u1', role: 'barber', branchId: 'bA' };
@@ -40,6 +52,7 @@ async function run(method, path, req = {}, r = router) {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   state.branches = [
     { id: 'bA', companyId: 'c1', name: 'Centro', staffQrToken: 'tokA', isActive: true },
     { id: 'bB', companyId: 'c1', name: 'Norte', staffQrToken: 'tokB', isActive: true },
@@ -175,5 +188,57 @@ describe('cierre del turno del barbero', () => {
   it('un gerente cierra el turno de un barbero', async () => {
     const res = await run('post', '/:id/close', { params: { id: 'other' }, body: { closingAmount: 0 }, user: { id: 'm1', role: 'manager', branchId: 'bA' } }, shiftsRouter);
     expect(res.code).toBe(200);
+  });
+});
+
+describe('endurecimiento', () => {
+  it('/shifts/open rechaza una caja de barbero', async () => {
+    const res = await run('post', '/open', { body: { registerId: 'barber:u2', openingAmount: 0 }, user: { id: 'm1', role: 'manager', branchId: null } }, shiftsRouter);
+    expect(res.code).toBe(400);
+    expect(res.body.error).toBe('Esa caja es de un barbero');
+    expect(db.cashShift.create).not.toHaveBeenCalled();
+  });
+
+  it('el turno propio se busca también por userId: una caja barber:u1 de otro usuario no lo frena', async () => {
+    await run('post', '/check-in', { body: { token: 'tokA' } });
+    state.shifts.push({ id: 'x', companyId: 'c1', registerId: 'barber:u1', userId: 'intruso', status: 'open' });
+    const res = await run('post', '/check-out');
+    expect(res.code).toBe(200);
+    expect(db.cashShift.findFirst.mock.calls.at(-1)[0].where).toMatchObject({ companyId: 'c1', userId: 'u1', registerId: 'barber:u1' });
+  });
+
+  it('regenerar el QR de una sucursal de otra empresa: 404 y no la toca', async () => {
+    const res = await run('post', '/branches/:id/staff-qr', { params: { id: 'bX' }, user: { id: 'a1', role: 'admin', branchId: null } });
+    expect(res.code).toBe(404);
+    expect(db.branch.update).not.toHaveBeenCalled();
+    expect(state.branches[2].staffQrToken).toBe('tokX');
+  });
+
+  it('regenerar el QR de una sucursal propia da un token nuevo', async () => {
+    const res = await run('post', '/branches/:id/staff-qr', { params: { id: 'bA' }, user: { id: 'a1', role: 'admin', branchId: null } });
+    expect(res.body.staffQrToken).toMatch(/^[0-9a-f]{32}$/);
+    expect(state.branches[0].staffQrToken).toBe(res.body.staffQrToken);
+  });
+
+  it('/presence: un usuario de sucursal solo ve la suya, aunque pida otra', async () => {
+    state.presence = [
+      { id: 'p1', companyId: 'c1', branchId: 'bA', userId: 'u1', checkOutAt: null },
+      { id: 'p2', companyId: 'c1', branchId: 'bB', userId: 'u2', checkOutAt: null },
+      { id: 'p3', companyId: 'c2', branchId: 'bX', userId: 'u3', checkOutAt: null },
+    ];
+    const res = await run('get', '/presence', { query: { branchId: 'bB' }, user: { id: 's1', role: 'supervisor', branchId: 'bA' } });
+    expect(res.body.data.map((p) => p.id)).toEqual(['p1']);
+    const all = await run('get', '/presence', { user: { id: 'a1', role: 'admin', branchId: null } });
+    expect(all.body.data.map((p) => p.id)).toEqual(['p1', 'p2']);
+  });
+
+  it('crear un usuario enciende el turno propio solo si es barbero', async () => {
+    const create = (role, email) => run('post', '/', { body: { email, role, password: 'clave-segura-1' }, user: { id: 'a1', role: 'admin', branchId: null } }, usersRouter);
+    expect((await create('cashier', 'caja@prueba.test')).code).toBe(201);
+    expect(db.$queryRaw).not.toHaveBeenCalled();
+    db.user.count.mockResolvedValueOnce(2);
+    expect((await create('barber', 'barbero@prueba.test')).code).toBe(201);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(db.company.update.mock.calls.at(-1)[0].data.settings.salon).toEqual({ barberOwnShift: true });
   });
 });
