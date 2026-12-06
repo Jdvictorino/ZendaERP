@@ -68,7 +68,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
     useEffect(() => {
         if (!product?.id || product.isKit || product.isService || hasVariants) return;
         api.products.get(product.id).then((p) => setStockRows(p?.stockByWarehouse || [])).catch(() => setStockRows(false));
-    }, [product?.id, product?.isKit, hasVariants]);
+    }, [product?.id, product?.isKit, product?.isService, hasVariants]);
     const productRows = (stockRows || []).filter((r) => !r.variantId);
     const qtyIn = (wid) => productRows.filter((r) => r.warehouseId === wid).reduce((s, r) => s + Number(r.quantity), 0);
     // Los almacenes activos y, además, los que tienen existencia sin estar en la lista (p. ej. En tránsito)

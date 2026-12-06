@@ -13,8 +13,10 @@ vi.mock('../src/hooks/useApi.js', () => ({
         loading: false, error: null, refetch: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(),
     }),
 }));
+vi.mock('../src/context/ScannerContext.jsx', () => ({ useScanner: () => ({ isConnected: false, linkedDeviceName: '', scannerSessionId: null, disconnectDevice: vi.fn(), registerScanHandler: vi.fn(), unregisterScanHandler: vi.fn(), initSession: vi.fn() }) }));
 import ProductModal from '../src/components/modals/ProductModal.jsx';
 import ProductsViewSQL from '../src/views/ProductsViewSQL.jsx';
+import OrdersViewSQL from '../src/views/OrdersViewSQL.jsx';
 import { kitUnavailable, withKitStock } from '../src/views/pos/catalogEntries.js';
 
 const open = (onSave = vi.fn(), product) => {
@@ -79,5 +81,12 @@ describe('Servicios en el POS y el listado', () => {
         expect(screen.queryByLabelText('Ajustar Stock')).toBeNull();
         expect(screen.queryByLabelText('Ajustar stock')).toBeNull();
         expect(screen.queryByLabelText('Variantes de Corte')).toBeNull();
+    });
+
+    it('Pedidos: un servicio con stock null aparece y se puede añadir', () => {
+        render(<OrdersViewSQL companyProfile={{ currency: 'DOP' }} currentUserProfile={{ role: 'admin' }} setView={() => {}} />);
+        expect(screen.getByText('30 min')).toBeTruthy();
+        fireEvent.click(screen.getByText('Añadir'));
+        expect(screen.getAllByText('Corte').length).toBeGreaterThan(1);
     });
 });

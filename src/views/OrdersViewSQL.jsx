@@ -136,7 +136,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     const canEditManualDiscount = normalizedRole === 'admin' || normalizedRole === 'manager';
 
     const activeCustomers = useMemo(() => safeCustomers.filter(c => c.status !== 'inactive'), [safeCustomers]);
-    const activeProducts = useMemo(() => safeProducts.filter(p => p.status !== 'inactive' && p.stock > 0), [safeProducts]);
+    const activeProducts = useMemo(() => safeProducts.filter(p => p.status !== 'inactive' && (p.isService || p.stock > 0)), [safeProducts]);
     const filteredProducts = useMemo(() => activeProducts.filter(p => p.name && p.name.toLowerCase().includes(searchTerm.toLowerCase())), [activeProducts, searchTerm]);
 
     useEffect(() => {
@@ -197,7 +197,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                 .filter(item => item.cartId !== cartId && item.productId === itemToUpdate.productId)
                 .reduce((sum, item) => sum + item.quantity, 0);
                 
-            if (otherCartItemsQty + newQuantity > productStock) {
+            if (!itemToUpdate.source?.product?.isService && otherCartItemsQty + newQuantity > productStock) {
                 toast.error(`Stock insuficiente. Solo quedan ${productStock} unidades disponibles.`);
                 const maxAllowed = Math.max(1, productStock - otherCartItemsQty);
                 if (itemToUpdate.quantity === maxAllowed) return currentCart;
@@ -215,7 +215,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
         
         // Verificar stock usando el carrito actual
         const currentQty = cart.filter(item => item.productId === product.id).reduce((sum, item) => sum + item.quantity, 0);
-        if (currentQty + requestedQuantity > product.stock) {
+        if (!product.isService && currentQty + requestedQuantity > product.stock) {
             toast.error(`No hay stock suficiente. Tienes ${currentQty} en el carrito y solo quedan ${product.stock} disponibles.`);
             return;
         }
@@ -251,7 +251,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                     .filter(item => item.productId === found.id || item.source?.product?.id === found.id)
                     .reduce((sum, item) => sum + item.quantity, 0);
                 
-                if (currentTotalQty + 1 > found.stock) {
+                if (!found.isService && currentTotalQty + 1 > found.stock) {
                     toast.error(`Stock insuficiente de ${found.name}. Máximo ${found.stock} en inventario.`);
                     return currentCart;
                 }
@@ -411,7 +411,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
             // Verificar stock antes de enviar
             for (const item of cart) {
                 const product = safeProducts.find(p => p.id === item.productId);
-                if (product && product.stock < item.quantity) {
+                if (product && !product.isService && product.stock < item.quantity) {
                     toast.error(`Stock insuficiente para "${product.name}". Disponible: ${product.stock}`);
                     playErrorSound();
                     setIsSubmitting(false);
@@ -639,7 +639,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                                 ))}
                                             </div>
                                         )}
-                                        <p className="text-xs text-ink-muted mt-1">Disponibles: {p.stock}</p>
+                                        <p className="text-xs text-ink-muted mt-1">{p.isService ? (p.durationMinutes ? `${p.durationMinutes} min` : 'Servicio') : `Disponibles: ${p.stock}`}</p>
                                         <div className="mt-auto pt-3 flex gap-2 w-full">
                                             {companyProfile?.allowCustomization !== false && (
                                                 <Button size="sm" variant="secondary" className="flex-1"
