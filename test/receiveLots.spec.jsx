@@ -31,4 +31,12 @@ describe('ReceiveModal con lotes', () => {
         expect(screen.queryByText(/por asignar a un lote/)).toBeNull();
         expect(screen.getByText('Registrar recepción').closest('button').disabled).toBe(false);
     });
+
+    it('explica por qué no se puede confirmar cuando las cantidades cuadran pero falta código o fecha', () => {
+        open();
+        fireEvent.change(screen.getByLabelText('Cantidad del lote 1.1'), { target: { value: '24' } });
+        expect(screen.getByText('Completa código y vencimiento de cada lote')).toBeTruthy();
+        expect(screen.getByText(/Total esperado/).textContent).toContain('24');
+        expect(screen.getByText('Registrar recepción').closest('button').disabled).toBe(true);
+    });
 });

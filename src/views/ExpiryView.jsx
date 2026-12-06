@@ -3,6 +3,7 @@ import { CalendarClock } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { lots as lotsApi } from '../api/client.js';
 import { isLimitedUser } from '../hooks/useBranchScope.js';
+import { formatQty } from '../utils/units.js';
 import Button from '../components/ui/Button.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import Card from '../components/ui/Card.jsx';
@@ -80,9 +81,9 @@ export default function ExpiryView({ currentUserProfile }) {
                                             <td className="p-3">{r.productName}{r.variantName ? ` — ${r.variantName}` : ''}</td>
                                             <td className="font-mono">{r.code}</td>
                                             <td>{day(r.expiresAt)}</td>
-                                            <td><Badge variant={r.daysLeft < 0 ? 'danger' : 'warning'}>{daysText(r.daysLeft)}</Badge></td>
+                                            <td><Badge variant={r.daysLeft < 0 ? 'danger' : r.expiringSoon ? 'warning' : 'neutral'}>{daysText(r.daysLeft)}</Badge></td>
                                             <td>{r.warehouseName}</td>
-                                            <td className="text-right tabular-nums">{r.quantity}</td>
+                                            <td className="text-right tabular-nums">{formatQty(r.quantity, r.unit)}</td>
                                             {canAct && (
                                                 <td className="whitespace-nowrap text-right">
                                                     <Button size="sm" variant="ghost" className="min-h-[44px]" aria-label={`Dar de baja ${r.productName} lote ${r.code}`} onClick={() => setWriteOff({ row: r, quantity: String(r.quantity) })}>Dar de baja</Button>

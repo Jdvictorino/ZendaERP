@@ -22,6 +22,7 @@ const ReceiveModal = ({ isOpen, onClose, order, onSubmit }) => {
     const setRows = (i, rows) => setLots({ ...lots, [i.id]: rows });
     const missing = (i) => roundQty(baseTotal(i) - rowsOf(i).reduce((n, l) => n + (Number(l.quantity) || 0), 0));
     const lotProblem = order.items.find((i) => tracked(i) && baseTotal(i) > 0 && (missing(i) !== 0 || rowsOf(i).some((l) => !l.code.trim() || !l.expiresAt || !(Number(l.quantity) > 0))));
+    const codesMissing = (i) => rowsOf(i).some((l) => !l.code.trim() || !l.expiresAt);
     const amount = (k) => (String(charges[k]).trim() === '' ? 0 : Number(charges[k]));
     const badKey = CHARGE_KEYS.find((k) => !Number.isFinite(amount(k)) || amount(k) < 0);
     const preview = previewUnitCosts(
@@ -66,10 +67,11 @@ const ReceiveModal = ({ isOpen, onClose, order, onSubmit }) => {
                 {order.items.map((i, k) => tracked(i) && baseTotal(i) > 0 && (
                     <fieldset key={i.id} className="rounded-lg border border-line p-3 space-y-2">
                         <legend className="px-1 text-sm font-medium text-ink-soft">Lotes de {i.product?.name}</legend>
+                        <p className="text-xs text-ink-muted">Cantidades en {i.product?.unit || 'unidades'} (unidad base). Total esperado: <strong>{baseTotal(i)}</strong></p>
                         {rowsOf(i).map((l, n) => {
                             const set = (patch) => setRows(i, rowsOf(i).map((x, m) => (m === n ? { ...x, ...patch } : x)));
                             return (
-                                <div key={n} className="grid grid-cols-[1fr_1fr_6rem_auto] gap-2 items-center">
+                                <div key={n} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_6rem_auto] gap-2 items-center">
                                     <input aria-label={`Código del lote ${k + 1}.${n + 1}`} placeholder="Lote" className="input-base" value={l.code} onChange={(e) => set({ code: e.target.value })} />
                                     <input aria-label={`Vencimiento del lote ${k + 1}.${n + 1}`} type="date" className="input-base" value={l.expiresAt} onChange={(e) => set({ expiresAt: e.target.value })} />
                                     <input aria-label={`Cantidad del lote ${k + 1}.${n + 1}`} type="number" min="0" step="any" placeholder="Cant." className="input-base" value={l.quantity} onChange={(e) => set({ quantity: e.target.value })} />
@@ -82,6 +84,7 @@ const ReceiveModal = ({ isOpen, onClose, order, onSubmit }) => {
                             <Button variant="secondary" size="sm" onClick={() => setRows(i, [...rowsOf(i), { code: '', expiresAt: '', quantity: '' }])}>Agregar lote</Button>
                             {missing(i) > 0 && <p role="alert" className="text-sm font-medium text-warning-700 dark:text-warning-400">Faltan {missing(i)} por asignar a un lote</p>}
                             {missing(i) < 0 && <p role="alert" className="text-sm font-medium text-danger-700 dark:text-danger-400">Sobran {-missing(i)} en los lotes</p>}
+                            {missing(i) === 0 && codesMissing(i) && <p role="alert" className="text-sm font-medium text-warning-700 dark:text-warning-400">Completa código y vencimiento de cada lote</p>}
                         </div>
                     </fieldset>
                 ))}

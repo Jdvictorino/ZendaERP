@@ -386,6 +386,7 @@ model InventoryCountLine {
   // Único NULLS NOT DISTINCT en el SQL (migración 20261205000000_lotes), por eso va como @@index: una línea por lote.
   // Nunca aceptar una migración de drift de prisma migrate dev: borraría ese único.
   @@index([countId, productId, variantId, lotId], map: "inventory_count_lines_countId_productId_variantId_lotId_key")
+  @@index([lotId])
   @@index([productId])
   @@map("inventory_count_lines")
 }
@@ -1098,6 +1099,7 @@ model WarehouseStock {
   updatedAt   DateTime        @updatedAt
 
   @@index([warehouseId, productId, variantId, lotId], map: "warehouse_stock_unique_key")
+  @@index([lotId])
   @@index([productId])
   @@map("warehouse_stock")
 }

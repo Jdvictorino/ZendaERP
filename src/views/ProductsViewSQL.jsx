@@ -182,7 +182,7 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
             setEditingProduct(null);
         } catch (err) {
             playErrorSound();
-            toast.error(err.status === 400 && err.message ? err.message : 'No se pudo guardar el producto.');
+            toast.error([400, 409].includes(err.status) && err.message ? err.message : 'No se pudo guardar el producto.');
             console.error('Error guardando producto:', err);
         }
     };
@@ -201,7 +201,7 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
             setShowStockModal(null);
         } catch (err) {
             playErrorSound();
-            toast.error(err.status === 400 && err.message ? err.message : 'No se pudo actualizar el stock.');
+            toast.error([400, 409].includes(err.status) && err.message ? err.message : 'No se pudo actualizar el stock.');
             console.error('Error ajustando stock:', err);
         }
     };

@@ -60,9 +60,9 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
     // Aviso de vencimientos: solo para quien ve Vencimientos; si falla, no se muestra
     const [expiry, setExpiry] = useState(null);
     useEffect(() => {
-        if (!canAccessView(currentUserProfile?.role, 'expiry')) return;
-        Promise.resolve(api.lots?.summary()).then((s) => setExpiry(s || null)).catch(() => {});
-    }, [currentUserProfile?.role]);
+        if (!canAccessView(currentUserProfile?.role, 'expiry') && !currentUserProfile?.isAdmin) return;
+        Promise.resolve(api.lots?.summary(branchId ? { branchId } : undefined)).then((s) => setExpiry(s || null)).catch(() => setExpiry(null));
+    }, [currentUserProfile?.role, currentUserProfile?.isAdmin, branchId]);
     const { data: invoicesData, loading: loadingInvoices } = useApiCrud('/invoices', { params: branchId ? { branchId } : undefined });
     const { data: productsData, loading: loadingProducts } = useApiCrud('/products');
     const { data: customersData, loading: loadingCustomers } = useApiCrud('/customers');

@@ -364,7 +364,7 @@ export const purchaseOrders = {
 
 export const lots = {
   list: (params) => get('/lots', params),
-  summary: () => get('/lots/summary'),
+  summary: (params) => get('/lots/summary', params),
   update: (id, data) => put(`/lots/${id}`, data),
   writeOff: (id, data) => post(`/lots/${id}/write-off`, data)
 };

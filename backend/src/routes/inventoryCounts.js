@@ -162,7 +162,7 @@ router.patch('/:id/lines/:lineId', authorize(...rolesFor('inventory-counts')), a
         if (!owned) throw bad('No se encontró la existencia del producto', 404);
         const warehouseId = count.warehouseId ?? (await defaultWarehouse(tx, req.companyId)).id;
         // Con lotes: la existencia de esa fila (lote o "Sin lote"); sin lotes, la de siempre
-        const stock = cur.product.tracksLots
+        const stock = (cur.lotId || cur.product.tracksLots)
           ? Number((await tx.warehouseStock.findFirst({ where: { warehouseId, productId: cur.productId, variantId: cur.variantId, lotId: cur.lotId }, select: { quantity: true } }))?.quantity ?? 0)
           : (await stockIn(tx, warehouseId, [{ productId: cur.productId, variantId: cur.variantId }])).get(keyOf(cur));
         data = { countedQty, systemQty: stock, countedById: req.user.id, countedAt: new Date() };

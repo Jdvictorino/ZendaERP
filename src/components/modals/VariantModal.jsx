@@ -58,6 +58,7 @@ const VariantModal = ({ product, onClose, companyProfile }) => {
                 salePrice: parseFloat(newVariant.salePrice) || 0,
                 stock: parseInt(newVariant.stock, 10) || 0
             };
+            if (product.tracksLots) delete variantData.stock; // con lotes, la existencia entra por Ajustar stock
 
             const created = await productsApi.createVariant(product.id, variantData);
 
@@ -67,7 +68,7 @@ const VariantModal = ({ product, onClose, companyProfile }) => {
 
         } catch (error) {
             console.error("Error guardando variante:", error);
-            toast.error('No se pudo guardar la variante.');
+            toast.error([400, 409].includes(error.status) && error.message ? error.message : 'No se pudo guardar la variante.');
         } finally {
             setIsLoading(false);
         }
@@ -108,7 +109,9 @@ const VariantModal = ({ product, onClose, companyProfile }) => {
                                 <input type="number" name="purchasePrice" value={newVariant.purchasePrice} onChange={handleChange} placeholder="Precio compra" aria-label="Precio de compra" className="input-base" step="0.01" />
                                 <input type="number" name="salePrice" value={newVariant.salePrice} onChange={handleChange} placeholder="Precio venta (sin ITBIS)" aria-label="Precio de venta (sin ITBIS)" className="input-base" step="0.01" required />
                             </div>
-                            <input type="number" name="stock" value={newVariant.stock} onChange={handleChange} placeholder="Existencia inicial (va a tu almacén de trabajo)" aria-label="Existencia inicial" className="input-base" required />
+                            {product.tracksLots
+                                ? <p className="text-sm text-ink-soft">La existencia de esta variante se carga con Ajustar stock, con su lote</p>
+                                : <input type="number" name="stock" value={newVariant.stock} onChange={handleChange} placeholder="Existencia inicial (va a tu almacén de trabajo)" aria-label="Existencia inicial" className="input-base" required />}
                             <Button type="submit" disabled={isLoading} className="w-full">
                                 {isLoading ? 'Guardando...' : 'Añadir Variante'}
                             </Button>

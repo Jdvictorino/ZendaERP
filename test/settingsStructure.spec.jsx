@@ -106,8 +106,21 @@ describe('Configuración: estructura', () => {
         fireEvent.click(screen.getByRole('button', { name: /Guardar preferencias/ }));
         await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
         const arg = update.mock.calls[0][0];
-        expect(Object.keys(arg).sort()).toEqual(['allowCustomization', 'currency', 'notifications']);
+        expect(Object.keys(arg).sort()).toEqual(['allowCustomization', 'currency', 'inventory', 'notifications']);
         expect(arg.currency).toBe('USD');
+    });
+
+    it('Preferencias valida los días de aviso de vencimiento entre 1 y 365', async () => {
+        renderView();
+        const days = document.getElementById('expiry-days');
+        for (const bad of ['0', '366', '1.5']) {
+            fireEvent.change(days, { target: { value: bad } });
+            fireEvent.click(screen.getByRole('button', { name: /Guardar preferencias/ }));
+        }
+        expect(update).not.toHaveBeenCalled();
+        fireEvent.change(days, { target: { value: '365' } });
+        fireEvent.click(screen.getByRole('button', { name: /Guardar preferencias/ }));
+        await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     });
 
     it('guardar Preferencias sin categorías guardadas no las borra del perfil', async () => {
@@ -119,7 +132,7 @@ describe('Configuración: estructura', () => {
         fireEvent.change(screen.getByLabelText('Divisa principal'), { target: { value: 'USD' } });
         fireEvent.click(screen.getByRole('button', { name: /Guardar preferencias/ }));
         await waitFor(() => expect(onProfileUpdate).toHaveBeenCalledTimes(1));
-        expect(Object.keys(onProfileUpdate.mock.calls[0][0]).sort()).toEqual(['allowCustomization', 'currency', 'notifications']);
+        expect(Object.keys(onProfileUpdate.mock.calls[0][0]).sort()).toEqual(['allowCustomization', 'currency', 'inventory', 'notifications']);
     });
 
     it('guardar Cajas manda solo cash, sin la impresora (el servidor la conserva)', async () => {

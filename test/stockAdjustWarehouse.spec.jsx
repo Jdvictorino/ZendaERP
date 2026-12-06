@@ -18,6 +18,7 @@ vi.mock('../src/api/client.js', () => ({
 vi.mock('../src/utils/soundPlayer.js', () => ({ playSuccessSound: vi.fn(), playErrorSound: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
 
+import toast from 'react-hot-toast';
 import api from '../src/api/client.js';
 import ProductsViewSQL from '../src/views/ProductsViewSQL.jsx';
 
@@ -31,5 +32,14 @@ describe('Ajustar stock por almacén', () => {
         expect(await screen.findByText('4')).toBeTruthy();
         fireEvent.click(screen.getByText('Confirmar'));
         await waitFor(() => expect(api.products.adjustStock).toHaveBeenCalledWith('p1', 1, 'Ajuste manual de stock', 'w2'));
+    });
+
+    it('muestra el mensaje del servidor cuando responde 409 (lote repetido o vencido)', async () => {
+        api.products.adjustStock.mockRejectedValueOnce(Object.assign(new Error('El lote X ya existe con vencimiento 01/01/2027'), { status: 409 }));
+        render(<ProductsViewSQL companyProfile={{}} isMasterUser />);
+        fireEvent.click((await screen.findAllByLabelText('Ajustar Stock'))[0]);
+        await screen.findByLabelText('Almacén');
+        fireEvent.click(screen.getByText('Confirmar'));
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith('El lote X ya existe con vencimiento 01/01/2027'));
     });
 });

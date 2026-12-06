@@ -102,7 +102,7 @@ const StockModal = ({ product, onClose, onSave }) => {
                             <label htmlFor="stock-lot" className="block text-ink-soft dark:text-gray-300 mb-1">Lote de la entrada</label>
                             <select id="stock-lot" value={entryChoice} onChange={(e) => setEntryChoice(e.target.value)} className="input-base w-full">
                                 <option value="new">Crear un lote nuevo</option>
-                                {entryLots.map((l) => <option key={l.lotId} value={l.lotId}>{l.code} (vence {String(l.expiresAt).slice(0, 10).split('-').reverse().join('/')})</option>)}
+                                {entryLots.map((l) => <option key={l.lotId} value={l.lotId}>{l.code} (vence {String(l.expiresAt).slice(0, 10).split('-').reverse().join('/')}){l.expired ? ' - vencido' : ''}</option>)}
                             </select>
                             {entryChoice === 'new' && (
                                 <div className="grid grid-cols-2 gap-2">
@@ -121,7 +121,7 @@ const StockModal = ({ product, onClose, onSave }) => {
                             </select>
                         </div>
                     )}
-                    {lotError && <p role="alert" className="mb-4 text-sm text-danger-600">{lotError}</p>}
+                    {lotError && <p role="alert" className="mb-4 text-sm text-danger-600 dark:text-danger-400">{lotError}</p>}
                     <div className="mb-4">
                         <label className="block text-ink-soft dark:text-gray-300 mb-1">Motivo (opcional)</label>
                         <input 

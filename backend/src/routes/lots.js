@@ -33,7 +33,7 @@ async function lotRows(req, status) {
     },
     select: {
       lotId: true, productId: true, quantity: true,
-      lot: { select: { code: true, expiresAt: true, variant: { select: { name: true } }, product: { select: { name: true } } } },
+      lot: { select: { code: true, expiresAt: true, variant: { select: { name: true } }, product: { select: { name: true, unit: true } } } },
       warehouse: { select: { id: true, name: true } }
     },
     orderBy: [{ lot: { expiresAt: 'asc' } }, { lot: { code: 'asc' } }]
@@ -44,10 +44,10 @@ async function lotRows(req, status) {
 router.get('/', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
     const status = ['vencidos', 'por-vencer'].includes(req.query.status) ? req.query.status : 'todos';
-    const { rows, today } = await lotRows(req, status);
+    const { rows, today, days } = await lotRows(req, status);
     res.json(rows.map((r) => ({
-      lotId: r.lotId, productId: r.productId, productName: r.lot.product.name, variantName: r.lot.variant?.name ?? null,
-      code: r.lot.code, expiresAt: r.lot.expiresAt, daysLeft: daysLeft(r.lot.expiresAt, today),
+      lotId: r.lotId, productId: r.productId, productName: r.lot.product.name, unit: r.lot.product.unit, variantName: r.lot.variant?.name ?? null,
+      code: r.lot.code, expiresAt: r.lot.expiresAt, daysLeft: daysLeft(r.lot.expiresAt, today), expiringSoon: daysLeft(r.lot.expiresAt, today) >= 0 && daysLeft(r.lot.expiresAt, today) <= days,
       warehouseId: r.warehouse.id, warehouseName: r.warehouse.name, quantity: Number(r.quantity)
     })));
   } catch (error) { next(error); }
