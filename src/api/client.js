@@ -249,11 +249,11 @@ function createResourceApi(resource) {
 
 export const products = {
   ...createResourceApi('products'),
-  adjustStock: (id, quantity, reason, warehouseId) => {
+  adjustStock: (id, quantity, reason, warehouseId, lot) => {
     const qty = Math.abs(Number(quantity));
     if (qty === 0) return Promise.reject(new Error('La cantidad debe ser mayor a 0'));
     const type = Number(quantity) >= 0 ? 'entrada' : 'salida';
-    return patch(`/products/${id}/stock`, { quantity: qty, type, reason, ...(warehouseId ? { warehouseId } : {}) });
+    return patch(`/products/${id}/stock`, { quantity: qty, type, reason, ...(warehouseId ? { warehouseId } : {}), ...(lot || {}) });
   },
   getInventoryLogs: (id) => get(`/products/${id}/inventory-logs`),
   bulkImport: (productsData) => post('/products/bulk-import', { products: productsData }),
@@ -360,6 +360,13 @@ export const purchaseOrders = {
   receive: (id, data) => post(`/purchase-orders/${id}/receive`, data),
   invoice: (id, data) => post(`/purchase-orders/${id}/invoice`, data),
   suggestions: () => get('/purchase-orders/suggestions')
+};
+
+export const lots = {
+  list: (params) => get('/lots', params),
+  summary: () => get('/lots/summary'),
+  update: (id, data) => put(`/lots/${id}`, data),
+  writeOff: (id, data) => post(`/lots/${id}/write-off`, data)
 };
 
 export const inventoryCounts = {
@@ -671,6 +678,7 @@ const api = {
   settings,
   alerts,
   inventoryCounts,
+  lots,
   warehouses,
   stockTransfers,
   billing,

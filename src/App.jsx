@@ -15,6 +15,7 @@ import ProductsView from './views/ProductsViewSQL.jsx';
 import CustomersView from './views/CustomersViewSQL.jsx';
 import SuppliersView from './views/SuppliersViewSQL.jsx';
 import PurchasesView from './views/PurchasesView.jsx';
+import ExpiryView from './views/ExpiryView.jsx';
 import InventoryCountsView from './views/InventoryCountsView.jsx';
 import StockTransfersView from './views/StockTransfersView.jsx';
 import OrdersView from './views/OrdersViewSQL.jsx';
@@ -472,6 +473,8 @@ export default function App() {
                 return <CustomersView companyProfile={companyProfile} />;
             case 'purchases-view':
                 return <PurchasesView companyProfile={companyProfile} currentUserProfile={currentUserProfile} />;
+            case 'expiry':
+                return <ExpiryView currentUserProfile={currentUserProfile} />;
             case 'inventory-counts':
                 return <InventoryCountsView currentUserProfile={currentUserProfile} />;
             case 'stock-transfers':

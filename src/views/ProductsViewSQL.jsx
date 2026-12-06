@@ -187,13 +187,13 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
         }
     };
 
-    const addStock = async (productId, currentStock, amount, reason = 'Ajuste manual de stock', warehouseId) => {
+    const addStock = async (productId, currentStock, amount, reason = 'Ajuste manual de stock', warehouseId, lotOpts) => {
         if (!amount) return;
         
         try {
             // ANTES (Firebase): usaba writeBatch con update y set
             // AHORA (API REST): endpoint dedicado para ajuste de stock
-            await api.products.adjustStock(productId, Number(amount), reason, warehouseId);
+            await api.products.adjustStock(productId, Number(amount), reason, warehouseId, ...(lotOpts ? [lotOpts] : []));
             
             playSuccessSound();
             toast.success('¡Stock actualizado!');
@@ -201,7 +201,7 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
             setShowStockModal(null);
         } catch (err) {
             playErrorSound();
-            toast.error('No se pudo actualizar el stock.');
+            toast.error(err.status === 400 && err.message ? err.message : 'No se pudo actualizar el stock.');
             console.error('Error ajustando stock:', err);
         }
     };
@@ -475,7 +475,7 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
             {showStockModal && (
                 <StockModal
                     product={showStockModal}
-                    onSave={(amount, reason, warehouseId) => addStock(showStockModal.id, showStockModal.stock, amount, reason, warehouseId)}
+                    onSave={(amount, reason, warehouseId, lotOpts) => addStock(showStockModal.id, showStockModal.stock, amount, reason, warehouseId, lotOpts)}
                     onClose={() => setShowStockModal(null)}
                 />
             )}

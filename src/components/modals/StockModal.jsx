@@ -9,6 +9,7 @@ const StockModal = ({ product, onClose, onSave }) => {
     const [amount, setAmount] = useState(1);
     const [reason, setReason] = useState('Ajuste manual de stock');
     const [isLoading, setIsLoading] = useState(false);
+    const [lotError, setLotError] = useState('');
     const { warehouses, workWarehouseId } = useWarehouses();
     const [pickedWh, setPickedWh] = useState('');
     const warehouseId = pickedWh || workWarehouseId;
@@ -18,16 +19,33 @@ const StockModal = ({ product, onClose, onSave }) => {
         api.products.get(product.id).then((p) => setByWarehouse(p?.stockByWarehouse || [])).catch(() => setByWarehouse(false));
     }, [product.id]);
     const current = (byWarehouse || []).filter((r) => r.warehouseId === warehouseId && !r.variantId).reduce((s, r) => s + Number(r.quantity), 0);
+    // Lotes (producto que los controla): los del producto en cualquier almacén para elegir en la entrada; los del almacén para la salida
+    const tracks = !!product.tracksLots;
+    const rowsOf = (all) => (byWarehouse || []).filter((r) => !r.variantId && (all || r.warehouseId === warehouseId)).flatMap((r) => r.lots || []);
+    const entryLots = [...new Map(rowsOf(true).map((l) => [l.lotId, l])).values()];
+    const exitLots = rowsOf(false);
+    const [entryChoice, setEntryChoice] = useState('new');
+    const [exitChoice, setExitChoice] = useState('auto');
+    const [newLot, setNewLot] = useState({ code: '', expiresAt: '' });
+    const isExit = Number(amount) < 0;
     const unitAbbr = product.allowFractions ? unitOf(product.unit).abbr : '';
     const shownStock = !warehouses.length ? formatQty(product.stock ?? 0, unitAbbr)
         : byWarehouse === null ? 'Cargando…' : byWarehouse === false ? 'no se pudo cargar' : formatQty(current, unitAbbr);
 
     const handleSubmit = async (e) => { 
         e.preventDefault();
-        if (!amount || Number(amount) <= 0) return;
+        if (!amount || (!tracks && Number(amount) <= 0)) return;
+        let lotOpts;
+        if (tracks) {
+            if (isExit) lotOpts = exitChoice === 'auto' ? undefined : { lotId: exitChoice };
+            else if (entryChoice !== 'new') lotOpts = { lotId: entryChoice };
+            else if (!newLot.code.trim() || !newLot.expiresAt) { setLotError('Indica el código y el vencimiento del lote.'); return; }
+            else lotOpts = { lot: { code: newLot.code.trim(), expiresAt: newLot.expiresAt } };
+        }
+        setLotError('');
         setIsLoading(true);
         try {
-            await onSave(Number(amount), reason, warehouseId || undefined); 
+            await onSave(Number(amount), reason, warehouseId || undefined, lotOpts);
         } finally {
             setIsLoading(false);
         }
@@ -52,18 +70,42 @@ const StockModal = ({ product, onClose, onSave }) => {
                         </div>
                     )}
                     <div className="mb-4">
-                        <label className="block text-ink-soft dark:text-gray-300 mb-1">Cantidad a Añadir</label>
-                        <input 
+                        <label htmlFor="stock-amount" className="block text-ink-soft dark:text-gray-300 mb-1">Cantidad a Añadir</label>
+                        <input id="stock-amount" 
                             type="number" 
                             value={amount} 
                             onChange={e => setAmount(e.target.value)} 
                             className="input-base w-full" 
                             required 
-                            min={product.allowFractions ? '0.01' : '1'}
                             step={product.allowFractions ? '0.01' : '1'}
                         />
                         <p className="text-xs text-ink-muted mt-1">Use números negativos para restar stock</p>
                     </div>
+                    {tracks && !isExit && (
+                        <div className="mb-4 space-y-2">
+                            <label htmlFor="stock-lot" className="block text-ink-soft dark:text-gray-300 mb-1">Lote de la entrada</label>
+                            <select id="stock-lot" value={entryChoice} onChange={(e) => setEntryChoice(e.target.value)} className="input-base w-full">
+                                <option value="new">Crear un lote nuevo</option>
+                                {entryLots.map((l) => <option key={l.lotId} value={l.lotId}>{l.code} (vence {String(l.expiresAt).slice(0, 10).split('-').reverse().join('/')})</option>)}
+                            </select>
+                            {entryChoice === 'new' && (
+                                <div className="grid grid-cols-2 gap-2">
+                                    <input aria-label="Código del lote" placeholder="Código del lote" className="input-base" value={newLot.code} onChange={(e) => setNewLot({ ...newLot, code: e.target.value })} />
+                                    <input aria-label="Vencimiento del lote" type="date" className="input-base" value={newLot.expiresAt} onChange={(e) => setNewLot({ ...newLot, expiresAt: e.target.value })} />
+                                </div>
+                            )}
+                            {lotError && <p role="alert" className="text-sm text-danger-600">{lotError}</p>}
+                        </div>
+                    )}
+                    {tracks && isExit && (
+                        <div className="mb-4">
+                            <label htmlFor="stock-lot" className="block text-ink-soft dark:text-gray-300 mb-1">Lote de la salida</label>
+                            <select id="stock-lot" value={exitChoice} onChange={(e) => setExitChoice(e.target.value)} className="input-base w-full">
+                                <option value="auto">Repartir automáticamente</option>
+                                {exitLots.map((l) => <option key={l.lotId} value={l.lotId}>{l.code}{l.expired ? ' (vencido)' : ''} · {l.quantity}</option>)}
+                            </select>
+                        </div>
+                    )}
                     <div className="mb-4">
                         <label className="block text-ink-soft dark:text-gray-300 mb-1">Motivo (opcional)</label>
                         <input 

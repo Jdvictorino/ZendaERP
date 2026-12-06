@@ -2,7 +2,9 @@
  * Vista del Dashboard - Versión SQL
  * Migrada de Firebase a PostgreSQL API
  */
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect, useState } from 'react';
+import api from '../api/client.js';
+import { canAccessView } from '../utils/permissions.js';
 import { formatCurrency } from '../utils/formatCurrency.js';
 import { DollarSign, CreditCard, BarChart as BarChartIcon, ShoppingCart, AlertTriangle, Sun, CalendarDays, UserPlus, Ticket, TrendingUp, Award, Target, Loader2 } from 'lucide-react';
 import { getInventoryAlerts } from '../utils/inventory.js';
@@ -55,6 +57,14 @@ const DashboardViewSQL = ({ setView, companyProfile }) => {
     // Cargar datos desde API
     const limited = storedUserIsLimited();
     const [branchId, setBranchId] = useBranchFilter('dashboard');
+    // Aviso de vencimientos: solo para quien ve Vencimientos; si falla, no se muestra
+    const [expiry, setExpiry] = useState(null);
+    useEffect(() => {
+        let role;
+        try { role = JSON.parse(localStorage.getItem('user'))?.role; } catch { /* sin usuario guardado */ }
+        if (!canAccessView(role, 'expiry')) return;
+        Promise.resolve(api.lots?.summary()).then((s) => setExpiry(s || null)).catch(() => {});
+    }, []);
     const { data: invoicesData, loading: loadingInvoices } = useApiCrud('/invoices', { params: branchId ? { branchId } : undefined });
     const { data: productsData, loading: loadingProducts } = useApiCrud('/products');
     const { data: customersData, loading: loadingCustomers } = useApiCrud('/customers');
@@ -186,6 +196,13 @@ const DashboardViewSQL = ({ setView, companyProfile }) => {
                 </div>
                 <BranchFilter value={branchId} onChange={setBranchId} />
             </div>
+            {expiry && (expiry.expired > 0 || expiry.expiringSoon > 0) && (
+                <div role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800 dark:border-warning-900 dark:bg-warning-950/40 dark:text-warning-300">
+                    <AlertTriangle size={16} aria-hidden="true" />
+                    <span>{expiry.expired} {expiry.expired === 1 ? 'producto con lotes vencidos' : 'productos con lotes vencidos'} · {expiry.expiringSoon} por vencer</span>
+                    <button type="button" onClick={() => setView('expiry')} className="ml-auto min-h-[44px] font-semibold underline">Ver vencimientos</button>
+                </div>
+            )}
             <div className="kpi-grid">
                 <StatCard 
                     title="Ingresos Brutos" 
