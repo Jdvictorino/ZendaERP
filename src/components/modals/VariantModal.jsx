@@ -9,7 +9,7 @@ import { PLACEHOLDER_IMG } from '../../utils/placeholderImage.js';
 import { confirmDialog } from '../../utils/confirmDialog.jsx';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
-const EMPTY = { name: '', color: '#000000', imageUrl: '', purchasePrice: 0, salePrice: 0, stock: 0 };
+const EMPTY = { name: '', color: '', imageUrl: '', purchasePrice: 0, salePrice: 0, stock: 0 };
 
 const VariantModal = ({ product, onClose, companyProfile, role }) => {
     const [form, setForm] = useState(EMPTY);
@@ -59,7 +59,7 @@ const VariantModal = ({ product, onClose, companyProfile, role }) => {
         setEditingId(v.id);
         setError('');
         setForm({
-            name: v.name, color: v.attributes?.color || '#000000', imageUrl: v.imageUrl || '',
+            name: v.name, color: v.attributes?.color || '', imageUrl: v.imageUrl || '',
             purchasePrice: v.purchasePrice ?? 0, salePrice: v.salePrice ?? 0, stock: 0,
         });
     };
@@ -67,6 +67,7 @@ const VariantModal = ({ product, onClose, companyProfile, role }) => {
     const validate = () => {
         if (!form.name.trim()) return 'El nombre es obligatorio';
         if (!(parseFloat(form.salePrice) > 0)) return 'El precio de venta debe ser mayor que 0';
+        if (!form.color) return 'Elige un color para la variante';
         if (!HEX.test(form.color)) return 'El color debe ser un hex válido (#RRGGBB)';
         return '';
     };
@@ -92,7 +93,7 @@ const VariantModal = ({ product, onClose, companyProfile, role }) => {
                 toast.success('¡Variante actualizada!');
             } else {
                 // con lotes, la existencia entra por Ajustar stock
-                if (!product.tracksLots) variantData.stock = (product.allowFractions ? parseFloat(form.stock) : parseInt(form.stock, 10)) || 0;
+                if (!product.tracksLots) variantData.stock = parseInt(form.stock, 10) || 0;
                 const created = await productsApi.createVariant(product.id, variantData);
                 setVariants(prev => [created, ...prev]);
                 toast.success('¡Variante guardada con éxito!');
@@ -141,7 +142,7 @@ const VariantModal = ({ product, onClose, companyProfile, role }) => {
                             <input name="name" aria-label="Nombre del color" value={form.name} onChange={handleChange} placeholder="Nombre del color (ej. Rojo)" className="input-base" />
                             <div className="flex items-center gap-3">
                                 <input type="color" aria-label="Selector de color" value={colorOk ? form.color.toLowerCase() : '#000000'} onChange={(e) => handleChange({ target: { name: 'color', value: e.target.value } })} className="h-11 w-14 p-1 rounded-lg border border-line dark:border-gray-700 bg-surface cursor-pointer" />
-                                <input name="color" aria-label="Color (hex)" value={form.color} onChange={handleChange} placeholder="#RRGGBB" maxLength={7} className="input-base font-mono" />
+                                <input name="color" aria-label="Color (hex)" value={form.color} onChange={handleChange} placeholder="Sin color (#RRGGBB)" maxLength={7} className="input-base font-mono" />
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <input type="number" name="purchasePrice" value={form.purchasePrice} onChange={handleChange} placeholder="Precio de compra" aria-label="Precio de compra" className="input-base" step="0.01" min="0" />
@@ -149,7 +150,7 @@ const VariantModal = ({ product, onClose, companyProfile, role }) => {
                             </div>
                             {!editingId && (product.tracksLots
                                 ? <p className="text-sm text-ink-soft dark:text-gray-400">La existencia de esta variante se carga con Ajustar stock, con su lote</p>
-                                : <input type="number" name="stock" value={form.stock} onChange={handleChange} placeholder="Existencia inicial (va a tu almacén de trabajo)" aria-label="Existencia inicial" className="input-base" step={product.allowFractions ? '0.01' : '1'} min="0" />)}
+                                : <input type="number" name="stock" value={form.stock} onChange={handleChange} placeholder="Existencia inicial (va a tu almacén de trabajo)" aria-label="Existencia inicial" className="input-base" step="1" min="0" />)}
                             {editingId && <p className="text-sm text-ink-soft dark:text-gray-400">La existencia se cambia con Ajustar stock, eligiendo la variante</p>}
                             {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
                             <div className="flex gap-2">

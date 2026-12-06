@@ -65,4 +65,40 @@ describe('Variantes de color', () => {
         render(<VariantModal product={{ id: 'p1', name: 'Camisa' }} onClose={() => {}} companyProfile={{}} role="manager" />);
         expect(await screen.findByLabelText('Eliminar Rojo')).toBeTruthy();
     });
+
+    it('la existencia inicial se manda entera aunque el producto admita fracciones', async () => {
+        products.createVariant.mockResolvedValue({ id: 'v3', name: 'Azul', salePrice: 10, stock: 2 });
+        render(<VariantModal product={{ id: 'p1', name: 'Tela', allowFractions: true, unit: 'm' }} onClose={() => {}} companyProfile={{}} />);
+        fireEvent.change(screen.getByLabelText('Existencia inicial'), { target: { value: '2.7' } });
+        fill('#0000ff');
+        await waitFor(() => expect(products.createVariant).toHaveBeenCalled());
+        expect(products.createVariant.mock.calls[0][1].stock).toBe(2);
+    });
+
+    it('sin color elegido pide uno', () => {
+        render(<VariantModal product={{ id: 'p1', name: 'Camisa' }} onClose={() => {}} companyProfile={{}} />);
+        fill();
+        expect(screen.getByText('Elige un color para la variante')).toBeTruthy();
+        expect(products.createVariant).not.toHaveBeenCalled();
+    });
+
+    it('editar manda attributes.color y no stock', async () => {
+        products.updateVariant.mockResolvedValue({ ...rojo, name: 'Rojo 2' });
+        render(<VariantModal product={{ id: 'p1', name: 'Camisa' }} onClose={() => {}} companyProfile={{}} role="admin" />);
+        fireEvent.click(await screen.findByLabelText('Editar Rojo'));
+        fireEvent.change(screen.getByLabelText('Nombre del color'), { target: { value: 'Rojo 2' } });
+        fireEvent.submit(screen.getByLabelText('Nombre del color').closest('form'));
+        await waitFor(() => expect(products.updateVariant).toHaveBeenCalled());
+        const [pid, vid, payload] = products.updateVariant.mock.calls[0];
+        expect([pid, vid]).toEqual(['p1', 'v1']);
+        expect(payload.attributes.color).toBe('#ff0000');
+        expect(payload).not.toHaveProperty('stock');
+    });
+
+    it('el admin confirma y se elimina la variante', async () => {
+        products.deleteVariant.mockResolvedValue({});
+        render(<VariantModal product={{ id: 'p1', name: 'Camisa' }} onClose={() => {}} companyProfile={{}} role="admin" />);
+        fireEvent.click(await screen.findByLabelText('Eliminar Rojo'));
+        await waitFor(() => expect(products.deleteVariant).toHaveBeenCalledWith('p1', 'v1'));
+    });
 });

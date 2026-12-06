@@ -13,6 +13,7 @@ import VariantModal from '../src/components/modals/VariantModal.jsx';
 const fill = () => {
     fireEvent.change(screen.getByPlaceholderText(/Nombre/), { target: { value: 'Rojo' } });
     fireEvent.change(screen.getByLabelText('Precio de venta (sin ITBIS)'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Color (hex)'), { target: { value: '#ff0000' } });
     fireEvent.submit(screen.getByPlaceholderText(/Nombre/).closest('form'));
 };
 
