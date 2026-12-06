@@ -20,19 +20,10 @@ import { playSuccessSound, playErrorSound } from '../../utils/soundPlayer.js';
 import Button from '../ui/Button.jsx';
 import ActionMenu from '../ui/ActionMenu.jsx';
 import { badgeClass } from '../ui/Badge.jsx';
+import { orderStatusClass } from '../../utils/invoiceStatus.js';
 import { openWhatsapp } from '../../utils/openWhatsapp.js';
 import { waNumber, waUrl, invoiceWhatsappText } from '../../utils/collectionReminders.js';
 import { smtpConfigured } from '../../utils/smtpConfigured.js';
-
-/** Insignia de cada estado del pedido (la usa también el listado). */
-export const orderStatusClass = (status) => badgeClass({
-    'Pendiente': 'warning',
-    'En Proceso': 'info',
-    'Listo para Recoger': 'brand',
-    'Completado': 'success',
-    'Cancelado': 'danger',
-    'Anulado': 'neutral'
-}[status] || 'neutral');
 
 /** Un documento del pedido con sus propias acciones (ver, descargar, enviar…). */
 const DocRow = ({ title, hint, children }) => (
@@ -410,7 +401,7 @@ const InvoiceDetailModal = ({ invoice, companyProfile, customers, creditNotes, d
                                     <p className="text-xs font-medium text-ink-muted">Total</p>
                                     <p className="text-2xl font-bold tabular-nums text-ink">{formatCurrency(invoice.total, currency)}</p>
                                 </div>
-                                <div className="flex gap-2">
+                                <div className="flex justify-end gap-2">
                                     {primaryAction}
                                     <ActionMenu items={moreActions} />
                                 </div>
@@ -432,7 +423,7 @@ const InvoiceDetailModal = ({ invoice, companyProfile, customers, creditNotes, d
                                 </select>
                                 {!invoice.isBilled && <p className="text-xs text-ink-muted mt-1">Debes facturar para cambiar el estado.</p>}
                                 <dl className="mt-4 flex items-baseline justify-between gap-3 border-t border-line pt-4 text-sm">
-                                    <dt className="text-ink-muted">Pagado</dt>
+                                    <dt className="text-ink-muted">Monto pagado</dt>
                                     <dd className="font-semibold tabular-nums text-ink">{formatCurrency(invoice.paidAmount, currency)}</dd>
                                 </dl>
                             </section>
@@ -536,7 +527,7 @@ const InvoiceDetailModal = ({ invoice, companyProfile, customers, creditNotes, d
                                     <div className="mt-2 flex gap-2">
                                         <input aria-label="Código del cupón" placeholder="Código del cupón" value={couponCode} onChange={(e) => setCouponCode(e.target.value)} className="input-base h-11 lg:h-10 min-w-0" />
                                         <Button variant="secondary" className="h-11 lg:h-10 shrink-0" onClick={handleApplyCoupon} disabled={couponLoading}>{couponLoading ? 'Aplicando...' : 'Aplicar'}</Button>
-                                        {appliedCoupon && <Button variant="secondary" className="h-11 lg:h-10 shrink-0" onClick={handleRemoveCoupon}>Quitar</Button>}
+                                        {appliedCoupon && <Button variant="secondary" className="h-11 lg:h-10 shrink-0" onClick={handleRemoveCoupon} aria-label="Quitar cupón">Quitar</Button>}
                                     </div>
                                     <label htmlFor={`${uid}-redeem`} className="mt-3 mb-1 block text-xs font-medium text-ink-muted">Registrar el uso del cupón</label>
                                     <select id={`${uid}-redeem`} value={couponRedemptionPolicyState} onChange={(e) => setCouponRedemptionPolicyState(e.target.value)} className="input-base h-11 lg:h-10">
@@ -571,7 +562,7 @@ const InvoiceDetailModal = ({ invoice, companyProfile, customers, creditNotes, d
                 show={!!confirmAction} 
                 onClose={() => setConfirmAction(null)} 
                 onConfirm={handleActionConfirm}
-                title={confirmAction?.action.includes('Delete') ? 'Eliminación Permanente' : 'Confirmar Cancelación'}
+                title={confirmAction?.action.includes('Delete') ? 'Eliminación permanente' : 'Confirmar cancelación'}
                 message={`¿Estás seguro? Esta acción es irreversible.`}
             />
             {showPaymentModal && <PaymentModal invoice={invoice} customers={customers} companyProfile={companyProfile} onClose={() => setShowPaymentModal(false)} onSuccess={handlePaymentSuccess} />}

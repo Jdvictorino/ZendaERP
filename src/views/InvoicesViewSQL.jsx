@@ -7,7 +7,8 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, FileSignature, Inbox, Ma
 import Card from '../components/ui/Card';
 import { badgeClass } from '../components/ui/Badge';
 import Button from '../components/ui/Button';
-import InvoiceDetailModal, { orderStatusClass } from '../components/modals/InvoiceDetailModal';
+import InvoiceDetailModal from '../components/modals/InvoiceDetailModal';
+import { orderStatusClass } from '../utils/invoiceStatus.js';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import BillingTypeModal from '../components/modals/BillingTypeModal';
 import SendEmailModal from '../components/modals/SendEmailModal';
@@ -173,9 +174,10 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
 
     // Estados conocidos y, por si acaso, cualquier otro que venga en los datos
     const statusOptions = useMemo(() => {
-        const set = new Set(ORDER_STATUSES);
-        safeInvoices.forEach(inv => { if (inv.status) set.add(inv.status); });
-        return Array.from(set);
+        // sin distinguir mayúsculas, como el filtro anterior: "pendiente" y "Pendiente" son la misma opción
+        const byKey = new Map(ORDER_STATUSES.map(s => [s.toLowerCase(), s]));
+        safeInvoices.forEach(inv => { if (inv.status && !byKey.has(inv.status.toLowerCase())) byKey.set(inv.status.toLowerCase(), inv.status); });
+        return Array.from(byKey.values());
     }, [safeInvoices]);
 
     const getInvoiceDateValue = (inv) => {
@@ -252,7 +254,7 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
             });
         }
         if (columnFilters.orderStatuses.length > 0) {
-            rows = rows.filter(inv => columnFilters.orderStatuses.includes(inv.status));
+            rows = rows.filter(inv => columnFilters.orderStatuses.some(s => s.toLowerCase() === (inv.status || '').toLowerCase()));
         }
         if (columnFilters.minTotal) {
             rows = rows.filter(inv => Number(inv.total || 0) >= Number(columnFilters.minTotal));
@@ -298,7 +300,7 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
         );
     };
 
-    const chipClass = (pressed) => `h-11 sm:h-8 rounded-full border px-3 text-sm font-medium transition-colors ${pressed
+    const chipClass = (pressed) => `h-11 lg:h-8 rounded-full border px-3 text-sm font-medium transition-colors ${pressed
         ? 'border-brand-300 bg-brand-50 text-brand-700 dark:border-brand-700 dark:bg-brand-950/40 dark:text-brand-300'
         : 'border-line bg-surface text-ink-soft hover:bg-surface-muted hover:text-ink'}`;
 

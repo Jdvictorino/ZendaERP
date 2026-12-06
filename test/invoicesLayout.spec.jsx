@@ -8,6 +8,7 @@ const data = vi.hoisted(() => ({ invoices: [], customers: [] }));
 const api = vi.hoisted(() => ({
   cancel: vi.fn().mockResolvedValue({}),
   remove: vi.fn().mockResolvedValue({}),
+  update: vi.fn().mockResolvedValue({}),
 }));
 vi.mock('../src/hooks/useApi.js', () => ({
   useApiCrud: (url) => ({ data: url === '/invoices' ? data.invoices : data.customers, loading: false, refetch: vi.fn() }),
@@ -16,15 +17,17 @@ vi.mock('../src/hooks/useApi.js', () => ({
 vi.mock('../src/api/client.js', () => ({
   default: {
     warehouses: { list: vi.fn().mockResolvedValue({ branches: [] }) },
-    invoices: { cancel: api.cancel, delete: api.remove, bill: vi.fn(), update: vi.fn() },
+    invoices: { cancel: api.cancel, delete: api.remove, bill: vi.fn(), update: api.update },
     patch: vi.fn(),
   },
 }));
 vi.mock('../src/utils/pdfGenerator.js', () => ({ generatePDF: vi.fn() }));
+vi.mock('../src/components/modals/BillingTypeModal.jsx', () => ({ default: () => <div role="dialog" aria-label="Tipo de comprobante" /> }));
 vi.mock('../src/utils/openWhatsapp.js', () => ({ openWhatsapp: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), loading: vi.fn(), dismiss: vi.fn(), promise: vi.fn(p => p) }) }));
 
 import InvoicesViewSQL from '../src/views/InvoicesViewSQL.jsx';
+import { generatePDF } from '../src/utils/pdfGenerator.js';
 import InvoiceDetailModal from '../src/components/modals/InvoiceDetailModal.jsx';
 
 const company = { name: 'Mi Empresa', currency: 'DOP' };
@@ -86,6 +89,22 @@ describe('Listado de pedidos y facturas', () => {
     expect(screen.getByText('1 de 2 pedidos')).toBeTruthy();
   });
 
+  it('Facturar desde la fila abre la elección de comprobante', () => {
+    show();
+    expect(screen.queryByRole('dialog', { name: 'Tipo de comprobante' })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Facturar$/ })[0]);
+    expect(screen.getByRole('dialog', { name: 'Tipo de comprobante' })).toBeTruthy();
+  });
+
+  it('el estado no distingue mayúsculas: "pendiente" y "Pendiente" son una opción', () => {
+    data.invoices = [unbilled, { ...unbilled, id: 'p9', orderNumber: 'PED-9', status: 'pendiente' }, billed];
+    show();
+    const group = screen.getByRole('group', { name: 'Estado del pedido' });
+    expect(within(group).getAllByRole('button', { name: /pendiente/i })).toHaveLength(1);
+    fireEvent.click(within(group).getByRole('button', { name: 'Pendiente' }));
+    expect(screen.getByText('2 de 3 pedidos')).toBeTruthy();
+  });
+
   it('un clic en el encabezado ordena y lo anuncia con aria-sort', () => {
     show();
     const th = btn(/^Total/).closest('th');
@@ -144,12 +163,12 @@ describe('Detalle del pedido', () => {
     let menu = openMenu();
     expect(within(menu).getAllByRole('menuitem').map(i => i.textContent.trim())).toEqual(['Cancelar pedido', 'Eliminar pedido']);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Cancelar pedido' }));
-    expect(screen.getByText('Confirmar Cancelación')).toBeTruthy();
+    expect(screen.getByText('Confirmar cancelación')).toBeTruthy();
     fireEvent.click(btn('Confirmar'));
     await waitFor(() => expect(api.cancel).toHaveBeenCalledWith('p1', 'Cancelado por usuario'));
     menu = openMenu();
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Eliminar pedido' }));
-    expect(screen.getByText('Eliminación Permanente')).toBeTruthy();
+    expect(screen.getByText('Eliminación permanente')).toBeTruthy();
   });
 
   it('Esc cierra el menú y devuelve el foco al botón', () => {
@@ -168,6 +187,20 @@ describe('Detalle del pedido', () => {
     expect(screen.queryByRole('button', { name: /Más acciones/ })).toBeNull();
     once('Registrar pago');
     once('Enviar factura por correo');
+  });
+
+  it('las acciones de documento llaman a sus manejadores', () => {
+    show(billed);
+    fireEvent.click(btn('Ver cotización'));
+    expect(generatePDF).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'p2' }), 'quote', company, customers[0], expect.anything(), 'view');
+    fireEvent.click(btn('Descargar factura (carta)'));
+    expect(generatePDF).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'p2' }), 'invoice', company, customers[0], expect.anything(), 'download');
+  });
+
+  it('Quitar cupón llama a su manejador', async () => {
+    show({ ...unbilled, appliedCoupon: { id: 'cp1', code: 'NAVIDAD' } });
+    fireEvent.click(btn('Quitar cupón'));
+    await waitFor(() => expect(api.update).toHaveBeenCalledWith('p1', { discountAmount: 0, total: 500, appliedCoupon: null }));
   });
 
   it('artículos, notas y cupón siguen disponibles', () => {
