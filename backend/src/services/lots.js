@@ -36,7 +36,7 @@ export function planLotTake(rows, quantity, today) {
 }
 
 // 'AAAA-MM-DD' de un día que existe (2026-02-30 no) y desde 1900. Una fecha inválida da false, no un RangeError (500).
-function validDate(s) {
+export function validDate(s) {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s) || s < '1900') return false;
   const d = new Date(`${s}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
@@ -85,4 +85,40 @@ export function restoreAllocation(entries, before, quantity) {
   const rest = roundQty(quantity - out.reduce((s, a) => s + a.quantity, 0));
   if (rest > 0) out.push({ lotId: null, quantity: rest });
   return out;
+}
+
+// Días de aviso de "por vencer" (Ajustes > inventory.expiryWarningDays, entero 1–365, 30 por defecto)
+export const expiryWarningDays = (settings) => settings?.inventory?.expiryWarningDays ?? 30;
+export const validWarningDays = (v) => Number.isInteger(v) && v >= 1 && v <= 365;
+
+const dayNumber = (s) => Date.parse(`${s}T00:00:00Z`) / 86400000;
+// Días que faltan para vencer (negativo = ya venció)
+export const daysLeft = (expiresAt, today) => Math.round(dayNumber(ymd(expiresAt)) - dayNumber(today));
+export const lotStatus = (expiresAt, today, warningDays) => {
+  const d = daysLeft(expiresAt, today);
+  return d < 0 ? 'vencido' : d <= warningDays ? 'por-vencer' : 'vigente';
+};
+
+// Reparte una línea recibida (cantidad en unidad de la orden) entre sus lotes; cada parte pasa a unidad base con el factor.
+export function splitReceiptLots(lots, quantity, factor = 1) {
+  if (!Array.isArray(lots) || !lots.length) return { error: 'Indica los lotes de lo que recibes' };
+  const parts = [];
+  let sum = 0;
+  for (const l of lots) {
+    const q = Number(l?.quantity);
+    if (!(typeof l?.code === 'string' && l.code.trim())) return { error: 'Cada lote necesita un código' };
+    if (!validDate(l?.expiresAt)) return { error: 'Cada lote necesita una fecha de vencimiento válida' };
+    if (!(q > 0)) return { error: 'La cantidad de cada lote debe ser mayor que 0' };
+    sum = roundQty(sum + q);
+    parts.push({ code: l.code.trim(), expiresAt: l.expiresAt, baseQuantity: roundQty(q * factor) });
+  }
+  if (sum !== roundQty(quantity)) return { error: `La suma de los lotes (${sum}) debe ser igual a lo recibido (${roundQty(quantity)})` };
+  return { parts };
+}
+
+// Reglas de activar/desactivar tracksLots. lotStock = existencia en filas con lote (vencidas incluidas)
+export function tracksLotsError({ isKit, was, next, lotStock }) {
+  if (next && isKit) return 'Un kit no puede controlar lotes';
+  if (was && !next && lotStock > 0) return 'Este producto tiene existencia en lotes; ajústala a 0 antes';
+  return null;
 }

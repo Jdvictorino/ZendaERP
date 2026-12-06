@@ -9,7 +9,7 @@ import { BASE_UNITS, quantityError, roundQty } from '../services/units.js';
 import { savePackagings, assertBarcodeNotInPackagings } from '../services/packagings.js';
 import { validateKit, kitAvailable } from '../services/kits.js';
 import { resolveWarehouse, resolveWarehouseOrNull, addStock, takeStock, setTotal, lockTotal, stockIn } from '../services/warehouseStock.js';
-import { hoyRD } from '../services/lots.js';
+import { hoyRD, isExpired, findOrCreateLot, tracksLotsError } from '../services/lots.js';
 import { branchScope, isLimited } from '../services/branchScope.js';
 import { branchStock } from '../services/branchStock.js';
 import { saveCategoryPrices, DEFAULT_CUSTOMER_CATEGORIES } from '../services/categoryPrices.js';
@@ -58,6 +58,9 @@ async function saveProductCategoryPrices(tx, { companyId, productId, rows, allow
   });
 }
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
+const LOTS_VIA_ADJUST = 'Este producto controla lotes; usa Ajustar stock o la recepción de compra';
+// Existencia en filas con lote (vencidas incluidas): apagar tracksLots exige que sea 0
+const lotStockOf = (tx, productId) => tx.warehouseStock.count({ where: { productId, lotId: { not: null }, quantity: { gt: 0 } } });
 
 // Valida la receta y la guarda (reemplaza la anterior). existing = null al crear.
 async function saveKit(tx, { companyId, kitId, components, existing, data, packagings }) {
@@ -181,6 +184,9 @@ const productSchemaBase = z.object({
   allowFractions: z.preprocess((v) => (v === undefined ? undefined : v === true || v === 'true'), z.boolean().default(false)),
   packagings: z.array(packagingSchema).optional(),
   isKit: z.boolean().optional(),
+  tracksLots: z.boolean().optional(),
+  // Existencia inicial de un producto con lotes (al crear)
+  initialLot: z.object({ code: z.any(), expiresAt: z.any() }).optional().nullable(),
   components: z.array(z.object({ componentId: z.string().uuid(), quantity: z.coerce.number() })).optional(),
   categoryPrices: z.array(categoryPriceSchema).optional(),
   taxRate: z.preprocess(toNumber, z.number().min(0).max(100).default(18)),
@@ -342,13 +348,23 @@ router.get('/:id', async (req, res, next) => {
       resolveWarehouseOrNull(prisma, { companyId: req.companyId, user: req.user, requestedId: req.query.warehouseId }),
       prisma.warehouseStock.findMany({
         where: { productId: product.id },
-        select: { variantId: true, quantity: true, warehouse: { select: { id: true, name: true, type: true } } }
+        select: { variantId: true, quantity: true, lotId: true, lot: { select: { code: true, expiresAt: true } }, warehouse: { select: { id: true, name: true, type: true } } }
       })
     ]);
+    // Una fila por almacén y variante (suma de sus lotes), con el desglose por lote
+    const today = hoyRD();
+    const grouped = new Map();
+    for (const r of stockRows) {
+      const k = `${r.warehouse.id}:${r.variantId || ''}`;
+      const g = grouped.get(k) ?? { warehouseId: r.warehouse.id, warehouseName: r.warehouse.name, type: r.warehouse.type, variantId: r.variantId, quantity: 0, lots: [] };
+      g.quantity = roundQty(g.quantity + Number(r.quantity));
+      if (r.lotId) g.lots.push({ lotId: r.lotId, code: r.lot.code, expiresAt: r.lot.expiresAt, quantity: Number(r.quantity), expired: isExpired(r.lot, today) });
+      grouped.set(k, g);
+    }
     // Solo almacenes normales, y el de tránsito si tiene algo
-    const stockByWarehouse = stockRows
-      .filter((r) => whIds ? whIds.includes(r.warehouse.id) : (r.warehouse.type === 'normal' || Number(r.quantity) !== 0))
-      .map((r) => ({ warehouseId: r.warehouse.id, warehouseName: r.warehouse.name, variantId: r.variantId, quantity: Number(r.quantity) }));
+    const stockByWarehouse = [...grouped.values()]
+      .filter((g) => whIds ? whIds.includes(g.warehouseId) : (g.type === 'normal' || g.quantity !== 0))
+      .map(({ type, ...g }) => g);
     const [shown] = await withBranchStock(await attachKits([product], warehouse?.id ?? null, whIds), whIds);
     res.json({ ...mapProductForFrontend(shown), inventoryLogs: logsFor(req, shown.inventoryLogs), stockByWarehouse });
   } catch (error) {
@@ -362,8 +378,11 @@ router.get('/:id', async (req, res, next) => {
  */
 router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
-    const { packagings, categoryPrices, components, ...data } = productSchema.parse(req.body);
+    const { packagings, categoryPrices, components, initialLot, ...data } = productSchema.parse(req.body);
     await assertSameCompany(prisma, req.companyId, data);
+    const lotsError = tracksLotsError({ isKit: data.isKit, was: false, next: data.tracksLots, lotStock: 0 });
+    if (lotsError) throw bad(lotsError);
+    if (data.tracksLots && data.stock > 0 && !initialLot) throw bad('Indica el lote y el vencimiento de la existencia inicial');
     if (data.isKit && data.allowFractions) throw bad('Un kit se vende por unidades enteras.');
     assertWholeQuantities(data.allowFractions, data);
     const product = await prisma.$transaction(async (tx) => {
@@ -379,7 +398,8 @@ router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
       // Registrar en inventario si hay stock inicial
       if (data.stock > 0) {
         const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: req.body.warehouseId });
-        await addStock(tx, { warehouseId: warehouse.id, productId: created.id, quantity: data.stock });
+        const lot = data.tracksLots ? await findOrCreateLot(tx, { companyId: req.companyId, productId: created.id, code: initialLot.code, expiresAt: initialLot.expiresAt }) : null;
+        await addStock(tx, { warehouseId: warehouse.id, productId: created.id, lotId: lot?.id ?? null, quantity: data.stock });
         await tx.inventoryLog.create({
           data: {
             productId: created.id,
@@ -388,7 +408,8 @@ router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
             quantity: data.stock,
             previousStock: 0,
             newStock: data.stock,
-            reason: 'Stock inicial'
+            reason: lot ? `Stock inicial (lote ${lot.code})` : 'Stock inicial',
+            ...(lot && { referenceType: 'lot', referenceId: lot.id })
           }
         });
       }
@@ -412,7 +433,7 @@ router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
  */
 router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
-    let { packagings, categoryPrices, components, ...data } = updateProductSchema.parse(req.body);
+    let { packagings, categoryPrices, components, initialLot: _ignored, ...data } = updateProductSchema.parse(req.body);
     if (data.stock !== undefined && isLimited(req.user)) throw bad(STOCK_VIA_ADJUST);
     await assertSameCompany(prisma, req.companyId, data);
     // Verificar que existe y pertenece a la empresa
@@ -433,6 +454,11 @@ router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) =>
       const pending = await prisma.purchaseOrderItem.count({ where: { productId: existing.id, purchaseOrder: { status: { in: ['enviada', 'parcial'] } } } });
       if (pending > 0) throw bad('Este producto tiene órdenes de compra pendientes de recibir; recíbelas o cancélalas antes de convertirlo en kit.');
     }
+    // Kit (o que se vuelva kit) no controla lotes; apagar tracksLots solo sin existencia en lotes; encenderlo deja lo que hay como "Sin lote"
+    const nextTracks = data.tracksLots ?? existing.tracksLots;
+    const lotsError = tracksLotsError({ isKit: existing.isKit || data.isKit === true, was: existing.tracksLots, next: nextTracks, lotStock: existing.tracksLots && !nextTracks ? await lotStockOf(prisma, existing.id) : 0 });
+    if (lotsError) throw bad(lotsError);
+    if (nextTracks && data.stock !== undefined && !(existing.isKit || data.isKit === true)) throw bad(LOTS_VIA_ADJUST);
     data = dropStockForKit(existing, data);
     assertWholeQuantities(data.allowFractions ?? existing.allowFractions, data);
     // Un producto normal sin isKit no toca sus componentes; un kit sin components conserva su receta
@@ -506,7 +532,7 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res, next) => {
  */
 router.patch('/:id/stock', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
-    const { quantity, type, reason } = req.body;
+    const { quantity, type, reason, lot, lotId } = req.body;
 
     // Validar que quantity sea un número positivo y type sea válido
     const qty = Number(quantity);
@@ -529,20 +555,50 @@ router.patch('/:id/stock', authorize(...rolesFor('products')), async (req, res, 
     const updatedProduct = await prisma.$transaction(async (tx) => {
       const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: req.body.warehouseId });
       const move = { warehouseId: warehouse.id, productId: product.id, quantity: qty };
-      if (type === 'salida') await takeStock(tx, move);
+      // Producto con lotes: la entrada nombra el lote ({ code, expiresAt } o lotId); la salida puede elegirlo (aun vencido) o se reparte
+      let parts = null;
+      if (product.tracksLots) {
+        let chosen = null;
+        if (lotId != null || type === 'entrada') {
+          chosen = lotId != null
+            ? await tx.lot.findFirst({ where: { id: String(lotId), productId: product.id, companyId: req.companyId, variantId: null } })
+            : (lot?.code && lot?.expiresAt ? await findOrCreateLot(tx, { companyId: req.companyId, productId: product.id, code: lot.code, expiresAt: lot.expiresAt }) : null);
+          if (!chosen) throw bad(lotId != null ? 'Lote no encontrado' : 'Indica el lote y su vencimiento de la entrada');
+        }
+        parts = type === 'salida' ? await takeStock(tx, { ...move, lotId: chosen?.id }) : [{ lotId: chosen.id, quantity: qty }];
+        if (type === 'entrada') await addStock(tx, { ...move, lotId: chosen.id });
+      } else if (type === 'salida') await takeStock(tx, move);
       else await addStock(tx, move);
       const updated = await tx.product.findUnique({ where: { id: product.id } });
-      await tx.inventoryLog.create({
-        data: {
-          productId: product.id,
-          userId: req.user.id,
-          type,
-          quantity: qty,
-          previousStock: roundQty(type === 'entrada' ? updated.stock - qty : updated.stock + qty),
-          newStock: roundQty(updated.stock),
-          reason
-        }
-      });
+      const total = Number(updated.stock);
+      if (!parts) {
+        await tx.inventoryLog.create({
+          data: {
+            productId: product.id,
+            userId: req.user.id,
+            type,
+            quantity: qty,
+            previousStock: roundQty(type === 'entrada' ? updated.stock - qty : updated.stock + qty),
+            newStock: roundQty(updated.stock),
+            reason
+          }
+        });
+        return updated;
+      }
+      // Un registro por lote que se movió
+      const codes = new Map((await tx.lot.findMany({ where: { id: { in: parts.map((p) => p.lotId).filter(Boolean) } }, select: { id: true, code: true } })).map((l) => [l.id, l.code]));
+      let running = roundQty(type === 'entrada' ? total - qty : total + qty);
+      for (const p of parts) {
+        const next = roundQty(type === 'entrada' ? running + p.quantity : running - p.quantity);
+        await tx.inventoryLog.create({
+          data: {
+            productId: product.id, userId: req.user.id, type, quantity: p.quantity, previousStock: running, newStock: next,
+            reason: [reason, p.lotId ? `lote ${codes.get(p.lotId)}` : 'sin lote'].filter(Boolean).join(' · '),
+            ...(p.lotId && { referenceType: 'lot', referenceId: p.lotId })
+          }
+        });
+        running = next;
+      }
       return updated;
     });
 
@@ -592,6 +648,7 @@ const bulkProductSchema = z.object({
   taxStatus: z.string().optional().default('Gravado (18%)'),
   taxRate: z.number().min(0).max(100).optional().default(18),
   isTaxable: z.boolean().optional().default(true),
+  tracksLots: z.boolean().optional().default(false),
   status: z.enum(['active', 'inactive']).default('active')
 });
 
@@ -653,6 +710,7 @@ router.post('/bulk-import', authorize(...rolesFor('import-products')), async (re
     };
 
     const errors = [];
+    const warnings = [];
     const validProducts = [];
 
     for (let i = 0; i < productsData.length; i++) {
@@ -690,6 +748,7 @@ router.post('/bulk-import', authorize(...rolesFor('import-products')), async (re
           else if (validated.taxStatus.toLowerCase().includes('exento')) taxRate = 0;
         }
 
+        if (validated.tracksLots && validated.stock > 0) warnings.push({ row: i + 1, warning: LOTS_VIA_ADJUST });
         validProducts.push({
           name: validated.name,
           description: validated.description || '',
@@ -701,7 +760,9 @@ router.post('/bulk-import', authorize(...rolesFor('import-products')), async (re
           costPrice: validated.costPrice,
           salePrice: validated.salePrice,
           stock: 0,
-          initialStock: validated.stock,
+          tracksLots: validated.tracksLots,
+          // Un producto con lotes no entra con existencia sin lote ni vencimiento: se salta y se avisa en la fila
+          initialStock: validated.tracksLots ? 0 : validated.stock,
           minStock: validated.minStock,
           taxRate: taxRate,
           isTaxable: taxRate > 0,
@@ -736,6 +797,7 @@ router.post('/bulk-import', authorize(...rolesFor('import-products')), async (re
     res.json({
       imported,
       errors,
+      warnings,
       total: productsData.length
     });
   } catch (error) {
@@ -802,6 +864,7 @@ router.post('/:id/variants', authorize(...rolesFor('products')), async (req, res
     if (product.isKit) return res.status(400).json({ error: 'Un kit no puede tener variantes.' });
     if (await prisma.productComponent.count({ where: { componentId: product.id } }) > 0) return res.status(400).json({ error: `«${product.name}» es componente de un kit y no puede tener variantes.` });
     const data = variantSchema.parse(req.body);
+    if (product.tracksLots && data.stock > 0) throw bad(LOTS_VIA_ADJUST);
     await assertBarcodeNotInPackagings(prisma, req.companyId, data.barcode);
 
     const variant = await prisma.$transaction(async (tx) => {
@@ -843,6 +906,7 @@ router.put('/:productId/variants/:variantId', authorize(...rolesFor('products'))
 
     const data = variantSchema.partial().parse(req.body);
     if (data.stock !== undefined && isLimited(req.user)) throw bad(STOCK_VIA_ADJUST);
+    if (data.stock !== undefined && product.tracksLots) throw bad(LOTS_VIA_ADJUST);
     await assertBarcodeNotInPackagings(prisma, req.companyId, data.barcode);
 
     const { stock, ...columns } = data;
