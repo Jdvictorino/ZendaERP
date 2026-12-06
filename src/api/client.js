@@ -295,6 +295,7 @@ export const salon = {
   checkIn: (token) => post('/salon/check-in', { token }),
   checkOut: () => post('/salon/check-out', {}),
   presence: (branchId) => get('/salon/presence', { branchId }),
+  closePresence: (id) => post(`/salon/presence/${id}/close`, {}),
   regenerateStaffQr: (branchId) => post(`/salon/branches/${branchId}/staff-qr`, {})
 };
 

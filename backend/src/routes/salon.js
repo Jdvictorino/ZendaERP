@@ -102,6 +102,22 @@ router.get('/presence', authorize('admin', 'manager', 'supervisor'), async (req,
 });
 
 /**
+ * POST /api/salon/presence/:id/close
+ * Cierra una presencia olvidada (el celular murió, se fue sin marcar). No toca el turno propio: se cierra en Turnos de caja.
+ */
+router.post('/presence/:id/close', authorize('admin', 'manager'), async (req, res, next) => {
+  try {
+    const presence = await prisma.staffPresence.findFirst({
+      where: { id: req.params.id, companyId: req.companyId, checkOutAt: null, ...scopeWhere(await branchScope(req)) }
+    });
+    if (!presence) return res.status(404).json({ error: 'Presencia no encontrada' });
+    res.json({ presence: await prisma.staffPresence.update({ where: { id: presence.id }, data: { checkOutAt: new Date() } }) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
  * POST /api/salon/branches/:id/staff-qr
  * Regenera el QR de entrada: el impreso anterior deja de servir.
  */

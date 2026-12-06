@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import {
     Sliders, DollarSign, Printer, Package, Users,
-    Shield, Settings, Mail, Monitor, FileText, Bell
+    Shield, Settings, Mail, Monitor, FileText, Bell, Scissors
 } from 'lucide-react';
 import PreferencesTab from '../components/settings/PreferencesTab.jsx';
 import RegistersTab from '../components/settings/RegistersTab.jsx';
@@ -14,6 +14,7 @@ import EmailTab from '../components/settings/EmailTab.jsx';
 import WithholdingsTab from '../components/settings/WithholdingsTab.jsx';
 import PaymentTermsTab from '../components/settings/PaymentTermsTab.jsx';
 import WarehousesTab from '../components/settings/WarehousesTab.jsx';
+import SalonSettings from '../components/settings/SalonSettings.jsx';
 import RemindersTab from '../components/settings/RemindersTab.jsx';
 import EcfConfigPanel from '../components/ecf/EcfConfigPanel.jsx';
 import useUnsavedGuard from '../hooks/useUnsavedGuard.js';
@@ -33,6 +34,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
             { id: 'caja', label: 'Cajas y terminales', icon: Monitor },
             { id: 'impresora', label: 'Impresora de tickets', icon: Printer },
             { id: 'pedidos', label: 'Modo de pedidos', icon: Package },
+            { id: 'salon', label: 'Servicios y turnos', icon: Scissors },
         ] },
         { title: 'Clientes y cobro', tabs: [
             { id: 'clientes', label: 'Categorías y precios', icon: Users },
@@ -126,6 +128,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     {activeTab === 'caja' && <RegistersTab {...tabProps} />}
                     {activeTab === 'impresora' && <PrinterTab {...tabProps} />}
                     {activeTab === 'pedidos' && <OrderModeTab {...tabProps} />}
+                    {activeTab === 'salon' && <SalonSettings {...tabProps} />}
                     {activeTab === 'clientes' && <CustomerPricingTab {...tabProps} canImportPrices={canImportPrices} />}
                     {activeTab === 'plazos' && <PaymentTermsTab {...legacyProps} />}
                     {activeTab === 'recordatorios' && <RemindersTab {...legacyProps} />}

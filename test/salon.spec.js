@@ -241,4 +241,20 @@ describe('endurecimiento', () => {
     expect(db.$queryRaw).toHaveBeenCalledTimes(1);
     expect(db.company.update.mock.calls.at(-1)[0].data.settings.salon).toEqual({ barberOwnShift: true });
   });
+
+  it('cerrar una presencia olvidada: pone checkOutAt y no toca el turno', async () => {
+    state.presence = [
+      { id: 'p1', companyId: 'c1', branchId: 'bA', userId: 'u1', shiftId: 's1', checkOutAt: null },
+      { id: 'p3', companyId: 'c2', branchId: 'bX', userId: 'u3', checkOutAt: null },
+    ];
+    state.shifts = [{ id: 's1', status: 'open' }];
+    const res = await run('post', '/presence/:id/close', { params: { id: 'p1' }, user: { id: 'a1', role: 'admin', branchId: null } });
+    expect(res.body.presence.checkOutAt).toBeInstanceOf(Date);
+    expect(db.cashShift.update).not.toHaveBeenCalled();
+    expect(state.shifts[0].status).toBe('open');
+    // de otra empresa o de otra sucursal: 404
+    expect((await run('post', '/presence/:id/close', { params: { id: 'p3' }, user: { id: 'a1', role: 'admin', branchId: null } })).code).toBe(404);
+    state.presence[0].checkOutAt = null;
+    expect((await run('post', '/presence/:id/close', { params: { id: 'p1' }, user: { id: 'm1', role: 'manager', branchId: 'bB' } })).code).toBe(404);
+  });
 });

@@ -37,6 +37,7 @@ import ShipmentsView from './views/ShipmentsViewSQL.jsx';
 import DeliveryConfirmView from './views/DeliveryConfirmViewSQL.jsx';
 import MobileScannerView from './views/MobileScannerView.jsx';
 import BarberView from './views/salon/BarberView.jsx';
+import BarberDesktopNotice from './views/salon/BarberDesktopNotice.jsx';
 import StaffCheckInView from './views/salon/StaffCheckInView.jsx';
 import CompanyProfileView from './views/CompanyProfileViewSQL.jsx';
 import SettingsView from './views/SettingsViewSQL.jsx';
@@ -567,6 +568,8 @@ export default function App() {
             </>
         );
     }
+
+    if (user.role === 'barber') return <BarberDesktopNotice onLogout={handleLogout} />;
 
     return (
         <div className="flex h-screen bg-surface-muted dark:bg-night-900 font-sans overflow-hidden">

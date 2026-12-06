@@ -198,7 +198,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
                       <td className="p-3"><span className={badgeClass(s.status === 'open' ? 'warning' : 'success')}>{s.status === 'open' ? 'Abierto' : s.status === 'closed' ? 'Cerrado' : s.status}</span></td>
                       <td className="p-3">{openedAt ? openedAt.toLocaleString() : ''}</td>
                       <td className="p-3">{closedAt ? closedAt.toLocaleString() : ''}</td>
-                      <td className="p-3 font-mono text-sm">{s.registerId || '-'}</td>
+                      <td className="p-3 font-mono text-sm">{s.registerId?.startsWith('barber:') ? `Barbero ${s.user?.firstName || ''} ${s.user?.lastName || ''}`.trim() : s.registerId || '-'}</td>
                       <td className="p-3">{formatCurrency(s.openingAmount || 0, currency)}</td>
                       <td className="p-3">{formatCurrency(s.efectivoEsperado || 0, currency)}</td>
                       <td className="p-3">{formatCurrency(s.closingAmount || 0, currency)}</td>
