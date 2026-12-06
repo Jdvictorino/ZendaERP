@@ -271,6 +271,8 @@ model Product {
   status         String   @default("active")
   imageUrl       String?
   isKit          Boolean  @default(false)
+  isService       Boolean  @default(false)
+  durationMinutes Int?
   tracksLots     Boolean  @default(false)
   
   createdAt DateTime @default(now())
