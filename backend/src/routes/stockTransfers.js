@@ -161,7 +161,18 @@ async function moveLines(tx, req, t, { fromId, toId, type }) {
   // Orden fijo: dos transferencias a la vez toman las filas de existencia en el mismo orden
   const lines = [...t.lines].sort((a, b) => `${a.productId}:${a.variantId || ''}`.localeCompare(`${b.productId}:${b.variantId || ''}`));
   for (const l of lines) {
-    await moveStock(tx, { fromId, toId, productId: l.productId, variantId: l.variantId, quantity: Number(l.quantity), label: l.variant ? `${l.product.name} (${l.variant.name})` : l.product.name });
+    const label = l.variant ? `${l.product.name} (${l.variant.name})` : l.product.name;
+    const entries = type === 'entrada' && Array.isArray(l.lots) && l.lots.length ? l.lots : null;
+    if (entries) {
+      // Recibir: cada entrada va al mismo lote (lotId explícito: llega aunque el lote venciera en el tránsito)
+      for (const e of entries) await moveStock(tx, { fromId, toId, productId: l.productId, variantId: l.variantId, lotId: e.lotId ?? null, quantity: Number(e.quantity), label });
+    } else {
+      const takes = await moveStock(tx, { fromId, toId, productId: l.productId, variantId: l.variantId, quantity: Number(l.quantity), label });
+      // Enviar: el reparto por lotes (sin vencidos) queda en la línea; sin lotes no se toca
+      if (type === 'salida' && takes?.some((t) => t.lotId)) {
+        await tx.stockTransferLine.update({ where: { id: l.id }, data: { lots: takes.map((t) => ({ productId: l.productId, variantId: l.variantId ?? null, lotId: t.lotId, quantity: t.quantity })) } });
+      }
+    }
     await tx.inventoryLog.create({
       data: {
         productId: l.productId, userId: req.user.id, type, quantity: Number(l.quantity),

@@ -1,5 +1,6 @@
 // Preferencias: divisa, personalizar productos y sonidos
 import React from 'react';
+import toast from 'react-hot-toast';
 import { Save, Volume2 } from 'lucide-react';
 import Card, { CardBody } from '../ui/Card.jsx';
 import Button from '../ui/Button.jsx';
@@ -9,6 +10,7 @@ import { saveSettings } from './saveSettings.js';
 const pick = (p) => ({
     currency: p.currency || 'USD',
     allowCustomization: p.allowCustomization ?? true,
+    inventory: { expiryWarningDays: p.inventory?.expiryWarningDays ?? 30 },
     notifications: { ...(p.notifications || {}), sound: { enabled: true, volume: 0.7, ...(p.notifications?.sound || {}) } },
 });
 
@@ -56,6 +58,14 @@ const PreferencesTab = ({ profile, canEdit, onSaved, setDirty }) => {
                             <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Ver el botón "Personalizar" en las tarjetas de producto de venta directa.</span>
                         </div>
                     </div>
+                </div>
+
+                <div>
+                    <label htmlFor="expiry-days" className="block text-slate-700 text-sm font-medium mb-2 dark:text-slate-300">Avisar antes del vencimiento (días)</label>
+                    <input id="expiry-days" type="number" min="1" max="365" step="1" className="input-base w-32" disabled={!isMasterUser}
+                        value={formData.inventory.expiryWarningDays}
+                        onChange={(e) => setFormData({ ...formData, inventory: { expiryWarningDays: e.target.value === '' ? '' : Number(e.target.value) } })} />
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Los lotes que vencen dentro de estos días salen como "por vencer". Entre 1 y 365.</p>
                 </div>
 
                 <div className="border-t border-slate-100 pt-4 dark:border-slate-800 space-y-4">
@@ -110,7 +120,7 @@ const PreferencesTab = ({ profile, canEdit, onSaved, setDirty }) => {
 
                 {isMasterUser && (
                     <div className="flex justify-end pt-4 border-t border-slate-100 dark:border-slate-800">
-                        <Button onClick={() => saveSettings(formData, { onSaved, onDone: markSaved })} className="flex items-center gap-2">
+                        <Button onClick={() => { const d = formData.inventory.expiryWarningDays; if (!Number.isInteger(d) || d < 1 || d > 365) return toast.error('Los días de aviso deben ser un número entero entre 1 y 365.'); saveSettings(formData, { onSaved, onDone: markSaved }); }} className="flex items-center gap-2">
                             <Save size={16} /> Guardar preferencias
                         </Button>
                     </div>

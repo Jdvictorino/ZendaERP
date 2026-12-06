@@ -19,7 +19,8 @@ import {
     Clock3,
     Settings,
     ShoppingBag,
-    ClipboardList
+    ClipboardList,
+    CalendarClock
 } from 'lucide-react';
 import { filterNavItemsByRole } from '../utils/permissions.js';
 
@@ -44,6 +45,7 @@ export const useNavigationItems = (role, isMasterUser, isLimited = false) => {
             { id: 'finance', label: 'Finanzas', icon: PiggyBank, children: financeChildren },
             { id: 'warehouse', label: 'Gestión de Almacén', icon: Package, children: [
                 { id: 'products', label: 'Inventario de Productos', icon: Package },
+                { id: 'expiry', label: 'Vencimientos', icon: CalendarClock },
                 { id: 'inventory-counts', label: 'Conteos de inventario', icon: ClipboardList },
                 { id: 'stock-transfers', label: 'Transferencias', icon: ArrowLeftRight },
                 { id: 'shipments', label: 'Envíos', icon: Truck },

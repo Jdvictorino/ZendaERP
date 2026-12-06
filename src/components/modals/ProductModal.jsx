@@ -45,6 +45,8 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
         taxStatus: 'Gravado (18%)', unit: 'unidad', allowFractions: false
     });
     const [isKit, setIsKit] = useState(false);
+    const [tracksLots, setTracksLots] = useState(!!product?.tracksLots);
+    const [initialLot, setInitialLot] = useState({ code: '', expiresAt: '' });
     const [kitComponents, setKitComponents] = useState([]);
     const [packagings, setPackagings] = useState([]);
     const [packagingsTouched, setPackagingsTouched] = useState(false);
@@ -86,6 +88,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                 unit: product.unit || 'unidad', allowFractions: !!product.allowFractions,
             });
             setIsKit(!!product.isKit);
+            setTracksLots(!!product.tracksLots);
             setKitComponents((product.components || []).map(({ componentId, quantity, name }) => ({ componentId, quantity, name })));
             setPackagings((product.packagings || []).map(k => ({ ...k, salePrice: k.salePrice ?? '' })));
             setPackagingsTouched(false);
@@ -134,6 +137,13 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
             }
             // En edición la existencia no se toca aquí (se cambia con Ajustar stock, por almacén).
             if (product?.id) delete dataToSave.stock;
+            const lots = tracksLots && !isKit;
+            if (lots && !product?.id && Number(dataToSave.stock) > 0) {
+                if (!initialLot.code.trim() || !initialLot.expiresAt) { toast.error('Indica el lote y el vencimiento de la existencia inicial.'); return; }
+                dataToSave.initialLot = { code: initialLot.code.trim(), expiresAt: initialLot.expiresAt };
+            }
+            // En edición solo se manda si cambió; el servidor decide si se puede apagar
+            if (product?.id ? lots !== !!product.tracksLots : lots) dataToSave.tracksLots = lots;
             // Solo se mandan los empaques si se tocaron o el producto es nuevo: editar otro campo no los reescribe.
             if (!isKit && (packagingsTouched || !product?.id)) {
                 dataToSave.packagings = packagings.map(({ id: pid, name, factor, unitCode, barcode, salePrice }) => ({
@@ -274,6 +284,21 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                                 Permite fracciones (vender por peso o medida)
                             </label>}
                         </div>
+
+                        {!isKit && (
+                            <div>
+                                <label className="flex items-center gap-2 text-ink-soft">
+                                    <input type="checkbox" checked={tracksLots} onChange={(e) => setTracksLots(e.target.checked)} />
+                                    Controla lotes y vencimiento
+                                </label>
+                                {tracksLots && !product?.id && Number(formData.stock) > 0 && (
+                                    <div className="mt-2 grid grid-cols-2 gap-2">
+                                        <input aria-label="Lote inicial" placeholder="Lote inicial" className="input-base" value={initialLot.code} onChange={(e) => setInitialLot({ ...initialLot, code: e.target.value })} />
+                                        <input aria-label="Vencimiento del lote inicial" type="date" className="input-base" value={initialLot.expiresAt} onChange={(e) => setInitialLot({ ...initialLot, expiresAt: e.target.value })} />
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         <div>
                             <label className="flex items-center gap-2 text-ink-soft">

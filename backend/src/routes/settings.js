@@ -9,6 +9,7 @@ import { remindersOf, remindersUpdate } from '../services/collectionReminders.js
 import { DEFAULT_CUSTOMER_CATEGORIES, planCategoryChanges } from '../services/categoryPrices.js';
 import { denyLimited } from '../services/branchScope.js';
 import { orderModeError } from '../services/orderModes.js';
+import { expiryWarningDays, validWarningDays } from '../services/lots.js';
 
 
 // Columnas de la empresa que cambia el cuerpo: solo las claves presentes (un guardado parcial no borra el resto)
@@ -77,6 +78,7 @@ export const settingsFields = (settings) => ({
   orderMode: settings.orderMode || 'craft',
   availableOrderModes: settings.availableOrderModes || ['craft'],
   businessType: settings.businessType || 'otro',
+  inventory: { expiryWarningDays: expiryWarningDays(settings) },
   smtp: publicSettings({ smtp: settings.smtp }).smtp || { host: '', port: 587, secure: false, user: '', pass: '', from: '' },
 });
 
@@ -160,6 +162,7 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       _categoryMigrations,
       withholdings,
       paymentTerms,
+      inventory,
     } = req.body; // collectionReminders se ignora aquí: tiene su ruta propia (la app 1.1.20 manda todo el perfil)
 
     if (Array.isArray(customerCategories) && customerCategories.some((c) => !String(c ?? '').trim())) {
@@ -169,6 +172,10 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
     if (withholdings !== undefined) {
       const bad = validateWithholdings(withholdings);
       if (bad) return res.status(400).json({ error: bad });
+    }
+
+    if (inventory?.expiryWarningDays !== undefined && !validWarningDays(inventory.expiryWarningDays)) {
+      return res.status(400).json({ error: 'Los días de aviso de vencimiento deben ser un número entero de 1 a 365' });
     }
 
     if (paymentTerms !== undefined) {
@@ -255,6 +262,9 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
     }
     if (paymentTerms !== undefined) {
       newSettings.paymentTerms = paymentTerms;
+    }
+    if (inventory?.expiryWarningDays !== undefined) {
+      newSettings.inventory = { ...currentSettings.inventory, expiryWarningDays: inventory.expiryWarningDays };
     }
     if (smtp !== undefined) {
       newSettings.smtp = mergeSmtp(currentSettings.smtp, smtp);

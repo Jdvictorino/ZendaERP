@@ -271,6 +271,7 @@ model Product {
   status         String   @default("active")
   imageUrl       String?
   isKit          Boolean  @default(false)
+  tracksLots     Boolean  @default(false)
   
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -287,6 +288,7 @@ model Product {
   countLines    InventoryCountLine[]
   warehouseStock WarehouseStock[]
   transferLines StockTransferLine[]
+  lots          Lot[]
 
   @@index([companyId])
   @@index([barcode])
@@ -329,6 +331,7 @@ model ProductVariant {
   countLines   InventoryCountLine[]
   warehouseStock WarehouseStock[]
   transferLines StockTransferLine[]
+  lots          Lot[]
 
   @@map("product_variants")
 }
@@ -377,8 +380,13 @@ model InventoryCountLine {
   countedAt   DateTime?
   unitCost    Decimal?        @db.Decimal(14, 4)
   difference  Decimal?        @db.Decimal(14, 3)
+  lotId       String?
+  lot         Lot?            @relation(fields: [lotId], references: [id], onDelete: Cascade)
 
-  @@unique([countId, productId, variantId])
+  // Único NULLS NOT DISTINCT en el SQL (migración 20261205000000_lotes), por eso va como @@index: una línea por lote.
+  // Nunca aceptar una migración de drift de prisma migrate dev: borraría ese único.
+  @@index([countId, productId, variantId, lotId], map: "inventory_count_lines_countId_productId_variantId_lotId_key")
+  @@index([lotId])
   @@index([productId])
   @@map("inventory_count_lines")
 }
@@ -556,6 +564,7 @@ model InvoiceItem {
   customImageUrls    Json?
   variantInfo        Json?
   kitComponents      Json?
+  lots               Json? // [{ productId, variantId, lotId, quantity }], lotId null = "Sin lote"
   
   createdAt DateTime @default(now())
 
@@ -1073,8 +1082,9 @@ model Warehouse {
 }
 
 // products.stock / product_variants.stock son la suma de estas filas (disparadores de la migración 20261203000000_almacenes).
-// Los dos índices de abajo son únicos parciales en el SQL ((warehouseId, productId) WHERE variantId IS NULL y
-// (warehouseId, variantId) WHERE variantId IS NOT NULL); Prisma no los expresa, por eso van como @@index y no hay upsert.
+// warehouse_stock_unique_key es único NULLS NOT DISTINCT en el SQL (migración 20261205000000_lotes); Prisma no lo
+// expresa, por eso va como @@index y no hay upsert. lotId null = "Sin lote".
+// Nunca aceptar una migración de drift de prisma migrate dev: borraría ese único.
 model WarehouseStock {
   id          String          @id @default(uuid())
   warehouseId String
@@ -1083,13 +1093,35 @@ model WarehouseStock {
   product     Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
   variantId   String?
   variant     ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  lotId       String?
+  lot         Lot?            @relation(fields: [lotId], references: [id], onDelete: NoAction)
   quantity    Decimal         @default(0) @db.Decimal(14, 3)
   updatedAt   DateTime        @updatedAt
 
-  @@index([warehouseId, productId], map: "warehouse_stock_warehouseId_productId_key")
-  @@index([warehouseId, variantId], map: "warehouse_stock_warehouseId_variantId_key")
+  @@index([warehouseId, productId, variantId, lotId], map: "warehouse_stock_unique_key")
+  @@index([lotId])
   @@index([productId])
   @@map("warehouse_stock")
+}
+
+// Único (productId, variantId, code) NULLS NOT DISTINCT en el SQL, por eso va como @@index. Vencido = expiresAt < hoy (RD).
+model Lot {
+  id        String          @id @default(uuid())
+  companyId String
+  productId String
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  code      String
+  expiresAt DateTime        @db.Date
+  createdAt DateTime        @default(now())
+
+  warehouseStock WarehouseStock[]
+  countLines     InventoryCountLine[]
+
+  @@index([productId, variantId, code], map: "lots_productId_variantId_code_key")
+  @@index([companyId, expiresAt])
+  @@map("lots")
 }
 
 model StockTransfer {
@@ -1129,6 +1161,7 @@ model StockTransferLine {
   variantId  String?
   variant    ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
   quantity   Decimal         @db.Decimal(14, 3)
+  lots       Json? // [{ productId, variantId, lotId, quantity }], lotId null = "Sin lote"
 
   @@index([transferId])
   @@map("stock_transfer_lines")

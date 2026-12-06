@@ -15,8 +15,9 @@ import { ECF_RECEIVED, emitEcf, emitNoteEcf, retryEcfSend, syncInvoiceWithEcf } 
 import { httpError, issueChannel, reserveEncf, takeNcf } from '../services/ncfService.js';
 import { requireApproval } from '../services/approvals.js';
 import { readLineCost } from '../services/saleCost.js';
-import { kitCost, kitRestoreLines, planSaleTakes } from '../services/kits.js';
+import { expandKitLine, kitCost, kitRestoreLines, planSaleTakes } from '../services/kits.js';
 import { addStock, defaultWarehouse, resolveWarehouse, takeStock as takeWarehouseStock } from '../services/warehouseStock.js';
+import { hoyRD, lotEntries, lotsOf, lotsToStore, restoreAllocation } from '../services/lots.js';
 import { priceInvoiceLines } from '../services/invoiceAmounts.js';
 import { discountedAmounts } from '../services/ecfXmlBuilder.js';
 import { isTaxExempt, todayRD, voucherError } from '../services/tax.js';
@@ -39,8 +40,9 @@ const canManageInvoices = (user) => !!user?.isAdmin || ['admin', 'manager'].incl
 
 // Descuenta del almacén (en unidad base) la existencia del producto, o de la variante si la línea es de una variante.
 // El servicio no mira la empresa: quien llama ya validó las líneas contra los productos de la empresa (validateInvoiceLines).
-export const takeStock = (tx, warehouseId, { productId, variantId = null, quantity: sold, packagingFactor = 1 }) =>
-  takeWarehouseStock(tx, { warehouseId, productId, variantId, quantity: baseQuantity({ quantity: sold, factor: packagingFactor }) });
+// Devuelve el reparto por lote [{ lotId, quantity }]; `today` (hoyRD de la factura) es el mismo para todas las líneas.
+export const takeStock = (tx, warehouseId, { productId, variantId = null, quantity: sold, packagingFactor = 1 }, today) =>
+  takeWarehouseStock(tx, { warehouseId, productId, variantId, quantity: baseQuantity({ quantity: sold, factor: packagingFactor }), ...(today && { today }) });
 
 // Comprobante de una nota: el mismo tipo de la factura que modifica. Una factura electrónica se modifica con e-CF
 // (E34/E33); una en papel (B01/B02) con B04/B03, o con e-CF si la empresa ya emite electrónicos y no tiene esa
@@ -56,19 +58,28 @@ export function noteVoucher(invoice, company, paperCode) {
 // de la factura; las facturas anteriores a los almacenes (sin almacén) vuelven al Principal.
 export async function restoreStock(tx, invoice, userId, reason, referenceType, referenceId = invoice.id) {
   // Una línea de kit vuelve a sus componentes según la foto de la venta; item.quantity ya es lo que se devuelve ahora
-  const lines = invoice.items.flatMap((i) => kitRestoreLines(i, i.quantity)).filter((i) => i.productId);
+  // (cada línea lleva sus `lots` para devolver al lote del que salió)
+  // `returnedBefore` (en unidades vendidas) es lo que notas anteriores ya devolvieron: marca desde dónde corre el tramo de lots
+  const lines = invoice.items.flatMap((i) => {
+    const before = Number(i.returnedBefore) || 0;
+    const befores = Array.isArray(i.kitComponents) ? expandKitLine({ quantity: before, packagingFactor: i.packagingFactor ?? 1 }, i.kitComponents).map((c) => c.quantity) : [before];
+    return kitRestoreLines(i, i.quantity).map((l, k) => ({ ...l, lots: i.lots, before: baseQuantity({ quantity: befores[k], factor: l.packagingFactor ?? 1 }) }));
+  }).filter((i) => i.productId);
   if (!lines.length) return;
   const warehouseId = invoice.warehouseId ?? (await defaultWarehouse(tx, invoice.companyId)).id;
   // Si el producto/variante se borró después de la venta (p. ej. un componente de kit), se salta sin error
   const [products, variants] = await Promise.all([
-    tx.product.findMany({ where: { id: { in: lines.map((i) => i.productId) }, companyId: invoice.companyId }, select: { id: true } }),
+    tx.product.findMany({ where: { id: { in: lines.map((i) => i.productId) }, companyId: invoice.companyId }, select: { id: true, tracksLots: true } }),
     tx.productVariant.findMany({ where: { id: { in: lines.map((i) => i.variantId).filter(Boolean) }, product: { companyId: invoice.companyId } }, select: { id: true } }),
   ]);
   const alive = new Set([...products, ...variants].map((r) => r.id));
+  const tracks = new Set(products.filter((p) => p.tracksLots).map((p) => p.id));
   for (const item of lines) {
     if (!alive.has(item.productId) || (item.variantId && !alive.has(item.variantId))) continue;
     const quantity = baseQuantity({ quantity: item.quantity, factor: item.packagingFactor ?? 1 });
-    await addStock(tx, { warehouseId, productId: item.productId, variantId: item.variantId ?? null, quantity });
+    for (const a of restoreAllocation(tracks.has(item.productId) ? lotsOf(item.lots, item.productId, item.variantId ?? null) : [], item.before, quantity)) {
+      await addStock(tx, { warehouseId, productId: item.productId, variantId: item.variantId ?? null, lotId: a.lotId, quantity: a.quantity });
+    }
     await tx.inventoryLog.create({ data: { productId: item.productId, userId, type: 'entrada', quantity, reason, referenceId, referenceType } });
   }
 }
@@ -83,7 +94,7 @@ const returnedByNotes = (creditNotes = []) => {
 // Líneas con lo que aún no volvió a inventario (al anular, las notas parciales ya devolvieron su parte)
 export function unreturnedLines(items, creditNotes) {
   const done = returnedByNotes(creditNotes);
-  return items.map((i) => ({ ...i, quantity: roundQty(i.quantity - (done[i.id] || 0)) })).filter((i) => i.quantity > 0);
+  return items.map((i) => ({ ...i, quantity: roundQty(i.quantity - (done[i.id] || 0)), returnedBefore: done[i.id] || 0 })).filter((i) => i.quantity > 0);
 }
 
 // Valida cada línea contra el catálogo y la completa (empaque, ITBIS). Muta las líneas; devuelve { error } o { needsApproval }.
@@ -355,13 +366,17 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
 
       // Primero se descuenta la existencia y luego se lee el costo: así una recepción simultánea no deja un costo viejo
       const costs = [];
+      const lotsByLine = [];
+      const today = hoyRD();
       for (const [n, item] of data.items.entries()) {
+        const entries = [];
         for (const take of sale.plans[n].takes) {
-          try { await takeStock(tx, warehouse.id, take); } catch (e) {
+          try { entries.push(...lotEntries(take, await takeStock(tx, warehouse.id, take, today))); } catch (e) {
             if (sale.plans[n].kitName && e.status === 409) e.message = `${e.message} Es componente del kit "${sale.plans[n].kitName}".`;
             throw e;
           }
         }
+        lotsByLine.push(lotsToStore(entries));
         if (sale.plans[n].kitName) {
           const byComponent = {};
           for (const c of sale.plans[n].snapshot) byComponent[c.componentId] = await readLineCost(tx, req.companyId, { productId: c.componentId });
@@ -399,6 +414,7 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
               ...i,
               costPrice: costs[n],
               kitComponents: sale.plans[n].snapshot ?? undefined,
+              lots: lotsByLine[n],
               customizationNotes: i.customizationNotes || null,
               customImageUrls: i.customImageUrls || [],
               variantInfo: i.variantInfo || null
@@ -841,8 +857,8 @@ router.post('/:id/credit-note', authorize('admin', 'manager'), async (req, res, 
       if (qtyError) return res.status(400).json({ error: qtyError });
       const left = roundQty(item.quantity - (returned[item.id] || 0));
       if (quantity > left) return res.status(400).json({ error: `De "${item.productName}" solo quedan ${left} por devolver.` });
+      lines.push({ ...item, quantity, returnedBefore: returned[item.id] || 0 });
       returned[item.id] = roundQty((returned[item.id] || 0) + quantity);
-      lines.push({ ...item, quantity });
     }
     const full = credited >= total - 0.01;
     if (full) {

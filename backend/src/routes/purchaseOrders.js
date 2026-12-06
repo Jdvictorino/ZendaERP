@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { resolveWarehouse, defaultWarehouse, addStock } from '../services/warehouseStock.js';
+import { findOrCreateLot, splitReceiptLots } from '../services/lots.js';
+import { roundQty } from '../services/units.js';
 import prisma from '../db.js';
 import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
@@ -49,7 +51,7 @@ async function prepare(tx, companyId, data) {
 const detailInclude = {
   supplier: { select: { id: true, name: true } },
   warehouse: { select: { id: true, name: true } },
-  items: { include: { product: { select: { id: true, name: true, unit: true } } }, orderBy: { id: 'asc' } },
+  items: { include: { product: { select: { id: true, name: true, unit: true, tracksLots: true } } }, orderBy: { id: 'asc' } },
   receipts: { orderBy: { receivedAt: 'desc' } },
   expenses: { select: { id: true, ncf: true, invoiceDate: true, montoFacturado: true } }
 };
@@ -230,7 +232,11 @@ router.post('/:id/cancel', authorize(...rolesFor('purchases')), async (req, res,
 });
 
 const receiveSchema = z.object({
-  lines: z.array(z.object({ itemId: z.string().uuid(), quantity: z.coerce.number() })).refine((l) => new Set(l.map((x) => x.itemId)).size === l.length, 'Una línea está repetida.'),
+  lines: z.array(z.object({
+    itemId: z.string().uuid(), quantity: z.coerce.number(),
+    // Producto con lotes: [{ code, expiresAt, quantity }] en unidad base; la suma es la cantidad recibida en base
+    lots: z.array(z.object({ code: z.any(), expiresAt: z.any(), quantity: z.any() })).optional()
+  })).refine((l) => new Set(l.map((x) => x.itemId)).size === l.length, 'Una línea está repetida.'),
   charges: z.object({ flete: z.any(), seguro: z.any(), aranceles: z.any(), otros: z.any() }).partial().strict().nullish(),
   notes: z.string().optional().nullable()
 });
@@ -238,9 +244,13 @@ const receiveSchema = z.object({
 // Entrada de una línea recibida al almacén de la orden y costo promedio con el total de la empresa.
 // Primero la existencia (fila del almacén y luego el producto por el disparador, como una venta) y después el costo:
 // bloquear el producto antes se trababa con una venta. Desde addStock el producto queda bloqueado hasta el final.
-export async function receiveStock(tx, { companyId, warehouseId, productId, quantity, unitCost }) {
+// lots: [{ lotId, baseQuantity }] reparte la entrada entre lotes (producto con lotes); el costo promedio no cambia.
+export async function receiveStock(tx, { companyId, warehouseId, productId, quantity, unitCost, lots }) {
   if (!(await tx.product.count({ where: { id: productId, companyId } }))) throw bad('Uno de los productos de la orden ya no existe.', 409);
-  await addStock(tx, { warehouseId, productId, quantity });
+  if (lots) {
+    for (const l of lots) await addStock(tx, { warehouseId, productId, lotId: l.lotId, quantity: l.baseQuantity });
+    quantity = lots.reduce((n, l) => roundQty(n + l.baseQuantity), 0); // lo que de verdad entró
+  } else await addStock(tx, { warehouseId, productId, quantity });
   const after = await tx.product.findUnique({ where: { id: productId }, select: { stock: true, costPrice: true } });
   const added = new Prisma.Decimal(quantity);
   const newStock = new Prisma.Decimal(after.stock);
@@ -258,7 +268,7 @@ router.post('/:id/receive', authorize(...rolesFor('purchases')), async (req, res
       await tx.$queryRaw`SELECT id FROM purchase_orders WHERE id = ${req.params.id} AND "companyId" = ${req.companyId} FOR UPDATE`;
       const cur = await tx.purchaseOrder.findFirst({
         where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req, tx)) },
-        include: { items: { include: { product: { select: { id: true, name: true, allowFractions: true, isKit: true } } } } }
+        include: { items: { include: { product: { select: { id: true, name: true, allowFractions: true, isKit: true, tracksLots: true } } } } }
       });
       if (!cur) throw bad('Orden no encontrada', 404);
       if (!['enviada', 'parcial'].includes(cur.status)) throw bad('Solo se puede recibir una orden enviada o parcial.', 409);
@@ -289,7 +299,18 @@ router.post('/:id/receive', authorize(...rolesFor('purchases')), async (req, res
         }
       });
       for (const c of plan.changes) {
-        const { added, previous, newStock } = await receiveStock(tx, { companyId: req.companyId, warehouseId, productId: c.productId, quantity: c.baseQuantity, unitCost: c.unitCostFinal });
+        let lots;
+        if (productsById[c.productId].tracksLots) {
+          const item = items.find((i) => i.id === c.itemId);
+          const split = splitReceiptLots(data.lines.find((l) => l.itemId === c.itemId).lots, c.baseQuantity, { allowFractions: productsById[c.productId].allowFractions });
+          if (split.error) throw bad(`${item.productName}: ${split.error}`);
+          lots = [];
+          for (const p of split.parts) {
+            const lot = await findOrCreateLot(tx, { companyId: req.companyId, productId: c.productId, code: p.code, expiresAt: p.expiresAt });
+            lots.push({ lotId: lot.id, baseQuantity: p.baseQuantity });
+          }
+        }
+        const { added, previous, newStock } = await receiveStock(tx, { companyId: req.companyId, warehouseId, productId: c.productId, quantity: c.baseQuantity, unitCost: c.unitCostFinal, lots });
         await tx.inventoryLog.create({
           data: {
             productId: c.productId, userId: req.user.id, type: 'entrada', quantity: added,

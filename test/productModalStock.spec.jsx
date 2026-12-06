@@ -88,3 +88,23 @@ describe('ProductModal: existencia', () => {
         expect(screen.getByText('Entra a tu almacén de trabajo.')).toBeTruthy();
     });
 });
+
+describe('ProductModal: lotes', () => {
+    it('al crear con lotes manda tracksLots y el lote inicial', async () => {
+        const sent = await save(null, () => {
+            fireEvent.change(document.querySelector('input[name="name"]'), { target: { name: 'name', value: 'Leche' } });
+            fireEvent.change(document.querySelector('input[name="stock"]'), { target: { name: 'stock', value: '6' } });
+            fireEvent.click(screen.getByLabelText('Controla lotes y vencimiento'));
+            fireEvent.change(screen.getByLabelText('Lote inicial'), { target: { value: 'L-1' } });
+            fireEvent.change(screen.getByLabelText('Vencimiento del lote inicial'), { target: { value: '2027-02-01' } });
+        });
+        expect(sent.tracksLots).toBe(true);
+        expect(sent.initialLot).toEqual({ code: 'L-1', expiresAt: '2027-02-01' });
+    });
+
+    it('editar sin tocar la casilla no manda tracksLots, y sigue sin mandar stock', async () => {
+        const sent = await save({ ...existing, tracksLots: true }, () => fireEvent.change(document.querySelector('input[name="name"]'), { target: { name: 'name', value: 'Otro' } }));
+        expect('tracksLots' in sent).toBe(false);
+        expect('stock' in sent).toBe(false);
+    });
+});

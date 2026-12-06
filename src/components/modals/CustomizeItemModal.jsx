@@ -93,7 +93,7 @@ const CustomizeItemModal = ({ productData, onClose, onSave, companyProfile }) =>
                         <div className="flex flex-wrap gap-3">
                             <div onClick={() => setSelectedVariant(null)} className={`w-8 h-8 rounded-full cursor-pointer bg-surface border-2 border-line ${!selectedVariant ? 'ring-2 ring-offset-2 ring-brand-500' : ''}`} title="Default"></div>
                             {variants.map(variant => (
-                                <div key={variant.id} onClick={() => setSelectedVariant(variant)} className={`w-8 h-8 rounded-full cursor-pointer ${getColorClass(variant.name)} ${selectedVariant?.id === variant.id ? 'ring-2 ring-offset-2 ring-brand-500' : ''}`} title={variant.name}></div>
+                                <div key={variant.id} onClick={() => setSelectedVariant(variant)} className={`w-8 h-8 rounded-full cursor-pointer ${getColorClass(variant.name)} ${selectedVariant?.id === variant.id ? 'ring-2 ring-offset-2 ring-brand-500' : ''}`} title={variant.name} style={variant.attributes?.color ? { backgroundColor: variant.attributes.color } : undefined}></div>
                             ))}
                         </div>
                     </div>

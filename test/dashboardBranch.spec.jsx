@@ -1,9 +1,10 @@
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../src/hooks/useApi.js', () => ({ useApiCrud: () => ({ data: [], loading: false }) }));
-vi.mock('../src/api/client.js', () => ({ default: { warehouses: { list: vi.fn().mockResolvedValue({ branches: [] }) } } }));
+const summary = vi.fn();
+vi.mock('../src/api/client.js', () => ({ default: { warehouses: { list: vi.fn().mockResolvedValue({ branches: [] }) }, lots: { summary: (...a) => summary(...a) } } }));
 
 import DashboardViewSQL from '../src/views/DashboardViewSQL.jsx';
 
@@ -23,5 +24,17 @@ describe('DashboardViewSQL por sucursal', () => {
     render(<DashboardViewSQL setView={() => {}} companyProfile={{ currency: 'DOP' }} />);
     expect(screen.getByText('Gastos y Reembolsos')).toBeTruthy();
     expect(screen.getByText('Ganancia Neta')).toBeTruthy();
+  });
+  it('el aviso de vencimientos sale con datos y se oculta en 0', async () => {
+    localStorage.setItem('user', JSON.stringify({ id: 'u', role: 'admin' }));
+    summary.mockResolvedValue({ expired: 2, expiringSoon: 1 });
+    const { unmount } = render(<DashboardViewSQL setView={() => {}} companyProfile={{ currency: 'DOP' }} currentUserProfile={{ role: 'admin' }} />);
+    expect(await screen.findByText(/2 productos con lotes vencidos/)).toBeTruthy();
+    expect(summary).toHaveBeenCalledWith(undefined);
+    unmount();
+    summary.mockResolvedValue({ expired: 0, expiringSoon: 0 });
+    render(<DashboardViewSQL setView={() => {}} companyProfile={{ currency: 'DOP' }} currentUserProfile={{ role: 'admin' }} />);
+    await waitFor(() => expect(summary).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Ver vencimientos')).toBeNull();
   });
 });

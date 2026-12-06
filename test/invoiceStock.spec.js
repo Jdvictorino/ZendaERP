@@ -141,11 +141,11 @@ describe('unreturnedLines: lo que queda por devolver al anular', () => {
   it('descuenta lo que ya devolvieron las notas de crédito parciales (no se devuelve dos veces)', () => {
     const items = [{ id: 'a', productId: 'p1', quantity: 5 }, { id: 'b', productId: 'p1', variantId: 'v1', quantity: 2 }];
     const notes = [{ items: [{ itemId: 'a', quantity: 2 }] }, { items: [{ itemId: 'a', quantity: 1 }, { itemId: 'b', quantity: 2 }] }];
-    expect(unreturnedLines(items, notes)).toEqual([{ id: 'a', productId: 'p1', quantity: 2 }]);
+    expect(unreturnedLines(items, notes)).toEqual([{ id: 'a', productId: 'p1', quantity: 2, returnedBefore: 3 }]);
   });
   it('sin notas devuelve todas las líneas', () => {
     const items = [{ id: 'a', quantity: 3 }];
-    expect(unreturnedLines(items, [])).toEqual(items);
+    expect(unreturnedLines(items, [])).toEqual(items.map((i) => ({ ...i, returnedBefore: 0 })));
   });
 });
 

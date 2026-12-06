@@ -15,6 +15,7 @@ import ProductsView from './views/ProductsViewSQL.jsx';
 import CustomersView from './views/CustomersViewSQL.jsx';
 import SuppliersView from './views/SuppliersViewSQL.jsx';
 import PurchasesView from './views/PurchasesView.jsx';
+import ExpiryView from './views/ExpiryView.jsx';
 import InventoryCountsView from './views/InventoryCountsView.jsx';
 import StockTransfersView from './views/StockTransfersView.jsx';
 import OrdersView from './views/OrdersViewSQL.jsx';
@@ -467,11 +468,13 @@ export default function App() {
 
         switch (view) {
             case 'products':
-                return <ProductsView companyProfile={companyProfile} isMasterUser={isMasterUser} />;
+                return <ProductsView companyProfile={companyProfile} isMasterUser={isMasterUser} currentRole={currentRole} />;
             case 'customers':
                 return <CustomersView companyProfile={companyProfile} />;
             case 'purchases-view':
                 return <PurchasesView companyProfile={companyProfile} currentUserProfile={currentUserProfile} />;
+            case 'expiry':
+                return <ExpiryView currentUserProfile={currentUserProfile} />;
             case 'inventory-counts':
                 return <InventoryCountsView currentUserProfile={currentUserProfile} />;
             case 'stock-transfers':
@@ -506,7 +509,7 @@ export default function App() {
                 return <FiscalManagementView companyProfile={companyProfile} onProfileUpdate={handleProfileUpdate} />;
             case 'users':
                 if (!canAccessView(currentRole, 'users')) {
-                    return <DashboardView setView={setViewWithGuard} companyProfile={companyProfile} />;
+                    return <DashboardView setView={setViewWithGuard} companyProfile={companyProfile} currentUserProfile={currentUserProfile} />;
                 }
                 return <UsersView companyProfile={companyProfile} isMasterUser={isMasterUser} adminUser={user} onCurrentUserUpdate={handleCurrentUserUpdate} autoEditUserId={autoEditUserId} onAutoEditClose={handleAutoEditClose} />;
             case 'import-products':
@@ -515,7 +518,7 @@ export default function App() {
                 return <ShipmentsView companyProfile={companyProfile} setView={setViewWithGuard} isMasterUser={isMasterUser} currentUserProfile={currentUserProfile} onProfileUpdate={handleProfileUpdate} />;
             case 'dashboard':
             default:
-                return <DashboardView setView={setViewWithGuard} companyProfile={companyProfile} />;
+                return <DashboardView setView={setViewWithGuard} companyProfile={companyProfile} currentUserProfile={currentUserProfile} />;
         }
     };
 
