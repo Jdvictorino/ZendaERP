@@ -468,7 +468,7 @@ export default function App() {
 
         switch (view) {
             case 'products':
-                return <ProductsView companyProfile={companyProfile} isMasterUser={isMasterUser} />;
+                return <ProductsView companyProfile={companyProfile} isMasterUser={isMasterUser} currentRole={currentRole} />;
             case 'customers':
                 return <CustomersView companyProfile={companyProfile} />;
             case 'purchases-view':

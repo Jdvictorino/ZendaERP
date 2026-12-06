@@ -40,7 +40,7 @@ import { printInSandbox } from '../utils/printer.js';
 // Un kit no tiene existencia propia: se muestra lo que se puede armar con sus componentes.
 const shownStock = (p) => (p.isKit ? p.available : p.stock);
 
-const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
+const ProductsViewSQL = ({ companyProfile, isMasterUser, currentRole }) => {
     // ============================================
     // CAMBIO PRINCIPAL: Usar useApiCrud en lugar de props de Firebase
     // ============================================
@@ -391,6 +391,9 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
                                                     <Button size="sm" variant="ghost" onClick={() => setEditingProduct(product)} title="Editar" aria-label="Editar">
                                                         <Settings size={16} />
                                                     </Button>
+                                                    {!product.isKit && <Button size="sm" variant="ghost" onClick={() => setEditingVariants(product)} title="Variantes" aria-label={`Variantes de ${product.name}`}>
+                                                        <Palette size={16} />
+                                                    </Button>}
                                                     {!product.isKit && <Button size="sm" variant="ghost" onClick={() => setShowStockModal(product)} title="Ajustar Stock" aria-label="Ajustar Stock">
                                                         <PackagePlus size={16} />
                                                     </Button>}
@@ -450,6 +453,9 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
                                         {/* Acciones móviles */}
                                         <div className="flex justify-between items-center mt-4 pt-3 border-t border-gray-50 dark:border-gray-800">
                                             <div className="flex gap-1">
+                                                {!product.isKit && <button onClick={() => setEditingVariants(product)} aria-label={`Variantes de ${product.name}`} className="p-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-ink-muted hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors">
+                                                    <Palette size={18} />
+                                                </button>}
                                                 {!product.isKit && <button onClick={() => setShowStockModal(product)} aria-label="Ajustar stock" className="p-2 text-ink-muted hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors">
                                                     <PackagePlus size={18} />
                                                 </button>}
@@ -472,6 +478,14 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser }) => {
             </Card>
 
             {/* Modales */}
+            {editingVariants && (
+                <VariantModal
+                    product={editingVariants}
+                    companyProfile={companyProfile}
+                    role={currentRole || (isMasterUser ? 'admin' : undefined)}
+                    onClose={() => { setEditingVariants(null); refetch(); }}
+                />
+            )}
             {showStockModal && (
                 <StockModal
                     product={showStockModal}

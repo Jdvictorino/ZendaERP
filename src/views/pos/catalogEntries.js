@@ -36,6 +36,7 @@ export function catalogEntries(products) {
             barcode: v.barcode || p.barcode,
             salePrice: Number(v.salePrice) > 0 ? Number(v.salePrice) : Number(p.salePrice) + Number(v.priceAdjustment || 0),
             stock: v.stock,
+            ...(v.attributes?.color ? { variantColor: v.attributes.color } : {}),
           }))
         : [withKitStock(p)];
       return bases.flatMap((b) => {
