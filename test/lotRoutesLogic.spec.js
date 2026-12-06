@@ -2,23 +2,28 @@ import { describe, it, expect } from 'vitest';
 import { splitReceiptLots, tracksLotsError, lotStatus, daysLeft, expiryWarningDays } from '../backend/src/services/lots.js';
 
 describe('splitReceiptLots', () => {
-  const ok = [{ code: 'A', expiresAt: '2027-01-10', quantity: 3 }, { code: 'B', expiresAt: '2027-02-10', quantity: 2 }];
-  it('convierte a unidad base con el factor y exige que la suma cuadre', () => {
-    const r = splitReceiptLots(ok, 5, 12);
+  const ok = [{ code: 'A', expiresAt: '2027-01-10', quantity: 36 }, { code: 'B', expiresAt: '2027-02-10', quantity: 24 }];
+  it('las cantidades van en unidad base y la suma debe ser la cantidad base de la línea', () => {
+    const r = splitReceiptLots(ok, 60);
     expect(r.error).toBeUndefined();
     expect(r.parts.map((p) => p.baseQuantity)).toEqual([36, 24]);
   });
   it('rechaza si la suma no es lo recibido', () => {
-    expect(splitReceiptLots(ok, 6, 1).error).toMatch(/suma/);
+    expect(splitReceiptLots(ok, 61).error).toMatch(/suma/);
+  });
+  it('sin fracciones rechaza una cantidad decimal; con fracciones la acepta', () => {
+    const half = [{ code: 'A', expiresAt: '2027-01-10', quantity: 1.5 }];
+    expect(splitReceiptLots(half, 1.5).error).toBeTruthy();
+    expect(splitReceiptLots(half, 1.5, { allowFractions: true }).error).toBeUndefined();
   });
   it('exige código y vencimiento válido en cada lote', () => {
-    expect(splitReceiptLots([{ code: 'A', quantity: 1 }], 1, 1).error).toMatch(/vencimiento/);
-    expect(splitReceiptLots([{ code: '', expiresAt: '2027-01-10', quantity: 1 }], 1, 1).error).toMatch(/código/);
-    expect(splitReceiptLots([{ code: 'A', expiresAt: '2027-02-30', quantity: 1 }], 1, 1).error).toMatch(/vencimiento/);
+    expect(splitReceiptLots([{ code: 'A', quantity: 1 }], 1).error).toMatch(/vencimiento/);
+    expect(splitReceiptLots([{ code: '', expiresAt: '2027-01-10', quantity: 1 }], 1).error).toMatch(/código/);
+    expect(splitReceiptLots([{ code: 'A', expiresAt: '2027-02-30', quantity: 1 }], 1).error).toMatch(/vencimiento/);
   });
   it('sin lotes da error', () => {
-    expect(splitReceiptLots(undefined, 1, 1).error).toMatch(/lotes/);
-    expect(splitReceiptLots([], 1, 1).error).toMatch(/lotes/);
+    expect(splitReceiptLots(undefined, 1).error).toMatch(/lotes/);
+    expect(splitReceiptLots([], 1).error).toMatch(/lotes/);
   });
 });
 

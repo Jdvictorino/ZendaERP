@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { resolveWarehouse, defaultWarehouse, addStock } from '../services/warehouseStock.js';
 import { findOrCreateLot, splitReceiptLots } from '../services/lots.js';
+import { roundQty } from '../services/units.js';
 import prisma from '../db.js';
 import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
@@ -233,7 +234,7 @@ router.post('/:id/cancel', authorize(...rolesFor('purchases')), async (req, res,
 const receiveSchema = z.object({
   lines: z.array(z.object({
     itemId: z.string().uuid(), quantity: z.coerce.number(),
-    // Producto con lotes: [{ code, expiresAt, quantity }] en la unidad de la orden; la suma es la cantidad recibida
+    // Producto con lotes: [{ code, expiresAt, quantity }] en unidad base; la suma es la cantidad recibida en base
     lots: z.array(z.object({ code: z.any(), expiresAt: z.any(), quantity: z.any() })).optional()
   })).refine((l) => new Set(l.map((x) => x.itemId)).size === l.length, 'Una línea está repetida.'),
   charges: z.object({ flete: z.any(), seguro: z.any(), aranceles: z.any(), otros: z.any() }).partial().strict().nullish(),
@@ -246,8 +247,10 @@ const receiveSchema = z.object({
 // lots: [{ lotId, baseQuantity }] reparte la entrada entre lotes (producto con lotes); el costo promedio no cambia.
 export async function receiveStock(tx, { companyId, warehouseId, productId, quantity, unitCost, lots }) {
   if (!(await tx.product.count({ where: { id: productId, companyId } }))) throw bad('Uno de los productos de la orden ya no existe.', 409);
-  if (lots) for (const l of lots) await addStock(tx, { warehouseId, productId, lotId: l.lotId, quantity: l.baseQuantity });
-  else await addStock(tx, { warehouseId, productId, quantity });
+  if (lots) {
+    for (const l of lots) await addStock(tx, { warehouseId, productId, lotId: l.lotId, quantity: l.baseQuantity });
+    quantity = lots.reduce((n, l) => roundQty(n + l.baseQuantity), 0); // lo que de verdad entró
+  } else await addStock(tx, { warehouseId, productId, quantity });
   const after = await tx.product.findUnique({ where: { id: productId }, select: { stock: true, costPrice: true } });
   const added = new Prisma.Decimal(quantity);
   const newStock = new Prisma.Decimal(after.stock);
@@ -299,7 +302,7 @@ router.post('/:id/receive', authorize(...rolesFor('purchases')), async (req, res
         let lots;
         if (productsById[c.productId].tracksLots) {
           const item = items.find((i) => i.id === c.itemId);
-          const split = splitReceiptLots(data.lines.find((l) => l.itemId === c.itemId).lots, c.quantity, item.packagingFactor);
+          const split = splitReceiptLots(data.lines.find((l) => l.itemId === c.itemId).lots, c.baseQuantity, { allowFractions: productsById[c.productId].allowFractions });
           if (split.error) throw bad(`${item.productName}: ${split.error}`);
           lots = [];
           for (const p of split.parts) {

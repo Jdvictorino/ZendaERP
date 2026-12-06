@@ -358,7 +358,7 @@ router.get('/:id', async (req, res, next) => {
       const k = `${r.warehouse.id}:${r.variantId || ''}`;
       const g = grouped.get(k) ?? { warehouseId: r.warehouse.id, warehouseName: r.warehouse.name, type: r.warehouse.type, variantId: r.variantId, quantity: 0, lots: [] };
       g.quantity = roundQty(g.quantity + Number(r.quantity));
-      if (r.lotId) g.lots.push({ lotId: r.lotId, code: r.lot.code, expiresAt: r.lot.expiresAt, quantity: Number(r.quantity), expired: isExpired(r.lot, today) });
+      if (r.lotId && Number(r.quantity) !== 0) g.lots.push({ lotId: r.lotId, code: r.lot.code, expiresAt: r.lot.expiresAt, quantity: Number(r.quantity), expired: isExpired(r.lot, today) });
       grouped.set(k, g);
     }
     // Solo almacenes normales, y el de tránsito si tiene algo
@@ -532,7 +532,7 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res, next) => {
  */
 router.patch('/:id/stock', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
-    const { quantity, type, reason, lot, lotId } = req.body;
+    const { quantity, type, reason, lot, lotId, variantId = null } = req.body;
 
     // Validar que quantity sea un número positivo y type sea válido
     const qty = Number(quantity);
@@ -551,18 +551,21 @@ router.patch('/:id/stock', authorize(...rolesFor('products')), async (req, res, 
     if (product.isKit) return res.status(400).json({ error: 'Un kit no lleva existencia propia; ajusta sus componentes' });
     const qtyError = quantityError({ quantity: qty, allowFractions: product.allowFractions, hasPackaging: false });
     if (qtyError) return res.status(400).json({ error: qtyError });
+    if (variantId !== null && (typeof variantId !== 'string' || !(await prisma.productVariant.count({ where: { id: variantId, productId: product.id } })))) {
+      return res.status(400).json({ error: 'Variante no válida' });
+    }
 
     const updatedProduct = await prisma.$transaction(async (tx) => {
       const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: req.body.warehouseId });
-      const move = { warehouseId: warehouse.id, productId: product.id, quantity: qty };
+      const move = { warehouseId: warehouse.id, productId: product.id, variantId, quantity: qty };
       // Producto con lotes: la entrada nombra el lote ({ code, expiresAt } o lotId); la salida puede elegirlo (aun vencido) o se reparte
       let parts = null;
       if (product.tracksLots) {
         let chosen = null;
         if (lotId != null || type === 'entrada') {
           chosen = lotId != null
-            ? await tx.lot.findFirst({ where: { id: String(lotId), productId: product.id, companyId: req.companyId, variantId: null } })
-            : (lot?.code && lot?.expiresAt ? await findOrCreateLot(tx, { companyId: req.companyId, productId: product.id, code: lot.code, expiresAt: lot.expiresAt }) : null);
+            ? await tx.lot.findFirst({ where: { id: String(lotId), productId: product.id, companyId: req.companyId, variantId } })
+            : (lot?.code && lot?.expiresAt ? await findOrCreateLot(tx, { companyId: req.companyId, productId: product.id, variantId, code: lot.code, expiresAt: lot.expiresAt }) : null);
           if (!chosen) throw bad(lotId != null ? 'Lote no encontrado' : 'Indica el lote y su vencimiento de la entrada');
         }
         parts = type === 'salida' ? await takeStock(tx, { ...move, lotId: chosen?.id }) : [{ lotId: chosen.id, quantity: qty }];
@@ -570,7 +573,8 @@ router.patch('/:id/stock', authorize(...rolesFor('products')), async (req, res, 
       } else if (type === 'salida') await takeStock(tx, move);
       else await addStock(tx, move);
       const updated = await tx.product.findUnique({ where: { id: product.id } });
-      const total = Number(updated.stock);
+      // Con variante, el historial lleva la existencia de la propia variante
+      const total = variantId ? Number((await tx.productVariant.findUnique({ where: { id: variantId }, select: { stock: true } })).stock) : Number(updated.stock);
       if (!parts) {
         await tx.inventoryLog.create({
           data: {
@@ -578,8 +582,8 @@ router.patch('/:id/stock', authorize(...rolesFor('products')), async (req, res, 
             userId: req.user.id,
             type,
             quantity: qty,
-            previousStock: roundQty(type === 'entrada' ? updated.stock - qty : updated.stock + qty),
-            newStock: roundQty(updated.stock),
+            previousStock: roundQty(type === 'entrada' ? total - qty : total + qty),
+            newStock: roundQty(total),
             reason
           }
         });
@@ -648,7 +652,6 @@ const bulkProductSchema = z.object({
   taxStatus: z.string().optional().default('Gravado (18%)'),
   taxRate: z.number().min(0).max(100).optional().default(18),
   isTaxable: z.boolean().optional().default(true),
-  tracksLots: z.boolean().optional().default(false),
   status: z.enum(['active', 'inactive']).default('active')
 });
 
@@ -710,7 +713,6 @@ router.post('/bulk-import', authorize(...rolesFor('import-products')), async (re
     };
 
     const errors = [];
-    const warnings = [];
     const validProducts = [];
 
     for (let i = 0; i < productsData.length; i++) {
@@ -748,7 +750,6 @@ router.post('/bulk-import', authorize(...rolesFor('import-products')), async (re
           else if (validated.taxStatus.toLowerCase().includes('exento')) taxRate = 0;
         }
 
-        if (validated.tracksLots && validated.stock > 0) warnings.push({ row: i + 1, warning: LOTS_VIA_ADJUST });
         validProducts.push({
           name: validated.name,
           description: validated.description || '',
@@ -760,9 +761,7 @@ router.post('/bulk-import', authorize(...rolesFor('import-products')), async (re
           costPrice: validated.costPrice,
           salePrice: validated.salePrice,
           stock: 0,
-          tracksLots: validated.tracksLots,
-          // Un producto con lotes no entra con existencia sin lote ni vencimiento: se salta y se avisa en la fila
-          initialStock: validated.tracksLots ? 0 : validated.stock,
+          initialStock: validated.stock,
           minStock: validated.minStock,
           taxRate: taxRate,
           isTaxable: taxRate > 0,
@@ -797,7 +796,6 @@ router.post('/bulk-import', authorize(...rolesFor('import-products')), async (re
     res.json({
       imported,
       errors,
-      warnings,
       total: productsData.length
     });
   } catch (error) {

@@ -84,11 +84,18 @@ router.put('/:id', authorize('admin', 'manager'), denyLimited, async (req, res, 
       if (!validDate(expiresAt)) throw httpError(400, 'Fecha de vencimiento no válida');
       data.expiresAt = new Date(expiresAt);
     }
-    if (data.code && data.code !== lot.code) {
+    const clash = async () => {
       const other = await prisma.lot.findFirst({ where: { productId: lot.productId, variantId: lot.variantId, code: data.code, id: { not: lot.id } } });
-      if (other) throw httpError(409, `El lote ${data.code} ya existe con vencimiento ${other.expiresAt.toISOString().slice(0, 10).split('-').reverse().join('/')}`);
+      return other && httpError(409, `El lote ${data.code} ya existe con vencimiento ${other.expiresAt.toISOString().slice(0, 10).split('-').reverse().join('/')}`);
+    };
+    if (data.code && data.code !== lot.code) { const e = await clash(); if (e) throw e; }
+    try {
+      res.json(await prisma.lot.update({ where: { id: lot.id }, data }));
+    } catch (e) {
+      // El global convierte P2002 en "El registro ya existe"; aquí va el mensaje exacto
+      if (e.code === 'P2002' && data.code) throw (await clash()) ?? e;
+      throw e;
     }
-    res.json(await prisma.lot.update({ where: { id: lot.id }, data }));
   } catch (error) { next(error); }
 });
 

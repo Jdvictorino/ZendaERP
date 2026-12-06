@@ -1,6 +1,6 @@
 // Lotes y vencimientos. "Hoy" es la fecha de RD y se pasa como parámetro a SQL y a JS: vencido = expiresAt < hoy.
 import { httpError } from './ncfService.js';
-import { roundQty } from './units.js';
+import { roundQty, quantityError } from './units.js';
 import { todayRD } from './tax.js';
 
 // 'AAAA-MM-DD' en America/Santo_Domingo
@@ -99,8 +99,9 @@ export const lotStatus = (expiresAt, today, warningDays) => {
   return d < 0 ? 'vencido' : d <= warningDays ? 'por-vencer' : 'vigente';
 };
 
-// Reparte una línea recibida (cantidad en unidad de la orden) entre sus lotes; cada parte pasa a unidad base con el factor.
-export function splitReceiptLots(lots, quantity, factor = 1) {
+// Reparte una línea recibida entre sus lotes. Cada cantidad va en la unidad base del producto y la suma debe ser
+// exactamente la cantidad base de la línea.
+export function splitReceiptLots(lots, baseQuantity, { allowFractions = false } = {}) {
   if (!Array.isArray(lots) || !lots.length) return { error: 'Indica los lotes de lo que recibes' };
   const parts = [];
   let sum = 0;
@@ -109,10 +110,12 @@ export function splitReceiptLots(lots, quantity, factor = 1) {
     if (!(typeof l?.code === 'string' && l.code.trim())) return { error: 'Cada lote necesita un código' };
     if (!validDate(l?.expiresAt)) return { error: 'Cada lote necesita una fecha de vencimiento válida' };
     if (!(q > 0)) return { error: 'La cantidad de cada lote debe ser mayor que 0' };
+    const qtyError = quantityError({ quantity: q, allowFractions, hasPackaging: false });
+    if (qtyError) return { error: qtyError };
     sum = roundQty(sum + q);
-    parts.push({ code: l.code.trim(), expiresAt: l.expiresAt, baseQuantity: roundQty(q * factor) });
+    parts.push({ code: l.code.trim(), expiresAt: l.expiresAt, baseQuantity: roundQty(q) });
   }
-  if (sum !== roundQty(quantity)) return { error: `La suma de los lotes (${sum}) debe ser igual a lo recibido (${roundQty(quantity)})` };
+  if (sum !== roundQty(baseQuantity)) return { error: `La suma de los lotes (${sum}) debe ser igual a lo recibido en unidad base (${roundQty(baseQuantity)})` };
   return { parts };
 }
 
