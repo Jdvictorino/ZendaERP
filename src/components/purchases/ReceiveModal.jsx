@@ -6,8 +6,8 @@ import { CHARGE_KEYS, previewUnitCosts } from '../../utils/receiptCost.js';
 
 const CHARGE_FIELDS = { flete: 'Flete', seguro: 'Seguro', aranceles: 'Aranceles', otros: 'Otros' };
 
-// trackedIds: productos que controlan lotes; su recepción se reparte en lotes (cantidades en unidad base)
-const ReceiveModal = ({ isOpen, onClose, order, onSubmit, trackedIds = [] }) => {
+// Un producto que controla lotes reparte lo recibido en lotes (cantidades en unidad base)
+const ReceiveModal = ({ isOpen, onClose, order, onSubmit }) => {
     const pending = (i) => roundQty(i.quantity - i.receivedQuantity);
     const [qty, setQty] = useState(() => Object.fromEntries(order.items.map((i) => [i.id, String(pending(i))])));
     const [notes, setNotes] = useState('');
@@ -15,7 +15,7 @@ const ReceiveModal = ({ isOpen, onClose, order, onSubmit, trackedIds = [] }) => 
     const [charges, setCharges] = useState({ flete: '', seguro: '', aranceles: '', otros: '' });
     const [error, setError] = useState('');
     const [lots, setLots] = useState({}); // itemId -> [{ code, expiresAt, quantity }]
-    const tracked = (i) => trackedIds.includes(i.productId);
+    const tracked = (i) => !!i.product?.tracksLots;
     const factorOf = (i) => Number(i.packagingFactor ?? 1) || 1;
     const baseTotal = (i) => roundQty((Number(qty[i.id]) || 0) * factorOf(i));
     const rowsOf = (i) => lots[i.id] || [{ code: '', expiresAt: '', quantity: '' }];

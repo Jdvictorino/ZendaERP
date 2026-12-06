@@ -231,7 +231,7 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
                     onSave={(data) => act(() => (modal.order ? purchaseOrders.update(modal.order.id, data) : purchaseOrders.create(data)), 'Orden guardada')} />
             )}
             {modal?.type === 'receive' && (
-                <ReceiveModal isOpen onClose={() => setModal(null)} order={modal.order} trackedIds={products.filter((p) => p.tracksLots).map((p) => p.id)}
+                <ReceiveModal isOpen onClose={() => setModal(null)} order={modal.order}
                     onSubmit={(data) => act(() => purchaseOrders.receive(modal.order.id, data), 'Recepción registrada', true)} />
             )}
             {modal?.type === 'invoice' && (

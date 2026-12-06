@@ -18,29 +18,36 @@ const StockModal = ({ product, onClose, onSave }) => {
     useEffect(() => {
         api.products.get(product.id).then((p) => setByWarehouse(p?.stockByWarehouse || [])).catch(() => setByWarehouse(false));
     }, [product.id]);
-    const current = (byWarehouse || []).filter((r) => r.warehouseId === warehouseId && !r.variantId).reduce((s, r) => s + Number(r.quantity), 0);
-    // Lotes (producto que los controla): los del producto en cualquier almacén para elegir en la entrada; los del almacén para la salida
     const tracks = !!product.tracksLots;
-    const rowsOf = (all) => (byWarehouse || []).filter((r) => !r.variantId && (all || r.warehouseId === warehouseId)).flatMap((r) => r.lots || []);
+    const variants = tracks ? (product.variants || []) : [];
+    const [pickedVariant, setPickedVariant] = useState('');
+    const variantId = variants.length ? (pickedVariant || variants[0].id) : null;
+    const sameVariant = (r) => (r.variantId || null) === variantId;
+    const current = (byWarehouse || []).filter((r) => r.warehouseId === warehouseId && sameVariant(r)).reduce((s, r) => s + Number(r.quantity), 0);
+    // Lotes (producto que los controla): los del producto en cualquier almacén para elegir en la entrada; los del almacén para la salida
+    const rowsOf = (all) => (byWarehouse || []).filter((r) => sameVariant(r) && (all || r.warehouseId === warehouseId)).flatMap((r) => r.lots || []);
     const entryLots = [...new Map(rowsOf(true).map((l) => [l.lotId, l])).values()];
     const exitLots = rowsOf(false);
     const [entryChoice, setEntryChoice] = useState('new');
     const [exitChoice, setExitChoice] = useState('auto');
     const [newLot, setNewLot] = useState({ code: '', expiresAt: '' });
     const isExit = Number(amount) < 0;
+    const resetLot = () => { setEntryChoice('new'); setExitChoice('auto'); setLotError(''); };
     const unitAbbr = product.allowFractions ? unitOf(product.unit).abbr : '';
     const shownStock = !warehouses.length ? formatQty(product.stock ?? 0, unitAbbr)
         : byWarehouse === null ? 'Cargando…' : byWarehouse === false ? 'no se pudo cargar' : formatQty(current, unitAbbr);
 
     const handleSubmit = async (e) => { 
         e.preventDefault();
+        if (tracks && Number(amount) === 0) { setLotError('La cantidad no puede ser 0.'); return; }
         if (!amount || (!tracks && Number(amount) <= 0)) return;
         let lotOpts;
         if (tracks) {
-            if (isExit) lotOpts = exitChoice === 'auto' ? undefined : { lotId: exitChoice };
+            if (isExit) lotOpts = exitChoice === 'auto' ? {} : { lotId: exitChoice };
             else if (entryChoice !== 'new') lotOpts = { lotId: entryChoice };
             else if (!newLot.code.trim() || !newLot.expiresAt) { setLotError('Indica el código y el vencimiento del lote.'); return; }
             else lotOpts = { lot: { code: newLot.code.trim(), expiresAt: newLot.expiresAt } };
+            lotOpts = variantId ? { ...lotOpts, variantId } : (Object.keys(lotOpts).length ? lotOpts : undefined);
         }
         setLotError('');
         setIsLoading(true);
@@ -64,8 +71,16 @@ const StockModal = ({ product, onClose, onSave }) => {
                     {warehouses.length > 0 && (
                         <div className="mb-4">
                             <label htmlFor="stock-warehouse" className="block text-ink-soft dark:text-gray-300 mb-1">Almacén</label>
-                            <select id="stock-warehouse" value={warehouseId} onChange={e => setPickedWh(e.target.value)} className="input-base w-full">
+                            <select id="stock-warehouse" value={warehouseId} onChange={e => { setPickedWh(e.target.value); resetLot(); }} className="input-base w-full">
                                 {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                            </select>
+                        </div>
+                    )}
+                    {variants.length > 0 && (
+                        <div className="mb-4">
+                            <label htmlFor="stock-variant" className="block text-ink-soft dark:text-gray-300 mb-1">Variante</label>
+                            <select id="stock-variant" value={variantId} onChange={(e) => { setPickedVariant(e.target.value); resetLot(); }} className="input-base w-full">
+                                {variants.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
                             </select>
                         </div>
                     )}
@@ -77,6 +92,7 @@ const StockModal = ({ product, onClose, onSave }) => {
                             onChange={e => setAmount(e.target.value)} 
                             className="input-base w-full" 
                             required 
+                            min={tracks ? undefined : (product.allowFractions ? '0.01' : '1')}
                             step={product.allowFractions ? '0.01' : '1'}
                         />
                         <p className="text-xs text-ink-muted mt-1">Use números negativos para restar stock</p>
@@ -94,7 +110,6 @@ const StockModal = ({ product, onClose, onSave }) => {
                                     <input aria-label="Vencimiento del lote" type="date" className="input-base" value={newLot.expiresAt} onChange={(e) => setNewLot({ ...newLot, expiresAt: e.target.value })} />
                                 </div>
                             )}
-                            {lotError && <p role="alert" className="text-sm text-danger-600">{lotError}</p>}
                         </div>
                     )}
                     {tracks && isExit && (
@@ -106,6 +121,7 @@ const StockModal = ({ product, onClose, onSave }) => {
                             </select>
                         </div>
                     )}
+                    {lotError && <p role="alert" className="mb-4 text-sm text-danger-600">{lotError}</p>}
                     <div className="mb-4">
                         <label className="block text-ink-soft dark:text-gray-300 mb-1">Motivo (opcional)</label>
                         <input 

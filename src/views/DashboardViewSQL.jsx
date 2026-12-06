@@ -53,18 +53,16 @@ const normalizeAmount = (value) => {
     return Number.isNaN(parsed) ? 0 : parsed;
 };
 
-const DashboardViewSQL = ({ setView, companyProfile }) => {
+const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
     // Cargar datos desde API
     const limited = storedUserIsLimited();
     const [branchId, setBranchId] = useBranchFilter('dashboard');
     // Aviso de vencimientos: solo para quien ve Vencimientos; si falla, no se muestra
     const [expiry, setExpiry] = useState(null);
     useEffect(() => {
-        let role;
-        try { role = JSON.parse(localStorage.getItem('user'))?.role; } catch { /* sin usuario guardado */ }
-        if (!canAccessView(role, 'expiry')) return;
+        if (!canAccessView(currentUserProfile?.role, 'expiry')) return;
         Promise.resolve(api.lots?.summary()).then((s) => setExpiry(s || null)).catch(() => {});
-    }, []);
+    }, [currentUserProfile?.role]);
     const { data: invoicesData, loading: loadingInvoices } = useApiCrud('/invoices', { params: branchId ? { branchId } : undefined });
     const { data: productsData, loading: loadingProducts } = useApiCrud('/products');
     const { data: customersData, loading: loadingCustomers } = useApiCrud('/customers');

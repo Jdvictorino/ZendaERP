@@ -51,7 +51,7 @@ async function prepare(tx, companyId, data) {
 const detailInclude = {
   supplier: { select: { id: true, name: true } },
   warehouse: { select: { id: true, name: true } },
-  items: { include: { product: { select: { id: true, name: true, unit: true } } }, orderBy: { id: 'asc' } },
+  items: { include: { product: { select: { id: true, name: true, unit: true, tracksLots: true } } }, orderBy: { id: 'asc' } },
   receipts: { orderBy: { receivedAt: 'desc' } },
   expenses: { select: { id: true, ncf: true, invoiceDate: true, montoFacturado: true } }
 };

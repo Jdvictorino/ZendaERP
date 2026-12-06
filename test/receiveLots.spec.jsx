@@ -3,8 +3,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import ReceiveModal from '../src/components/purchases/ReceiveModal.jsx';
 
-const order = { number: 'OC-1', items: [{ id: 'i1', productId: 'p1', quantity: 2, receivedQuantity: 0, unitCost: '10', packagingFactor: '12', product: { name: 'Yogur' }, packagingName: 'Caja x12' }] };
-const open = () => { const onSubmit = vi.fn(); render(<ReceiveModal isOpen onClose={() => {}} order={order} onSubmit={onSubmit} trackedIds={['p1']} />); return onSubmit; };
+const order = { number: 'OC-1', items: [{ id: 'i1', productId: 'p1', quantity: 2, receivedQuantity: 0, unitCost: '10', packagingFactor: '12', product: { name: 'Yogur', tracksLots: true }, packagingName: 'Caja x12' }] };
+const open = () => { const onSubmit = vi.fn(); render(<ReceiveModal isOpen onClose={() => {}} order={order} onSubmit={onSubmit} />); return onSubmit; };
 
 describe('ReceiveModal con lotes', () => {
     it('avisa cuánto falta y no deja confirmar hasta que los lotes sumen lo recibido', async () => {
@@ -27,7 +27,7 @@ describe('ReceiveModal con lotes', () => {
 
     it('un producto sin lotes no pide reparto', () => {
         const onSubmit = vi.fn();
-        render(<ReceiveModal isOpen onClose={() => {}} order={order} onSubmit={onSubmit} />);
+        render(<ReceiveModal isOpen onClose={() => {}} order={{ ...order, items: [{ ...order.items[0], product: { name: 'Yogur' } }] }} onSubmit={onSubmit} />);
         expect(screen.queryByText(/por asignar a un lote/)).toBeNull();
         expect(screen.getByText('Registrar recepción').closest('button').disabled).toBe(false);
     });

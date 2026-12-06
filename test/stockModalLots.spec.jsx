@@ -7,6 +7,7 @@ vi.mock('../src/api/client.js', () => ({
         products: { get: vi.fn().mockResolvedValue({ id: 'p1', stockByWarehouse: [{ warehouseId: 'w1', variantId: null, quantity: 5, lots: [{ lotId: 'l1', code: 'V-1', expiresAt: '2026-01-01', quantity: 5, expired: true }] }] }) }
     }
 }));
+import api from '../src/api/client.js';
 import StockModal from '../src/components/modals/StockModal.jsx';
 
 const product = { id: 'p1', name: 'Leche', stock: 5, tracksLots: true };
@@ -33,5 +34,29 @@ describe('StockModal con lotes', () => {
         fireEvent.change(screen.getByLabelText('Lote de la salida'), { target: { value: 'l1' } });
         fireEvent.click(screen.getByText('Confirmar'));
         await waitFor(() => expect(onSave).toHaveBeenLastCalledWith(-2, 'Ajuste manual de stock', 'w1', { lotId: 'l1' }));
+    });
+
+    it('con variantes elige la variante, ve solo sus lotes y manda variantId', async () => {
+        api.products.get.mockResolvedValueOnce({ id: 'p1', stockByWarehouse: [
+            { warehouseId: 'w1', variantId: 'v1', quantity: 2, lots: [{ lotId: 'a', code: 'ROJO-1', expiresAt: '2027-01-01', quantity: 2, expired: false }] },
+            { warehouseId: 'w1', variantId: 'v2', quantity: 3, lots: [{ lotId: 'b', code: 'AZUL-1', expiresAt: '2027-01-01', quantity: 3, expired: false }] }] });
+        const onSave = vi.fn();
+        render(<StockModal product={{ ...product, variants: [{ id: 'v1', name: 'Rojo' }, { id: 'v2', name: 'Azul' }] }} onClose={() => {}} onSave={onSave} />);
+        await waitFor(() => expect(screen.getByLabelText('Almacén').value).toBe('w1'));
+        fireEvent.change(screen.getByLabelText('Variante'), { target: { value: 'v2' } });
+        fireEvent.change(screen.getByLabelText('Cantidad a Añadir'), { target: { value: '-1' } });
+        expect(await screen.findByText('AZUL-1 · 3')).toBeTruthy();
+        expect(screen.queryByText('ROJO-1 · 2')).toBeNull();
+        fireEvent.click(screen.getByText('Confirmar'));
+        await waitFor(() => expect(onSave).toHaveBeenCalledWith(-1, 'Ajuste manual de stock', 'w1', { variantId: 'v2' }));
+    });
+
+    it('un producto con lotes no acepta cantidad 0', async () => {
+        const onSave = vi.fn();
+        render(<StockModal product={product} onClose={() => {}} onSave={onSave} />);
+        fireEvent.change(screen.getByLabelText('Cantidad a Añadir'), { target: { value: '0' } });
+        fireEvent.click(screen.getByText('Confirmar'));
+        expect((await screen.findByRole('alert')).textContent).toBe('La cantidad no puede ser 0.');
+        expect(onSave).not.toHaveBeenCalled();
     });
 });

@@ -509,7 +509,7 @@ export default function App() {
                 return <FiscalManagementView companyProfile={companyProfile} onProfileUpdate={handleProfileUpdate} />;
             case 'users':
                 if (!canAccessView(currentRole, 'users')) {
-                    return <DashboardView setView={setViewWithGuard} companyProfile={companyProfile} />;
+                    return <DashboardView setView={setViewWithGuard} companyProfile={companyProfile} currentUserProfile={currentUserProfile} />;
                 }
                 return <UsersView companyProfile={companyProfile} isMasterUser={isMasterUser} adminUser={user} onCurrentUserUpdate={handleCurrentUserUpdate} autoEditUserId={autoEditUserId} onAutoEditClose={handleAutoEditClose} />;
             case 'import-products':
@@ -518,7 +518,7 @@ export default function App() {
                 return <ShipmentsView companyProfile={companyProfile} setView={setViewWithGuard} isMasterUser={isMasterUser} currentUserProfile={currentUserProfile} onProfileUpdate={handleProfileUpdate} />;
             case 'dashboard':
             default:
-                return <DashboardView setView={setViewWithGuard} companyProfile={companyProfile} />;
+                return <DashboardView setView={setViewWithGuard} companyProfile={companyProfile} currentUserProfile={currentUserProfile} />;
         }
     };
 
