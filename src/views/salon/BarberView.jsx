@@ -11,9 +11,12 @@ export const LoginForm = ({ onDone, notice }) => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
     const submit = async (e) => {
         e.preventDefault();
-        try { await auth.login(email, password); onDone(); } catch (err) { setError(err.message); }
+        if (busy) return;
+        setBusy(true); setError('');
+        try { await auth.login(email, password); onDone(); } catch (err) { setError(err.message); setBusy(false); }
     };
     return (
         <form onSubmit={submit} className={PAGE}>
@@ -26,7 +29,7 @@ export const LoginForm = ({ onDone, notice }) => {
                 <input type="password" className={INPUT} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
             </label>
             <ErrorText>{error}</ErrorText>
-            <button type="submit" className={BTN}>Entrar</button>
+            <button type="submit" className={BTN} disabled={busy}>Entrar</button>
         </form>
     );
 };
@@ -38,6 +41,7 @@ export const CheckOut = ({ label = 'Salir', shiftId: knownShift, onDone }) => {
     const [amount, setAmount] = useState('');
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
+    const [closed, setClosed] = useState(false); // el cierre ya se hizo: un reintento solo marca la salida
 
     const run = async (fn) => {
         setBusy(true); setError('');
@@ -50,7 +54,10 @@ export const CheckOut = ({ label = 'Salir', shiftId: knownShift, onDone }) => {
         e.preventDefault();
         const closingAmount = Number(amount);
         if (amount === '' || !(closingAmount >= 0)) return setError('Escribe el efectivo contado');
-        run(async () => { await shifts.close(shiftId, closingAmount); await salon.checkOut(); });
+        run(async () => {
+            if (!closed) { await shifts.close(shiftId, closingAmount); setClosed(true); }
+            await salon.checkOut();
+        });
     };
 
     if (!counting) return <><ErrorText>{error}</ErrorText><button className={BTN} disabled={busy} onClick={start}>{label}</button></>;
@@ -69,7 +76,7 @@ const BarberView = () => {
     const [authed, setAuthed] = useState(() => auth.isAuthenticated());
     const [me, setMe] = useState(null);
     const [error, setError] = useState('');
-    const load = useCallback(() => salon.me().then(setMe).catch((e) => setError(e.message)), []);
+    const load = useCallback(() => salon.me().then(setMe).catch((e) => (e.status === 401 ? setAuthed(false) : setError(e.message))), []);
     useEffect(() => { if (authed) load(); }, [authed, load]);
 
     if (!authed) return <LoginForm onDone={() => setAuthed(true)} />;

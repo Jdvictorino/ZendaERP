@@ -90,6 +90,49 @@ describe('BarberView', () => {
     });
 });
 
+describe('BarberView: fallos', () => {
+    const fillAndExit = async (amount) => {
+        fireEvent.click(await screen.findByRole('button', { name: 'Salir' }));
+        fireEvent.change(await screen.findByLabelText('Efectivo contado'), { target: { value: amount } });
+        fireEvent.click(screen.getByRole('button', { name: 'Cerrar turno y salir' }));
+    };
+
+    it('si el cierre falla no marca la salida', async () => {
+        salon.me.mockResolvedValue(present({ id: 's1' }));
+        shifts.close.mockRejectedValue(err('Sin conexión', 500));
+        render(<BarberView />);
+        await fillAndExit('10');
+        expect(await screen.findByText('Sin conexión')).toBeTruthy();
+        expect(salon.checkOut).not.toHaveBeenCalled();
+    });
+
+    it('si el cierre pasó y la salida falló, el reintento solo marca la salida', async () => {
+        salon.me.mockResolvedValueOnce(present({ id: 's1' })).mockResolvedValue(absent);
+        shifts.close.mockResolvedValue({});
+        salon.checkOut.mockRejectedValueOnce(err('Falló', 500)).mockResolvedValue({});
+        render(<BarberView />);
+        await fillAndExit('10');
+        expect(await screen.findByText('Falló')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Cerrar turno y salir' }));
+        await waitFor(() => expect(salon.checkOut).toHaveBeenCalledTimes(2));
+        expect(shifts.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('un login fallido muestra el mensaje', async () => {
+        auth.isAuthenticated.mockReturnValue(false);
+        auth.login.mockRejectedValue(err('Credenciales inválidas', 401));
+        render(<BarberView />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Entrar' }));
+        expect(await screen.findByText('Credenciales inválidas')).toBeTruthy();
+    });
+
+    it('si me responde 401 vuelve al formulario de entrada', async () => {
+        salon.me.mockRejectedValue(err('Sesión vencida', 401));
+        render(<BarberView />);
+        expect(await screen.findByLabelText('Correo')).toBeTruthy();
+    });
+});
+
 describe('StaffCheckInView', () => {
     beforeEach(() => setPath('/entrada/abc'));
 
@@ -131,5 +174,20 @@ describe('StaffCheckInView', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
         await waitFor(() => expect(salon.checkIn).toHaveBeenCalledWith('abc'));
         expect(await screen.findByText('Entrada marcada en Sucursal Centro')).toBeTruthy();
+    });
+
+    it('un token mal codificado muestra Código no válido sin romper la página', async () => {
+        setPath('/entrada/%E0%A4%A');
+        render(<StaffCheckInView />);
+        expect(await screen.findByText('Código no válido')).toBeTruthy();
+        expect(salon.checkIn).not.toHaveBeenCalled();
+    });
+
+    it('sin token en la URL no usa uno viejo guardado', async () => {
+        localStorage.setItem('staffCheckInToken', 'viejo');
+        setPath('/entrada/');
+        render(<StaffCheckInView />);
+        expect(await screen.findByText('Código no válido. Escanea el QR de tu estación')).toBeTruthy();
+        expect(salon.checkIn).not.toHaveBeenCalled();
     });
 });

@@ -80,7 +80,7 @@ export default function App() {
     if (typeof window !== 'undefined' && window.location.pathname === '/barbero') {
         return <BarberView />;
     }
-    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/entrada/')) {
+    if (typeof window !== 'undefined' && (window.location.pathname === '/entrada' || window.location.pathname.startsWith('/entrada/'))) {
         return <StaffCheckInView />;
     }
 
