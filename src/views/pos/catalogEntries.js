@@ -3,10 +3,10 @@ import { unitOf } from '../../utils/units.js';
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 // Mensaje si la entrada es un kit sin componentes suficientes (el servidor tiene la última palabra).
-export const kitUnavailable = (e) => (e?.isKit && !(Number(e.stock) > 0) ? 'Sin existencia de componentes' : null);
+export const kitUnavailable = (e) => (e?.isKit && !e.isService && !(Number(e.stock) > 0) ? 'Sin existencia de componentes' : null);
 
 // El kit no tiene existencia propia: su disponible hace de stock (lo usan Pedidos y la caja).
-export const withKitStock = (p) => (p?.isKit ? { ...p, stock: p.available ?? 0 } : p);
+export const withKitStock = (p) => (p?.isService ? { ...p, stock: null } : p?.isKit ? { ...p, stock: p.available ?? 0 } : p);
 
 // La caja y Pedidos venden desde un almacén: su existencia hace de `stock` (y la del kit, de `available`).
 export const forWarehouse = (products) => (Array.isArray(products) ? products : []).map((p) => ({

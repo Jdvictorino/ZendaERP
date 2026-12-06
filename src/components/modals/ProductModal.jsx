@@ -45,6 +45,9 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
         taxStatus: 'Gravado (18%)', unit: 'unidad', allowFractions: false
     });
     const [isKit, setIsKit] = useState(false);
+    const [isService, setIsService] = useState(false);
+    const [durationMinutes, setDurationMinutes] = useState('');
+    const [durationError, setDurationError] = useState('');
     const [tracksLots, setTracksLots] = useState(!!product?.tracksLots);
     const [initialLot, setInitialLot] = useState({ code: '', expiresAt: '' });
     const [kitComponents, setKitComponents] = useState([]);
@@ -63,7 +66,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
     const hasVariants = product?.variants?.length > 0; // la existencia va por variante: el desglose del producto daría ceros
     const [stockRows, setStockRows] = useState(null); // existencia por almacén; null: cargando, false: no se pudo cargar
     useEffect(() => {
-        if (!product?.id || product.isKit || hasVariants) return;
+        if (!product?.id || product.isKit || product.isService || hasVariants) return;
         api.products.get(product.id).then((p) => setStockRows(p?.stockByWarehouse || [])).catch(() => setStockRows(false));
     }, [product?.id, product?.isKit, hasVariants]);
     const productRows = (stockRows || []).filter((r) => !r.variantId);
@@ -87,7 +90,9 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                 taxStatus: product.taxStatus || 'Gravado (18%)',
                 unit: product.unit || 'unidad', allowFractions: !!product.allowFractions,
             });
-            setIsKit(!!product.isKit);
+            setIsService(!!product.isService);
+            setDurationMinutes(product.durationMinutes != null ? String(product.durationMinutes) : '');
+            setIsKit(!!product.isKit && !product.isService);
             setTracksLots(!!product.tracksLots);
             setKitComponents((product.components || []).map(({ componentId, quantity, name }) => ({ componentId, quantity, name })));
             setPackagings((product.packagings || []).map(k => ({ ...k, salePrice: k.salePrice ?? '' })));
@@ -129,6 +134,15 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
         setIsLoading(true);
         try {
             const { id, ...dataToSave } = formData;
+            if (isService) {
+                const d = Number(durationMinutes);
+                if (!Number.isInteger(d) || d < 5 || d > 600) { setDurationError('La duración va de 5 a 600 minutos'); return; }
+                setDurationError('');
+                delete dataToSave.stock;
+                await onSave({ ...dataToSave, isService: true, durationMinutes: d, allowFractions: false,
+                    components: kitComponents.map(({ componentId, quantity }) => ({ componentId, quantity: Number(quantity) })) });
+                return;
+            }
             if (isKit) {
                 const byId = Object.fromEntries(products.map((p) => [p.id, p]));
                 if (kitComponents.length === 0) { toast.error('Agrega al menos un componente al kit.'); return; }
@@ -234,14 +248,14 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             <input type="text" name="name" value={formData.name} onChange={handleChange} className="input-base" required />
                         </div>
                         <div className="grid grid-cols-2 gap-4">
-                            <div><label className="block text-ink-soft mb-1">Precio Compra</label><input type="number" name="purchasePrice" value={formData.purchasePrice} onChange={handleChange} className="input-base" required={!isKit} min="0" step="any" /></div>
+                            <div><label className="block text-ink-soft mb-1">Precio Compra</label><input type="number" name="purchasePrice" value={formData.purchasePrice} onChange={handleChange} className="input-base" required={!isKit && !isService} min="0" step="any" /></div>
                             <div>
                                 <label className="block text-ink-soft mb-1">Precio de venta (sin ITBIS)</label>
                                 <input type="number" name="salePrice" value={formData.salePrice} onChange={handleChange} className="input-base" required min="0" step="0.01" />
                                 <p className="text-xs text-ink-muted mt-1">{(() => { const rate = productRate(formData); return rate > 0 ? `Con ITBIS: ${formatCurrency(round2((Number(formData.salePrice) || 0) * (1 + rate / 100)), currency)}` : 'Exento'; })()}</p>
                             </div>
                         </div>
-                        <div className="grid grid-cols-2 gap-4">
+                        {!isService && <div className="grid grid-cols-2 gap-4">
                             {!isKit && (product?.id ? (
                                 <div>
                                     <span className="block text-ink-soft mb-1">Existencia total</span>
@@ -256,9 +270,9 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                                 <label className="block text-ink-soft mb-1">Alerta Stock Mínimo</label>
                                 <input type="number" name="stockThreshold" value={formData.stockThreshold} onChange={handleChange} className="input-base" required min="0" step={formData.allowFractions ? '0.01' : '1'} />
                             </div>
-                        </div>
+                        </div>}
 
-                        {product?.id && !isKit && (hasVariants ? (
+                        {product?.id && !isKit && !isService && (hasVariants ? (
                             <p className="text-xs text-ink-muted">La existencia de este producto se maneja por variante.</p>
                         ) : (
                             <div>
@@ -279,13 +293,13 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             <select id="unit" name="unit" value={formData.unit} onChange={handleChange} className="input-base">
                                 {BASE_UNITS.map(u => <option key={u.code} value={u.code}>{u.label} ({u.abbr})</option>)}
                             </select>
-                            {!isKit && <label className="flex items-center gap-2 mt-2 text-ink-soft">
+                            {!isKit && !isService && <label className="flex items-center gap-2 mt-2 text-ink-soft">
                                 <input type="checkbox" checked={formData.allowFractions} onChange={(e) => setFormData(prev => ({ ...prev, allowFractions: e.target.checked }))} />
                                 Permite fracciones (vender por peso o medida)
                             </label>}
                         </div>
 
-                        {!isKit && (
+                        {!isKit && !isService && (
                             <div>
                                 <label className="flex items-center gap-2 text-ink-soft">
                                     <input type="checkbox" checked={tracksLots} onChange={(e) => setTracksLots(e.target.checked)} />
@@ -302,6 +316,26 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
 
                         <div>
                             <label className="flex items-center gap-2 text-ink-soft">
+                                <input type="checkbox" checked={isService} disabled={!!product?.isService || isKit}
+                                    onChange={(e) => setIsService(e.target.checked)} />
+                                Es un servicio
+                            </label>
+                            {isService && <div className="mt-2 space-y-3">
+                                <div>
+                                    <label htmlFor="durationMinutes" className="block text-ink-soft mb-1">Duración (minutos)</label>
+                                    <input id="durationMinutes" type="number" min="5" max="600" step="1" className="input-base" value={durationMinutes}
+                                        aria-invalid={!!durationError} onChange={(e) => setDurationMinutes(e.target.value)} />
+                                    {durationError && <p role="alert" className="text-sm text-danger-600 mt-1">{durationError}</p>}
+                                </div>
+                                <div>
+                                    <h4 className="block text-ink-soft mb-1">Materiales (opcional)</h4>
+                                    <KitComponentsEditor value={kitComponents} onChange={setKitComponents} products={products} kitId={product?.id} label="material" />
+                                </div>
+                            </div>}
+                        </div>
+
+                        {!isService && <div>
+                            <label className="flex items-center gap-2 text-ink-soft">
                                 <input type="checkbox" checked={isKit} disabled={!!product?.isKit} onChange={(e) => setIsKit(e.target.checked)} />
                                 Es un kit (combo)
                             </label>
@@ -311,9 +345,9 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                                 <h4 className="block text-ink-soft mb-1">Componentes</h4>
                                 <KitComponentsEditor value={kitComponents} onChange={setKitComponents} products={products} kitId={product?.id} />
                             </div>}
-                        </div>
+                        </div>}
 
-                        {!isKit && <div>
+                        {!isKit && !isService && <div>
                             <h4 className="block text-ink-soft mb-1">Empaques</h4>
                             <PackagingsEditor value={packagings} onChange={(v) => { setPackagings(v); setPackagingsTouched(true); }}
                                 baseUnitAbbr={unitOf(formData.unit).abbr} basePrice={Number(formData.salePrice) || 0} />
