@@ -39,7 +39,7 @@ describe('existencias en unidad base', () => {
 
 describe('unreturnedLines con fracciones', () => {
   it('2.25 vendido y 0.5 devuelto deja 1.75', () => {
-    expect(unreturnedLines([{ id: 'a', quantity: 2.25 }], [{ items: [{ itemId: 'a', quantity: 0.5 }] }])).toEqual([{ id: 'a', quantity: 1.75 }]);
+    expect(unreturnedLines([{ id: 'a', quantity: 2.25 }], [{ items: [{ itemId: 'a', quantity: 0.5 }] }])).toEqual([{ id: 'a', quantity: 1.75, returnedBefore: 0.5 }]);
   });
 });
 

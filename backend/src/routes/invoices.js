@@ -15,9 +15,9 @@ import { ECF_RECEIVED, emitEcf, emitNoteEcf, retryEcfSend, syncInvoiceWithEcf } 
 import { httpError, issueChannel, reserveEncf, takeNcf } from '../services/ncfService.js';
 import { requireApproval } from '../services/approvals.js';
 import { readLineCost } from '../services/saleCost.js';
-import { kitCost, kitRestoreLines, planSaleTakes } from '../services/kits.js';
+import { expandKitLine, kitCost, kitRestoreLines, planSaleTakes } from '../services/kits.js';
 import { addStock, defaultWarehouse, resolveWarehouse, takeStock as takeWarehouseStock } from '../services/warehouseStock.js';
-import { hoyRD, lotEntries, lotsToStore, restoreAllocation } from '../services/lots.js';
+import { hoyRD, lotEntries, lotsOf, lotsToStore, restoreAllocation } from '../services/lots.js';
 import { priceInvoiceLines } from '../services/invoiceAmounts.js';
 import { discountedAmounts } from '../services/ecfXmlBuilder.js';
 import { isTaxExempt, todayRD, voucherError } from '../services/tax.js';
@@ -59,19 +59,25 @@ export function noteVoucher(invoice, company, paperCode) {
 export async function restoreStock(tx, invoice, userId, reason, referenceType, referenceId = invoice.id) {
   // Una línea de kit vuelve a sus componentes según la foto de la venta; item.quantity ya es lo que se devuelve ahora
   // (cada línea lleva sus `lots` para devolver al lote del que salió)
-  const lines = invoice.items.flatMap((i) => kitRestoreLines(i, i.quantity).map((l) => ({ ...l, lots: i.lots }))).filter((i) => i.productId);
+  // `returnedBefore` (en unidades vendidas) es lo que notas anteriores ya devolvieron: marca desde dónde corre el tramo de lots
+  const lines = invoice.items.flatMap((i) => {
+    const before = Number(i.returnedBefore) || 0;
+    const befores = Array.isArray(i.kitComponents) ? expandKitLine({ quantity: before, packagingFactor: i.packagingFactor ?? 1 }, i.kitComponents).map((c) => c.quantity) : [before];
+    return kitRestoreLines(i, i.quantity).map((l, k) => ({ ...l, lots: i.lots, before: baseQuantity({ quantity: befores[k], factor: l.packagingFactor ?? 1 }) }));
+  }).filter((i) => i.productId);
   if (!lines.length) return;
   const warehouseId = invoice.warehouseId ?? (await defaultWarehouse(tx, invoice.companyId)).id;
   // Si el producto/variante se borró después de la venta (p. ej. un componente de kit), se salta sin error
   const [products, variants] = await Promise.all([
-    tx.product.findMany({ where: { id: { in: lines.map((i) => i.productId) }, companyId: invoice.companyId }, select: { id: true } }),
+    tx.product.findMany({ where: { id: { in: lines.map((i) => i.productId) }, companyId: invoice.companyId }, select: { id: true, tracksLots: true } }),
     tx.productVariant.findMany({ where: { id: { in: lines.map((i) => i.variantId).filter(Boolean) }, product: { companyId: invoice.companyId } }, select: { id: true } }),
   ]);
   const alive = new Set([...products, ...variants].map((r) => r.id));
+  const tracks = new Set(products.filter((p) => p.tracksLots).map((p) => p.id));
   for (const item of lines) {
     if (!alive.has(item.productId) || (item.variantId && !alive.has(item.variantId))) continue;
     const quantity = baseQuantity({ quantity: item.quantity, factor: item.packagingFactor ?? 1 });
-    for (const a of restoreAllocation(item.lots, item.productId, item.variantId ?? null, quantity)) {
+    for (const a of restoreAllocation(tracks.has(item.productId) ? lotsOf(item.lots, item.productId, item.variantId ?? null) : [], item.before, quantity)) {
       await addStock(tx, { warehouseId, productId: item.productId, variantId: item.variantId ?? null, lotId: a.lotId, quantity: a.quantity });
     }
     await tx.inventoryLog.create({ data: { productId: item.productId, userId, type: 'entrada', quantity, reason, referenceId, referenceType } });
@@ -88,7 +94,7 @@ const returnedByNotes = (creditNotes = []) => {
 // Líneas con lo que aún no volvió a inventario (al anular, las notas parciales ya devolvieron su parte)
 export function unreturnedLines(items, creditNotes) {
   const done = returnedByNotes(creditNotes);
-  return items.map((i) => ({ ...i, quantity: roundQty(i.quantity - (done[i.id] || 0)) })).filter((i) => i.quantity > 0);
+  return items.map((i) => ({ ...i, quantity: roundQty(i.quantity - (done[i.id] || 0)), returnedBefore: done[i.id] || 0 })).filter((i) => i.quantity > 0);
 }
 
 // Valida cada línea contra el catálogo y la completa (empaque, ITBIS). Muta las líneas; devuelve { error } o { needsApproval }.
@@ -851,8 +857,8 @@ router.post('/:id/credit-note', authorize('admin', 'manager'), async (req, res, 
       if (qtyError) return res.status(400).json({ error: qtyError });
       const left = roundQty(item.quantity - (returned[item.id] || 0));
       if (quantity > left) return res.status(400).json({ error: `De "${item.productName}" solo quedan ${left} por devolver.` });
+      lines.push({ ...item, quantity, returnedBefore: returned[item.id] || 0 });
       returned[item.id] = roundQty((returned[item.id] || 0) + quantity);
-      lines.push({ ...item, quantity });
     }
     const full = credited >= total - 0.01;
     if (full) {

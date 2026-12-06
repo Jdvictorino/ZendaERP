@@ -64,17 +64,25 @@ export const lotEntries = (take, allocation) =>
 // Lo que se guarda en la línea: solo si algo salió de un lote (sin lotes, la línea queda como siempre)
 export const lotsToStore = (entries) => (entries.some((e) => e.lotId) ? entries : undefined);
 
-// A qué lotes vuelve `quantity` (base) de un producto/variante de una línea: proporcional a lo que salió de cada lote.
-// El resto del redondeo va al último para que la suma sea exacta. Sin `lots` (línea vieja) o sin entradas: "Sin lote".
-export function restoreAllocation(lots, productId, variantId, quantity) {
-  const mine = (Array.isArray(lots) ? lots : []).filter((e) => e.productId === productId && (e.variantId ?? null) === (variantId ?? null) && Number(e.quantity) > 0);
-  const total = roundQty(mine.reduce((s, e) => s + Number(e.quantity), 0));
-  if (!mine.length) return [{ lotId: null, quantity }];
-  let left = roundQty(quantity);
-  const out = mine.map((e, i) => {
-    const q = i === mine.length - 1 ? left : roundQty(Math.min(left, (Number(e.quantity) * quantity) / total));
-    left = roundQty(left - q);
-    return { lotId: e.lotId ?? null, quantity: q };
-  });
-  return out.filter((a) => a.quantity > 0);
+// Las entradas de `lots` de un producto/variante, en el orden en que se guardaron
+export const lotsOf = (lots, productId, variantId) =>
+  (Array.isArray(lots) ? lots : []).filter((e) => e.productId === productId && (e.variantId ?? null) === (variantId ?? null) && Number(e.quantity) > 0);
+
+// A qué lotes vuelve el tramo [before, before + quantity) (base) de lo que salió, recorriendo las entradas en orden:
+// varias devoluciones parciales reproducen las entradas exactas y una total, todas. Sin entradas (línea vieja, producto
+// que ya no controla lotes) o lo que sobre del tramo: "Sin lote".
+export function restoreAllocation(entries, before, quantity) {
+  const out = [];
+  let pos = 0;
+  const from = roundQty(before);
+  const to = roundQty(from + quantity);
+  for (const e of entries) {
+    const end = roundQty(pos + Number(e.quantity));
+    const q = roundQty(Math.min(to, end) - Math.max(from, pos));
+    if (q > 0) out.push({ lotId: e.lotId ?? null, quantity: q });
+    pos = end;
+  }
+  const rest = roundQty(quantity - out.reduce((s, a) => s + a.quantity, 0));
+  if (rest > 0) out.push({ lotId: null, quantity: rest });
+  return out;
 }
