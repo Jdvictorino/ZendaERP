@@ -144,6 +144,20 @@ describe('BarberView: fallos', () => {
         await waitFor(() => expect(shifts.close).toHaveBeenLastCalledWith('s1', 10, undefined, 'tok'));
         expect(auth.approve).toHaveBeenCalledWith('1234', 'shift_close_tolerance');
         await waitFor(() => expect(salon.checkOut).toHaveBeenCalled());
+        expect(shifts.close).toHaveBeenCalledTimes(2);
+    });
+
+    it('Cancelar en el PIN cierra el diálogo y no repite el cierre', async () => {
+        salon.me.mockResolvedValue(present({ id: 's1' }));
+        shifts.close.mockRejectedValue(err('Se requiere autorización', 403, { code: 'APPROVAL_REQUIRED', action: 'shift_close_tolerance' }));
+        render(<BarberView />);
+        await fillAndExit('10');
+        await screen.findByLabelText('PIN');
+        fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+        await waitFor(() => expect(screen.queryByLabelText('PIN')).toBeNull());
+        expect(await screen.findByText('Operación cancelada')).toBeTruthy();
+        expect(shifts.close).toHaveBeenCalledTimes(1);
+        expect(salon.checkOut).not.toHaveBeenCalled();
     });
 
     it('presencia cerrada con el turno abierto: avisa y deja cerrarlo sin marcar salida', async () => {

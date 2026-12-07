@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { auth, salon, shifts } from '../../api/client.js';
 import useApproval from '../../hooks/useApproval.js';
 
@@ -46,11 +46,14 @@ export const CheckOut = ({ label = 'Salir', shiftId: knownShift, onDone, checkOu
     const [closed, setClosed] = useState(false); // el cierre ya se hizo: un reintento solo marca la salida
     const { withApproval, approvalModal } = useApproval(); // fuera de la tolerancia el servidor pide el PIN de un gerente
 
+    const inFlight = useRef(false);
     const run = async (fn) => {
+        if (inFlight.current) return; // un doble envío no manda dos cierres
+        inFlight.current = true;
         setBusy(true); setError('');
         try { await fn(); onDone(); } catch (err) {
             if (err.status === 409 && err.data?.shiftId) { setShiftId(err.data.shiftId); setCounting(true); } else setError(err.message);
-        } finally { setBusy(false); }
+        } finally { inFlight.current = false; setBusy(false); }
     };
     const start = () => (knownShift ? setCounting(true) : run(() => salon.checkOut()));
     const close = (e) => {
@@ -68,14 +71,17 @@ export const CheckOut = ({ label = 'Salir', shiftId: knownShift, onDone, checkOu
 
     if (!counting) return <><ErrorText>{error}</ErrorText><button className={BTN} disabled={busy} onClick={start}>{label}</button></>;
     return (
+        <>
         <form onSubmit={close} className="flex flex-col gap-3">
             <label className="flex flex-col gap-1">Efectivo contado
                 <input type="number" inputMode="decimal" min="0" step="0.01" className={INPUT} value={amount} onChange={(e) => setAmount(e.target.value)} />
             </label>
             <ErrorText>{error}</ErrorText>
             <button type="submit" className={BTN} disabled={busy}>{checkOut ? 'Cerrar turno y salir' : 'Cerrar turno'}</button>
-            {approvalModal}
         </form>
+        {/* Fuera del form: los botones del PIN no tienen type y lo enviarían */}
+        {approvalModal}
+        </>
     );
 };
 
