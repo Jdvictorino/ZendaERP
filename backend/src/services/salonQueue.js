@@ -11,11 +11,11 @@ export const ticketLabel = (number) => `A-${String(number).padStart(3, '0')}`;
 
 // Fila de un barbero: sus citas ya vencidas primero; luego los que esperan por él y los de primero libre, por llegada.
 export function orderQueue(tickets, barberId, now = new Date()) {
-  const mine = tickets.filter((x) => x.status === 'waiting' && (x.barberId === barberId || x.barberId === null)
+  const mine = tickets.filter((x) => x.status === 'waiting' && (x.barberId === barberId || x.barberId == null)
     && (!x.scheduledAt || t(x.scheduledAt) <= t(now)));
   const appts = mine.filter((x) => x.scheduledAt && x.barberId === barberId).sort((a, b) => t(a.scheduledAt) - t(b.scheduledAt));
   // Una cita "Cualquiera" llega a su hora: scheduledAt hace de arrivedAt.
-  const arrival = (x) => t(x.scheduledAt && x.barberId === null ? x.scheduledAt : x.arrivedAt);
+  const arrival = (x) => t(x.scheduledAt && x.barberId == null ? x.scheduledAt : x.arrivedAt);
   const rest = mine.filter((x) => !(x.scheduledAt && x.barberId === barberId)).sort((a, b) => arrival(a) - arrival(b));
   return [...appts, ...rest];
 }

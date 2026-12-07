@@ -30,6 +30,7 @@ const db = {
   },
   cashMovement: { findMany: vi.fn(async () => []) },
   invoice: { findMany: vi.fn(async () => state.invoices) },
+  serviceTicket: { updateMany: vi.fn(async () => ({ count: 0 })) },
   user: {
     findUnique: vi.fn(async () => null),
     findFirst: vi.fn(async () => null),

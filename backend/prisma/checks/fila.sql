@@ -10,6 +10,8 @@ DECLARE
   br TEXT := gen_random_uuid()::text;
   us TEXT := gen_random_uuid()::text;
   tk TEXT := gen_random_uuid()::text;
+  inv TEXT := gen_random_uuid()::text;
+  it TEXT := gen_random_uuid()::text;
   ok BOOLEAN;
 BEGIN
   INSERT INTO "companies" ("id", "name", "updatedAt") VALUES (co, 'Prueba fila', CURRENT_TIMESTAMP);
@@ -17,6 +19,9 @@ BEGIN
   INSERT INTO "users" ("id", "companyId", "email", "passwordHash", "role", "updatedAt") VALUES (us, co, us || '@prueba.test', 'x', 'barber', CURRENT_TIMESTAMP);
   INSERT INTO "service_tickets" ("id", "companyId", "branchId", "dayKey", "number", "customerName", "barberId", "services", "durationMinutes", "updatedAt")
     VALUES (tk, co, br, '2026-12-08', 1, 'Cliente', us, '[]', 30, CURRENT_TIMESTAMP);
+  INSERT INTO "invoices" ("id", "companyId", "orderNumber", "updatedAt") VALUES (inv, co, 'F-1', CURRENT_TIMESTAMP);
+  INSERT INTO "invoice_items" ("id", "invoiceId", "productName", "quantity", "unitPrice", "subtotal", "barberId")
+    VALUES (it, inv, 'Corte', 1, 300, 300, us);
 
   -- 1. El número del día no se repite en la sucursal
   ok := false;
@@ -39,6 +44,11 @@ BEGIN
   DELETE FROM "users" WHERE id = us;
   IF (SELECT "barberId" FROM "service_tickets" WHERE id = tk) IS NOT NULL THEN
     RAISE EXCEPTION 'FALLO 3: el turno conservó el barbero borrado';
+  END IF;
+
+  -- 4. Y la línea de factura también queda con barberId nulo
+  IF (SELECT "barberId" FROM "invoice_items" WHERE id = it) IS NOT NULL THEN
+    RAISE EXCEPTION 'FALLO 4: la línea de factura conservó el barbero borrado';
   END IF;
 
   RAISE NOTICE 'OK fila';

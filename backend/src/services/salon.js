@@ -1,4 +1,6 @@
 // Barberos: turno de caja propio y ajustes del salón (settings.salon).
+import { httpError } from './ncfService.js';
+import { overlaps, ticketLabel } from './salonQueue.js';
 
 // Caja propia del barbero: así no choca con la regla "un turno abierto por caja" (registerId nulo cuenta como una caja)
 export const barberRegisterId = (userId) => 'barber:' + userId;
@@ -30,3 +32,54 @@ export async function autoEnableOwnShift(tx, companyId) {
   if (!shouldAutoEnableOwnShift(settings.salon, count)) return;
   await tx.company.update({ where: { id: companyId }, data: { settings: { ...settings, salon: { ...settings.salon, barberOwnShift: true } } } });
 }
+
+// ---- Fila del salón: helpers de base de datos (las reglas puras viven en salonQueue.js) ----
+
+// Número del día por sucursal. El bloqueo por sucursal y día serializa dos altas (o movidas de cita) simultáneas.
+export const lockTicketDay = (tx, branchId, dayKey) =>
+  tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${'salon-ticket:' + branchId + dayKey}))::text`;
+
+export async function nextTicketNumber(tx, branchId, dayKey) {
+  await lockTicketDay(tx, branchId, dayKey);
+  const { _max } = await tx.serviceTicket.aggregate({ where: { branchId, dayKey }, _max: { number: true } });
+  return (_max.number ?? 0) + 1;
+}
+
+// Foto de los servicios: solo servicios activos de la empresa. La duración del turno es la suma por cantidad.
+export async function snapshotServices(tx, companyId, lines) {
+  if (!Array.isArray(lines) || !lines.length) throw httpError(400, 'Elige al menos un servicio');
+  const ids = lines.map((l) => l?.productId).filter((x) => typeof x === 'string');
+  const products = await tx.product.findMany({
+    where: { companyId, id: { in: ids }, isService: true, status: 'active' }, select: { id: true, name: true, durationMinutes: true }
+  });
+  const services = lines.map((l) => {
+    const p = products.find((x) => x.id === l?.productId);
+    const quantity = l?.quantity ?? 1;
+    if (!p || !Number.isInteger(quantity) || quantity < 1) throw httpError(400, 'Servicio no válido');
+    return { productId: p.id, name: p.name, durationMinutes: p.durationMinutes ?? 0, quantity, barberId: l.barberId || null };
+  });
+  return { services, durationMinutes: services.reduce((s, x) => s + x.durationMinutes * x.quantity, 0) };
+}
+
+// Los barberos que manda el cliente deben ser barberos activos de la empresa
+export async function assertBarbers(tx, companyId, ids) {
+  const set = [...new Set(ids.filter((x) => x != null))];
+  if (set.some((x) => typeof x !== 'string')) throw httpError(400, 'Barbero no encontrado');
+  if (set.length && await tx.user.count({ where: { companyId, role: 'barber', status: 'active', id: { in: set } } }) !== set.length) {
+    throw httpError(400, 'Barbero no encontrado');
+  }
+}
+
+// Una cita no puede pisar otra cita pendiente o en curso del mismo barbero
+export async function assertNoClash(tx, { companyId, barberId, scheduledAt, durationMinutes, excludeId }) {
+  if (!barberId || !scheduledAt) return;
+  const others = await tx.serviceTicket.findMany({
+    where: { companyId, barberId, status: { in: ['waiting', 'in_service'] }, scheduledAt: { not: null }, ...(excludeId && { id: { not: excludeId } }) }
+  });
+  const hit = others.find((o) => overlaps(scheduledAt, durationMinutes, o.scheduledAt, o.durationMinutes));
+  if (hit) throw httpError(409, `El barbero ya tiene una cita a esa hora (${ticketLabel(hit.number)})`);
+}
+
+// Al salir el barbero, sus clientes sin cita pasan a primero libre; sus citas se quedan (salen como "Barbero ausente")
+export const releaseWalkIns = (tx, companyId, barberId) =>
+  tx.serviceTicket.updateMany({ where: { companyId, barberId, status: 'waiting', scheduledAt: null }, data: { barberId: null } });
