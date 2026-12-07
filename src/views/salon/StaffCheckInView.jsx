@@ -21,13 +21,13 @@ const StaffCheckInView = () => {
             .catch((e) => setResult({ error: e.message, status: e.status }));
     }, [authed, token]);
 
-    if (bad) return <div className={PAGE}><ErrorText>Código no válido</ErrorText></div>;
-    if (!token) return <div className={PAGE}><ErrorText>Código no válido. Escanea el QR de tu estación</ErrorText></div>;
+    if (bad) return <div className={`${PAGE} staff-page`}><ErrorText>Código no válido</ErrorText></div>;
+    if (!token) return <div className={`${PAGE} staff-page`}><ErrorText>Código no válido. Escanea el QR de tu estación</ErrorText></div>;
     if (!authed) return <LoginForm onDone={() => setAuthed(true)} notice="Entra para marcar tu entrada" />;
-    if (left) return <div className={PAGE}><p>Salida marcada</p></div>;
-    if (!result) return <div className={PAGE}><p>Marcando entrada…</p></div>;
+    if (left) return <div className={`${PAGE} staff-page`}><p>Salida marcada</p></div>;
+    if (!result) return <div className={`${PAGE} staff-page`}><p>Marcando entrada…</p></div>;
     return (
-        <div className={PAGE}>
+        <div className={`${PAGE} staff-page`}>
             {result.branch ? <>
                 <p className="text-lg font-semibold">Entrada marcada en {result.branch.name}</p>
                 <a href="/barbero" className="w-full min-h-[44px] rounded-lg px-4 py-2 font-medium bg-brand-600 text-white hover:bg-brand-700 flex items-center justify-center">Ir a mi página</a>

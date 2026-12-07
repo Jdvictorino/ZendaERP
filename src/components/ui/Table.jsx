@@ -5,8 +5,8 @@ import React from 'react';
  */
 export function Table({ children, className = '' }) {
   return (
-    <div className="w-full overflow-x-auto">
-      <table className={`w-full border-collapse ${className}`}>
+    <div className="w-full overflow-x-auto overscroll-x-contain">
+      <table className={`w-full border-collapse tabular-nums ${className}`}>
         {children}
       </table>
     </div>
@@ -18,7 +18,7 @@ export function Table({ children, className = '' }) {
  */
 export function TableHeader({ children, className = '' }) {
   return (
-    <thead className={`bg-surface-muted dark:bg-gray-800 ${className}`}>
+    <thead className={`bg-surface-muted border-b border-line ${className}`}>
       {children}
     </thead>
   );
@@ -29,7 +29,7 @@ export function TableHeader({ children, className = '' }) {
  */
 export function TableRow({ children, className = '', hover = true }) {
   return (
-    <tr className={`border-b border-line dark:border-gray-700 ${hover ? 'hover:bg-surface-muted dark:hover:bg-gray-800 transition-colors' : ''} ${className}`}>
+    <tr className={`border-b border-line last:border-b-0 ${hover ? 'hover:bg-brand-50/60 dark:hover:bg-brand-400/10 focus-within:bg-brand-50/60 dark:focus-within:bg-brand-400/10 transition-colors' : ''} ${className}`}>
       {children}
     </tr>
   );

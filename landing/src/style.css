@@ -2,15 +2,15 @@
 @import "@fontsource-variable/inter";
 
 @theme {
-  --color-brand: #4f46e5;
-  --color-brand-soft: #c7d2fe;
-  --color-deep: #1e1b4b;
-  --color-night: #13113a;
-  --color-paper: #f6f7fb;
-  --color-ink: #151935;
-  --color-soft: #3d4466;
-  --color-muted: #5d6485;
-  --color-line: #e2e5f0;
+  --color-brand: #563ab6;
+  --color-brand-soft: #d3c9ff;
+  --color-deep: #21173e;
+  --color-night: #171421;
+  --color-paper: #f5f4fa;
+  --color-ink: #211b30;
+  --color-soft: #49415c;
+  --color-muted: #665d7a;
+  --color-line: #e1ddec;
   --color-valid: #047857;
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-receipt: "Courier New", Courier, ui-monospace, monospace;
@@ -21,15 +21,15 @@ body { font-family: var(--font-sans); overflow-x: hidden; -webkit-font-smoothing
 ::selection { background: var(--color-brand); color: #fff; }
 :focus-visible { outline: 3px solid var(--color-brand); outline-offset: 3px; border-radius: 6px; }
 
-.display { font-weight: 800; letter-spacing: -0.045em; line-height: 0.98; text-wrap: balance; }
+.display { font-weight: 750; letter-spacing: -0.05em; line-height: 1.02; text-wrap: balance; }
 .container-x { width: min(1200px, 100% - 2rem); margin-inline: auto; }
 .skip { position: absolute; left: 1rem; top: -4rem; z-index: 70; padding: 0.6rem 1rem; border-radius: 0.6rem; background: #fff; color: var(--color-ink); }
 .skip:focus { top: 1rem; }
 
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.9rem; padding: 0.8rem 1.4rem; border-radius: 999px; font-weight: 650; transition: transform 0.2s, background-color 0.2s, color 0.2s, border-color 0.2s; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.9rem; padding: 0.8rem 1.4rem; border-radius: 0.75rem; font-weight: 650; transition: transform 0.2s, background-color 0.2s, color 0.2s, border-color 0.2s; }
 .btn:hover { transform: translateY(-2px); }
 .btn-primary { background: var(--color-brand); color: #fff; }
-.btn-primary:hover { background: #4338ca; }
+.btn-primary:hover { background: #462c99; }
 .btn-light { background: #fff; color: var(--color-deep); }
 .btn-ghost { border: 1px solid rgb(255 255 255 / 0.4); color: #fff; }
 .btn-ghost:hover { background: #fff; color: var(--color-deep); }
@@ -38,8 +38,8 @@ body { font-family: var(--font-sans); overflow-x: hidden; -webkit-font-smoothing
 /* Navegación: transparente sobre el hero, sólida después */
 .nav { transition: background-color 0.3s, border-color 0.3s, color 0.3s; border-bottom: 1px solid transparent; color: #fff; }
 /* Dentro del hero, cuando pasa por la pantalla blanca del punto de venta */
-.nav.is-glass { background: rgb(19 17 58 / 0.82); backdrop-filter: blur(14px); }
-.nav.is-solid { background: rgb(246 247 251 / 0.9); backdrop-filter: blur(14px); border-color: var(--color-line); color: var(--color-ink); }
+.nav.is-glass { background: rgb(23 20 33 / 0.82); backdrop-filter: blur(14px); }
+.nav.is-solid { background: rgb(245 244 250 / 0.96); backdrop-filter: blur(14px); border-color: var(--color-line); color: var(--color-ink); }
 .nav-links a { opacity: 0.85; }
 .nav-links a:hover { opacity: 1; }
 .menu summary { list-style: none; cursor: pointer; }
@@ -56,14 +56,14 @@ body { font-family: var(--font-sans); overflow-x: hidden; -webkit-font-smoothing
 #receipt3d.is-live { pointer-events: auto; }
 #receipt3d:active { cursor: grabbing; }
 /* Oscurece la foto solo bajo el titular; hero.js la apaga al empezar el scroll */
-.hero-scrim { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgb(19 17 58 / 0.5) 0%, transparent 18%, rgb(19 17 58 / 0.86) 46%, rgb(19 17 58 / 0.96) 100%); }
+.hero-scrim { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgb(23 20 33 / 0.5) 0%, transparent 18%, rgb(23 20 33 / 0.86) 46%, rgb(23 20 33 / 0.96) 100%); }
 @media (min-width: 768px) {
-  .hero-scrim { background: linear-gradient(90deg, rgb(19 17 58 / 0.82) 0%, rgb(19 17 58 / 0.45) 48%, transparent 70%), linear-gradient(180deg, rgb(19 17 58 / 0.5) 0%, transparent 22%, transparent 55%, rgb(19 17 58 / 0.7) 100%); }
+  .hero-scrim { background: linear-gradient(90deg, rgb(23 20 33 / 0.82) 0%, rgb(23 20 33 / 0.45) 48%, transparent 70%), linear-gradient(180deg, rgb(23 20 33 / 0.5) 0%, transparent 22%, transparent 55%, rgb(23 20 33 / 0.7) 100%); }
 }
 .hero-layer { position: absolute; opacity: 0; will-change: opacity, translate; pointer-events: none; }
 .hero-layer.is-on { pointer-events: auto; }
 .hero-progress { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--color-brand-soft); transform-origin: left; transform: scaleX(0); }
-.glass { background: rgb(19 17 58 / 0.92); backdrop-filter: blur(12px); border: 1px solid rgb(255 255 255 / 0.12); border-radius: 1.1rem; color: #fff; }
+.glass { background: rgb(23 20 33 / 0.92); backdrop-filter: blur(12px); border: 1px solid rgb(255 255 255 / 0.12); border-radius: 1.1rem; color: #fff; }
 .step-n { font-family: var(--font-receipt); font-weight: 700; color: var(--color-brand-soft); }
 .text-shadow { text-shadow: 0 2px 24px rgb(0 0 0 / 0.5); }
 
@@ -74,7 +74,7 @@ body { font-family: var(--font-sans); overflow-x: hidden; -webkit-font-smoothing
 
 /* Tarjetas de módulos */
 .persp { perspective: 1200px; }
-.card { background: #fff; border: 1px solid var(--color-line); border-radius: 1.25rem; transform-style: preserve-3d; transition: border-color 0.3s, box-shadow 0.3s; }
+.card { background: #fff; border: 1px solid var(--color-line); border-radius: 0.875rem; transform-style: preserve-3d; transition: border-color 0.3s, box-shadow 0.3s; }
 .card:hover { border-color: var(--color-brand); box-shadow: 0 24px 48px -32px rgb(30 27 75 / 0.45); }
 
 /* Un día en tu negocio: galería horizontal */

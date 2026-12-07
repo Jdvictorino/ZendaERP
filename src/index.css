@@ -6,25 +6,29 @@
 
 /* Tokens de superficie (canales RGB para soportar opacidad: bg-surface/50) */
 :root {
-  --surface: 255 255 255;       /* white */
-  --surface-muted: 248 250 252; /* slate-50 */
-  --line: 229 231 235;          /* gray-200 */
-  --ink: 17 24 39;              /* gray-900 */
-  --ink-soft: 75 85 99;         /* gray-600 */
-  --ink-muted: 107 114 128;     /* gray-500 */
+  color-scheme: light;
+  accent-color: theme('colors.brand.600');
+  --surface: 255 255 255;
+  --surface-muted: 245 244 250;
+  --line: 225 221 236;
+  --ink: 33 27 48;
+  --ink-soft: 73 65 92;
+  --ink-muted: 102 93 122;
 }
 .dark {
-  --surface: 17 24 39;          /* gray-900 */
-  --surface-muted: 15 23 42;    /* slate-900 */
-  --line: 31 41 55;             /* gray-800 */
-  --ink: 243 244 246;           /* gray-100 */
-  --ink-soft: 209 213 219;      /* gray-300 */
-  --ink-muted: 156 163 175;     /* gray-400 */
+  color-scheme: dark;
+  accent-color: theme('colors.brand.300');
+  --surface: 35 31 49;
+  --surface-muted: 23 20 33;
+  --line: 62 53 80;
+  --ink: 246 242 253;
+  --ink-soft: 218 209 232;
+  --ink-muted: 181 169 201;
 }
 
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  background-color: #f8fafc; /* Tailwind's slate-50 */
+  background-color: rgb(var(--surface-muted));
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
@@ -36,33 +40,27 @@ body {
   min-height: 100vh;
 }
 
-.dark body {
-  background-color: #0f172a; /* slate-900 */
-}
-
 /* Tipografía base y compatibilidad modo oscuro */
 @layer base {
   /* color de borde por defecto: token que cambia solo en oscuro */
   *, ::before, ::after { border-color: rgb(var(--line)); }
 
-  body { @apply text-gray-900; }
-  .dark body { @apply text-gray-100; }
+  body { @apply text-ink; }
+  ::selection { @apply bg-brand-200 text-brand-950; }
+  :where(table) { font-variant-numeric: tabular-nums; }
 
   /* Encabezados y tipografías en oscuro */
   h1, h2, h3, h4, h5, h6 { @apply font-bold tracking-tight; }
-  .dark h1, .dark h2, .dark h3, .dark h4, .dark h5, .dark h6 { @apply text-gray-100; }
-  strong { @apply text-gray-900; }
-  .dark strong { @apply text-gray-100; }
-  small { @apply text-gray-500; }
-  .dark small { @apply text-gray-400; }
+  strong { @apply text-ink; }
+  small { @apply text-ink-muted; }
 
   /* Formularios sueltos (fallback cuando no usan .input-base) */
   input, select, textarea { @apply text-gray-900; }
   .dark input, .dark select, .dark textarea { @apply bg-gray-900 text-gray-100 border-gray-700; }
 
   /* Tablas genéricas */
-  .dark table td, .dark table th { @apply border-gray-700; }
-  .dark thead th { @apply bg-gray-800 text-gray-200; }
+  .dark table td, .dark table th { @apply border-line; }
+  .dark thead th { @apply bg-surface-muted text-ink-soft; }
 
   /* Separadores */
   hr { @apply border-gray-200; }
@@ -73,7 +71,7 @@ body {
 /* Estilo único de tarjeta: lo usan <Card> y cualquier contenedor con className="card" */
 @layer components {
   .card {
-    @apply bg-surface rounded-xl border border-line shadow-sm;
+    @apply bg-surface rounded-xl border border-line shadow-card;
   }
 
   .dark .card {
@@ -83,21 +81,21 @@ body {
   /* Cuadrícula de KPIs: las columnas se ajustan al ancho real (p. ej. con el panel de notificaciones abierto) */
   .kpi-grid {
     @apply grid gap-4;
-    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   }
 
   /* Encabezado de página único para todas las vistas */
   .page-title {
-    @apply text-2xl font-bold tracking-tight text-ink leading-tight;
+    @apply text-2xl sm:text-[1.875rem] font-bold tracking-tight text-ink leading-tight;
   }
 
   .page-subtitle {
-    @apply mt-1 text-sm text-ink-muted;
+    @apply mt-1.5 max-w-prose text-sm leading-relaxed text-ink-muted;
   }
 
   /* Estilo único de modales hechos a mano: fondo y panel */
   .modal-backdrop {
-    @apply bg-gray-950/50 backdrop-blur-[2px];
+    @apply bg-night-950/65 backdrop-blur-[2px];
   }
 
   .modal-panel {
@@ -105,7 +103,7 @@ body {
   }
 
   .modal-close {
-    @apply inline-flex w-8 h-8 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-surface-muted transition-colors;
+    @apply inline-flex w-9 h-9 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-surface-muted transition-colors;
   }
 }
 
@@ -128,11 +126,11 @@ body {
 .dark .bg-gray-50\/60 { background-color: rgba(31, 41, 55, 0.60) !important; }
 
 /* Ajustes de enfoque en oscuro: offset acorde al fondo */
-.dark :focus { --tw-ring-offset-color: #0f172a; }
+.dark :focus { --tw-ring-offset-color: rgb(var(--surface-muted)); }
 
 /* Foco visible solo con teclado, en el color de marca (reemplaza el anillo por defecto del navegador) */
 :focus-visible { outline: 2px solid theme('colors.brand.500'); outline-offset: 2px; }
-.dark :focus-visible { outline-color: theme('colors.brand.400'); }
+.dark :focus-visible { outline-color: theme('colors.brand.300'); }
 
 /* Respeta "reducir movimiento" del sistema: sin animaciones de entrada ni escalado al pulsar */
 @media (prefers-reduced-motion: reduce) {
@@ -154,10 +152,14 @@ body {
 /* En @layer para que un ancho puntual (input-base w-24) gane sobre w-full */
 @layer components {
   .input-base {
-    @apply block w-full h-10 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-500 shadow-sm transition-colors focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10 outline-none disabled:bg-gray-50 disabled:text-gray-500 disabled:cursor-not-allowed;
+    @apply block w-full h-10 rounded-lg border border-[#8c819e] bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted transition-colors focus:border-brand-600 focus:ring-2 focus:ring-brand-500/25 disabled:bg-surface-muted disabled:text-ink-muted disabled:cursor-not-allowed;
   }
 
   textarea.input-base { @apply h-auto; }
+
+  .dark .input-base {
+    @apply border-[#766889] bg-surface text-ink focus:border-brand-300 focus:ring-brand-300/25;
+  }
 
   /* Campo con error: se marca con aria-invalid="true" (lo anuncian los lectores de pantalla) */
   .input-base[aria-invalid="true"] {
@@ -168,9 +170,6 @@ body {
     @apply mt-1 text-xs font-medium text-danger-600 dark:text-danger-400;
   }
 
-  .dark .input-base {
-    @apply border-gray-700 bg-gray-900 text-gray-100 placeholder-gray-400 focus:border-brand-400 focus:ring-brand-400/10 disabled:bg-gray-800;
-  }
 }
 
 /* Estado de badges comunes (fallback mínimo) */
@@ -310,12 +309,46 @@ button, a, [role="button"] {
 }
 
 .view-enter {
-  animation: viewFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: viewFadeIn 0.18s ease-out;
+}
+
+@supports (height: 100dvh) {
+  .workspace-layout { height: 100dvh; }
+}
+
+.login-background {
+  background: radial-gradient(ellipse at 18% 15%, theme('colors.brand.100'), transparent 56%), rgb(var(--surface-muted));
+}
+.dark .login-background {
+  background: radial-gradient(ellipse at 18% 15%, theme('colors.brand.900'), transparent 56%), rgb(var(--surface-muted));
+}
+
+.pos-desktop {
+  height: max(32rem, calc(100vh - 9rem));
+  height: max(32rem, calc(100dvh - 9rem));
+}
+
+.staff-page {
+  @apply min-h-screen bg-surface text-ink sm:min-h-0 sm:my-8 sm:rounded-2xl sm:border sm:border-line sm:shadow-card;
+  padding: max(1.25rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+}
+
+.staff-page h1 { @apply text-2xl; }
+.staff-page label { @apply text-sm font-semibold text-ink-soft; }
+
+.ui-button { @apply cursor-pointer active:brightness-90; }
+.ui-button:disabled { @apply cursor-default; }
+
+@media (pointer: coarse) {
+  .ui-button, .modal-close { min-height: 44px; }
+  .modal-close { min-width: 44px; }
+  .input-base:not(textarea) { min-height: 44px; }
 }
 
 /* Impresión (Reportes, Contabilidad, etc.): solo el contenido, sin navegación ni botones */
 @media print {
   aside, header[data-tour="header"], nav, .no-print, button { display: none !important; }
+  :root, .dark { color-scheme: light; --surface: 255 255 255; --surface-muted: 250 250 250; --line: 210 210 210; --ink: 0 0 0; --ink-soft: 40 40 40; --ink-muted: 60 60 60; }
   body, .dark body { background: #fff !important; color: #000 !important; }
   .card, .modal-panel { box-shadow: none !important; border-color: #d1d5db !important; break-inside: avoid; }
   main { padding: 0 !important; margin: 0 !important; }

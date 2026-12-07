@@ -384,9 +384,9 @@ function Totals({ rows, globalDisc, exempt, onSubmit, isSubmitting, submitLabel,
       <TotalRow label="Subtotal" value={fmt(t.gross)} />
       {t.discAmt > 0 && <TotalRow label={`Descuento general (${globalDisc}%)`} value={`−${fmt(t.discAmt)}`} valueClass="text-danger-700 dark:text-danger-400" />}
       <TotalRow label={exempt ? 'ITBIS (exento)' : 'ITBIS'} value={fmt(t.tax)} />
-      <div className="flex justify-between items-baseline mt-3 px-4 py-3 bg-night-900 dark:bg-black/40 dark:ring-1 dark:ring-inset dark:ring-line rounded-xl">
-        <span className="text-sm font-medium text-gray-300">Total</span>
-        <span className="text-2xl font-semibold text-white tabular-nums">{fmt(t.total)}</span>
+      <div className="flex flex-wrap justify-between items-baseline gap-x-3 mt-3 px-4 py-3 bg-brand-950 ring-1 ring-inset ring-brand-500/35 rounded-lg">
+        <span className="text-sm font-semibold text-brand-200">Total</span>
+        <span className="ml-auto text-[1.75rem] leading-tight font-bold tracking-tight text-white tabular-nums">{fmt(t.total)}</span>
       </div>
       <Button size="lg" className="mt-3 w-full" onClick={onSubmit} disabled={rows.length === 0 || isSubmitting}>
         {isSubmitting ? 'Procesando…' : submitLabel}
@@ -872,7 +872,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
 
       {/* Shell — Desktop: 2-panel grid | Mobile: single scroll */}
       {/* Desktop Layout */}
-      <div className="hidden lg:grid grid-rows-[auto_1fr_auto] h-[calc(100vh-8.5rem)] card overflow-hidden text-ink">
+      <div className="pos-desktop hidden lg:grid grid-rows-[auto_1fr_auto] card min-w-0 overflow-hidden text-ink">
         <TopBar badge={isDistributor ? 'Distribuidor' : null}>
             {isDistributor && (
                 <>
@@ -883,8 +883,8 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
             )}
         </TopBar>
 
-        <div className="grid grid-cols-[1fr_320px] overflow-hidden">
-          <div className="flex flex-col p-4 pb-0 bg-surface-muted overflow-hidden">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(19rem,31%)] overflow-hidden">
+          <div className="flex min-w-0 flex-col p-4 pb-0 bg-surface-muted overflow-hidden">
             <HeaderFields idPrefix="pos-d" comprobante={selectedComprobante.value} setComprobante={setComprobante} options={comprobanteOptions} ncfPreview={selectedComprobante.preview} condicion={condicion} setCondicion={setCondicion} terms={terms} deliveryType={deliveryType} setDeliveryType={setDeliveryType} />
             {voucherWarning && <p role="alert" className="mt-2 text-xs text-warning-700 dark:text-warning-400">{voucherWarning}</p>}
             {comprobanteOptions.length === 1 && (
@@ -896,7 +896,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
             <SearchBar productRef={productRefDesktop} onAdd={addProduct} catalog={catalog} barcodeScan={barcodeScan} setBarcodeScan={setBarcodeScan} handleBarcodeScan={handleBarcodeScan} isConnected={isConnected} linkedDeviceName={linkedDeviceName} disconnectDevice={disconnectDevice} initSession={initSession} setShowScannerModal={setShowScannerModal} />
             <DataGrid rows={rows} exempt={exempt} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} onDisc={onDisc} onPrice={onPrice} onDelete={onDelete} onDesc={onDesc} onAddEmpty={() => addProduct(null)} />
           </div>
-          <div className="flex flex-col gap-5 p-5 bg-surface border-l border-line overflow-y-auto custom-scrollbar">
+          <div className="flex flex-col gap-4 p-4 xl:p-5 bg-surface border-l border-line overflow-y-auto custom-scrollbar">
             {/* Cliente */}
             <div className="relative">
               <div className="flex justify-between items-center mb-2">
@@ -937,7 +937,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
       </div>
 
       {/* Mobile Layout — single scrollable column */}
-      <div className="lg:hidden flex flex-col h-full bg-surface text-ink -mx-4 -mt-4">
+      <div className="lg:hidden flex flex-col h-full bg-surface text-ink -mx-4 -mt-5 md:-mx-6 md:-mt-6">
         {/* Mobile TopBar */}
         <TopBar>
           {isDistributor && (
@@ -1008,11 +1008,11 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
         </div>
 
         {/* Sticky bottom total bar */}
-        <div className="sticky bottom-0 left-0 right-0 glass border-t border-line p-3 pb-safe z-30">
+        <div className="sticky bottom-0 left-0 right-0 bg-surface border-t border-line p-3 pb-safe z-30">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-3 text-sm">
               <span className="text-ink-muted">{rows.length} artículo{rows.length !== 1 ? 's' : ''}</span>
-              <span className="text-xl font-semibold text-ink tabular-nums">{fmt(computeTotals(rows, globalDisc, { exempt }).total)}</span>
+              <span className="text-2xl font-bold tracking-tight text-ink tabular-nums">{fmt(computeTotals(rows, globalDisc, { exempt }).total)}</span>
             </div>
           </div>
           <Button size="lg" className="w-full" onClick={handleProcessOrder} disabled={rows.length === 0 || isSubmitting}>

@@ -187,7 +187,7 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
 
     return (
         <div>
-            <div className="flex justify-between items-start mb-8">
+            <div className="flex flex-wrap justify-between items-center gap-4 mb-6 rounded-xl border border-line border-l-4 border-l-brand-600 bg-surface px-4 py-4 sm:px-5">
                 <div>
                     <h2 className="page-title">Dashboard</h2>
                     <p className="page-subtitle">Un resumen de la actividad reciente de tu negocio.</p>
@@ -228,7 +228,7 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
                 />
             </div>
 
-            <div className="kpi-grid mt-4">
+            <div className="kpi-grid mt-4 xl:grid-cols-3">
                 <StatCard 
                     title="Ventas Hoy" 
                     value={formatCurrency(todayRevenue, currency)} 
@@ -270,21 +270,21 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
                     <div className="grid grid-cols-3 gap-3">
                         <button 
                             onClick={() => setView('orders')} 
-                            className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-brand-50 dark:bg-brand-900/20 text-brand-700 dark:text-brand-400 active:scale-90 transition-all"
+                            className="flex flex-col items-center gap-1.5 p-2.5 rounded-lg bg-brand-50 dark:bg-brand-900/20 text-brand-700 dark:text-brand-400 active:brightness-90 transition-colors"
                         >
                             <ShoppingCart size={20} />
                             <span className="text-xs font-bold">Venta</span>
                         </button>
                         {!limited && <button 
                             onClick={() => setView('finance-expenses')} 
-                            className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 active:scale-90 transition-all"
+                            className="flex flex-col items-center gap-1.5 p-2.5 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 active:brightness-90 transition-colors"
                         >
                             <CreditCard size={20} />
                             <span className="text-xs font-bold">Gasto</span>
                         </button>}
                         <button 
                             onClick={() => setView('finance-sales-reports')} 
-                            className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-success-50 dark:bg-success-900/20 text-success-700 dark:text-success-400 active:scale-90 transition-all"
+                            className="flex flex-col items-center gap-1.5 p-2.5 rounded-lg bg-success-50 dark:bg-success-900/20 text-success-700 dark:text-success-400 active:brightness-90 transition-colors"
                         >
                             <BarChartIcon size={20} />
                             <span className="text-xs font-bold">Reporte</span>
@@ -293,7 +293,7 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
                 </div>
             </div>
 
-            <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6 pb-24 lg:pb-8">
+            <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4 pb-8">
                 <div className="card p-6">
                     <div className="flex items-center gap-3 mb-6">
                         <div className="p-2.5 rounded-xl bg-brand-50 dark:bg-brand-900/30">
@@ -304,8 +304,8 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
                     <ul className="space-y-3">
                         {topProducts.length === 0 && <p className="text-sm text-ink-muted dark:text-gray-400 text-center py-4 italic">Sin ventas recientes.</p>}
                         {topProducts.map((product, idx) => (
-                            <li key={product.name} className="flex items-center justify-between p-3 rounded-2xl bg-gray-50/50 dark:bg-gray-800/40 hover:bg-surface-muted dark:hover:bg-gray-800 transition-all group">
-                                <div className="flex items-center gap-3 flex-1">
+                            <li key={product.name} className="flex items-center justify-between min-w-0 gap-2 p-3 rounded-lg bg-surface-muted hover:bg-brand-50 dark:hover:bg-brand-400/10 transition-colors group">
+                                <div className="flex min-w-0 items-center gap-3 flex-1">
                                     <span className="font-bold text-xs w-5 h-5 rounded-full bg-brand-600 text-white flex items-center justify-center shadow-sm shadow-brand-500/30">{idx + 1}</span>
                                     <div>
                                         <p className="font-bold text-sm text-ink dark:text-gray-200">{product.name}</p>
@@ -328,7 +328,7 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
                         {recentMovements.length === 0 && <p className="text-sm text-ink-muted dark:text-gray-400 text-center py-4 italic">Sin movimientos recientes.</p>}
                         {recentMovements.map(mov => (
                             <li key={`${mov.type}-${mov.id || mov.label}`}
-                                className="flex justify-between items-center p-3 rounded-2xl bg-gray-50/50 dark:bg-gray-800/40 hover:bg-surface-muted dark:hover:bg-gray-800 transition-all group active:scale-[0.98]">
+                                className="flex justify-between items-center min-w-0 gap-2 p-3 rounded-lg bg-surface-muted hover:bg-brand-50 dark:hover:bg-brand-400/10 transition-colors group">
                                 <div className="flex-1">
                                     <p className="font-bold text-sm text-ink dark:text-gray-200">{mov.label}</p>
                                     <p className="text-xs font-medium text-ink-muted">{mov.date.toLocaleDateString()} • {mov.date.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}</p>

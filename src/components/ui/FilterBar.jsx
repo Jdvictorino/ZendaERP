@@ -7,12 +7,12 @@ import { Search, X } from 'lucide-react';
  */
 export default function FilterBar({ children, count, total, noun = 'registros', active = false, onClear, className = '' }) {
   return (
-    <section aria-label="Filtros" className={`card p-4 flex flex-wrap items-end gap-3 ${className}`}>
+    <section aria-label="Filtros" className={`card p-3 sm:p-4 flex flex-wrap items-end gap-3 ${className}`}>
       {children}
       {(count !== undefined || (active && onClear)) && (
-        <div className="ml-auto h-10 flex items-center gap-3">
+        <div className="ml-auto min-h-10 flex flex-wrap items-center justify-end gap-3">
           {active && onClear && (
-            <button type="button" onClick={onClear} className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300 focus:outline-none focus-visible:underline">
+            <button type="button" onClick={onClear} className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300 focus-visible:underline">
               <X size={14} /> Limpiar
             </button>
           )}
@@ -32,7 +32,7 @@ export function FilterField({ label, children, className = 'w-full sm:w-48' }) {
   const id = useId();
   return (
     <div className={className}>
-      <label htmlFor={id} className="block text-xs font-medium text-ink-muted mb-1">{label}</label>
+      <label htmlFor={id} className="block text-xs font-semibold text-ink-soft mb-1.5">{label}</label>
       {React.cloneElement(React.Children.only(children), { id })}
     </div>
   );
@@ -43,7 +43,7 @@ export function SearchField({ value, onChange, placeholder, label = 'Buscar', cl
   const id = useId();
   return (
     <div className={className}>
-      <label htmlFor={id} className="block text-xs font-medium text-ink-muted mb-1">{label}</label>
+      <label htmlFor={id} className="block text-xs font-semibold text-ink-soft mb-1.5">{label}</label>
       <div className="relative">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" aria-hidden="true" />
         <input id={id} type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="input-base pl-9" />

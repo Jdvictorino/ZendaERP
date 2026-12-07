@@ -14,17 +14,17 @@ module.exports = {
       },
       colors: {
         brand: {
-          50: '#eef2ff',
-          100: '#e0e7ff',
-          200: '#c7d2fe',
-          300: '#a5b4fc',
-          400: '#818cf8',
-          500: '#6366f1',
-          600: '#4f46e5',
-          700: '#4338ca',
-          800: '#3730a3',
-          900: '#312e81',
-          950: '#1e1b4b',
+          50: '#f0eeff',
+          100: '#e7e2ff',
+          200: '#d3c9ff',
+          300: '#b8a8fa',
+          400: '#a18bed',
+          500: '#6951cf',
+          600: '#563ab6',
+          700: '#462c99',
+          800: '#39267a',
+          900: '#30215f',
+          950: '#21173e',
         },
         // Colores semánticos: usar estos en vez de green/emerald/amber/red directos
         success: colors.emerald,
@@ -43,8 +43,8 @@ module.exports = {
         },
         // Fondos oscuros de marca (Sidebar, Login)
         night: {
-          900: '#0f172a',
-          950: '#0a0f1e',
+          900: '#1d1a2a',
+          950: '#171421',
         },
         accent: {
           500: '#8b5cf6',
@@ -52,12 +52,12 @@ module.exports = {
         }
       },
       boxShadow: {
-        soft: '0 1px 2px rgba(0,0,0,0.04), 0 4px 12px rgba(0,0,0,0.06)',
-        card: '0 2px 10px rgba(0,0,0,0.06)'
+        soft: '0 1px 2px rgb(33 23 62 / 0.06), 0 6px 18px -12px rgb(33 23 62 / 0.24)',
+        card: '0 1px 2px rgb(33 23 62 / 0.05)'
       },
       borderRadius: {
-        xl: '0.9rem',
-        '2xl': '1.25rem',
+        xl: '0.75rem',
+        '2xl': '1rem',
         '3xl': '1.75rem'
       }
     },

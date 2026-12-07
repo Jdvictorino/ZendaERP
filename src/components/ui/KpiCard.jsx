@@ -19,16 +19,16 @@ export default function KpiCard({ label, value, icon: Icon, tone = 'brand', hint
     <Tag
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={`card p-5 text-left w-full flex flex-col ${onClick ? 'hover:border-brand-300 dark:hover:border-brand-700 transition-colors' : ''} ${className}`}
+      className={`card min-h-[7.25rem] p-4 sm:p-5 text-left w-full flex flex-col ${onClick ? 'hover:border-brand-300 dark:hover:border-brand-700 transition-colors' : ''} ${className}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-ink-muted line-clamp-2">{label}</p>
+          <p className="text-sm font-semibold text-ink-muted line-clamp-2">{label}</p>
           {/* Un monto nunca se trunca ni se parte; .kpi-grid garantiza el ancho mínimo */}
-          <p className="mt-1 text-2xl font-semibold text-ink tabular-nums whitespace-nowrap">{value}</p>
+          <p className="mt-2 text-[1.375rem] font-semibold leading-tight tracking-tight text-ink tabular-nums whitespace-nowrap">{value}</p>
         </div>
         {Icon && (
-          <div className={`w-10 h-10 shrink-0 rounded-lg flex items-center justify-center ${tones[tone] || tones.brand}`}>
+          <div className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center ${tones[tone] || tones.brand}`}>
             <Icon size={20} />
           </div>
         )}

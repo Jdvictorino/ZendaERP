@@ -535,9 +535,9 @@ export default function App() {
 
     if (!isAuthReady) {
         return (
-            <div className="flex flex-col items-center justify-center h-screen bg-gradient-to-br from-slate-50 via-brand-50/30 to-slate-100 dark:from-night-950 dark:via-night-900 dark:to-night-950">
+            <div className="login-background flex flex-col items-center justify-center h-screen">
                 <div className="animate-slideUp flex flex-col items-center">
-                    <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="w-20 h-20 rounded-3xl shadow-2xl shadow-brand-500/30 mb-6" />
+                    <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="w-16 h-16 rounded-xl mb-5" />
                     <h1 className="text-2xl font-extrabold text-ink dark:text-white tracking-tight">Zenda ERP</h1>
                     <div className="mt-6 w-8 h-1 rounded-full bg-brand-500/30 overflow-hidden">
                         <div className="h-full w-1/2 bg-brand-500 rounded-full animate-pulse" />
@@ -572,9 +572,9 @@ export default function App() {
     if (user.role === 'barber') return <BarberDesktopNotice onLogout={handleLogout} />;
 
     return (
-        <div className="flex h-screen bg-surface-muted dark:bg-night-900 font-sans overflow-hidden">
+        <div className="workspace-layout flex h-screen bg-surface-muted font-sans overflow-hidden">
             <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} />
-            <main className="flex-1 flex flex-col overflow-hidden relative">
+            <main className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
                 <Header 
                     user={user} 
                     isMasterUser={isMasterUser} 
@@ -587,8 +587,8 @@ export default function App() {
                     currentView={view}
                     onNavigate={setViewWithGuard}
                 />
-                <div className="flex-1 overflow-x-hidden overflow-y-auto bg-surface-muted dark:bg-night-900 p-4 md:p-8 pb-24 lg:pb-8 custom-scrollbar">
-                    <div key={view} className="view-enter">
+                <div className="flex-1 overflow-x-hidden overflow-y-auto bg-surface-muted px-4 pt-5 pb-24 md:px-6 md:pt-6 lg:pb-6 xl:px-8 custom-scrollbar">
+                    <div key={view} className="view-enter mx-auto w-full max-w-[100rem]">
                         {renderView()}
                     </div>
                 </div>
