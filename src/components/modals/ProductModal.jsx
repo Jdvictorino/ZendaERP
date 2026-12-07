@@ -134,20 +134,27 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
         setIsLoading(true);
         try {
             const { id, ...dataToSave } = formData;
+            const byId = Object.fromEntries(products.map((p) => [p.id, p]));
+            const badQuantity = () => kitComponents.find((r) => quantityError({ quantity: r.quantity, allowFractions: !!byId[r.componentId]?.allowFractions }));
+            // Igual que los empaques: solo se reescriben los precios por categoría si se tocaron.
+            const priceRows = () => (categoryPricesTouched ? {
+                categoryPrices: categoryPrices.filter(r => isCompletePriceRow(r, packagings)).map(({ category, packagingId, minQuantity, price }) => ({
+                    category, packagingId: packagingId || null, minQuantity: Number(minQuantity), price: Number(price),
+                })),
+            } : {});
             if (isService) {
                 const d = Number(durationMinutes);
                 if (!Number.isInteger(d) || d < 5 || d > 600) { setDurationError('La duración va de 5 a 600 minutos'); return; }
                 setDurationError('');
+                if (badQuantity()) { toast.error('Revisa las cantidades de los materiales.'); return; }
                 delete dataToSave.stock;
-                await onSave({ ...dataToSave, isService: true, durationMinutes: d, allowFractions: false,
+                await onSave({ ...dataToSave, isService: true, durationMinutes: d, allowFractions: false, ...priceRows(),
                     components: kitComponents.map(({ componentId, quantity }) => ({ componentId, quantity: Number(quantity) })) });
                 return;
             }
             if (isKit) {
-                const byId = Object.fromEntries(products.map((p) => [p.id, p]));
                 if (kitComponents.length === 0) { toast.error('Agrega al menos un componente al kit.'); return; }
-                const bad = kitComponents.find((r) => quantityError({ quantity: r.quantity, allowFractions: !!byId[r.componentId]?.allowFractions }));
-                if (bad) { toast.error('Revisa las cantidades de los componentes.'); return; }
+                if (badQuantity()) { toast.error('Revisa las cantidades de los componentes.'); return; }
             }
             // En edición la existencia no se toca aquí (se cambia con Ajustar stock, por almacén).
             if (product?.id) delete dataToSave.stock;
@@ -172,13 +179,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                 if (!product?.id) dataToSave.stock = 0; // un kit nuevo no lleva existencia propia
                 dataToSave.components = kitComponents.map(({ componentId, quantity }) => ({ componentId, quantity: Number(quantity) }));
             }
-            // Igual que los empaques: solo se reescriben los precios por categoría si se tocaron.
-            if (categoryPricesTouched) {
-                dataToSave.categoryPrices = categoryPrices.filter(r => isCompletePriceRow(r, packagings)).map(({ category, packagingId, minQuantity, price }) => ({
-                    category, packagingId: packagingId || null, minQuantity: Number(minQuantity), price: Number(price),
-                }));
-            }
-            await onSave(dataToSave);
+            await onSave({ ...dataToSave, ...priceRows() });
         } finally {
             setIsLoading(false);
         }
@@ -320,6 +321,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                                     onChange={(e) => setIsService(e.target.checked)} />
                                 Es un servicio
                             </label>
+                            {isService && !!product?.id && !product.isService && Number(formData.stock) > 0 && <p role="alert" className="text-sm text-danger-600 mt-1">Este producto tiene existencia; déjala en 0 (ajuste de inventario) para convertirlo en servicio.</p>}
                             {isService && <div className="mt-2 space-y-3">
                                 <div>
                                     <label htmlFor="durationMinutes" className="block text-ink-soft mb-1">Duración (minutos)</label>

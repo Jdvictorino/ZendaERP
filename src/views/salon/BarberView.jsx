@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { auth, salon, shifts } from '../../api/client.js';
+import useApproval from '../../hooks/useApproval.js';
 
 const BTN = 'w-full min-h-[44px] rounded-lg px-4 py-2 font-medium bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-60';
 const INPUT = 'w-full min-h-[44px] rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3';
@@ -34,14 +35,16 @@ export const LoginForm = ({ onDone, notice }) => {
     );
 };
 
-// Salida: si hay turno propio abierto cuenta el efectivo, lo cierra y vuelve a marcar la salida
-export const CheckOut = ({ label = 'Salir', shiftId: knownShift, onDone }) => {
+// Salida: si hay turno propio abierto cuenta el efectivo, lo cierra y vuelve a marcar la salida.
+// checkOut={false}: solo cierra el turno (la presencia ya se cerró).
+export const CheckOut = ({ label = 'Salir', shiftId: knownShift, onDone, checkOut = true }) => {
     const [shiftId, setShiftId] = useState(knownShift || null);
     const [counting, setCounting] = useState(false);
     const [amount, setAmount] = useState('');
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const [closed, setClosed] = useState(false); // el cierre ya se hizo: un reintento solo marca la salida
+    const { withApproval, approvalModal } = useApproval(); // fuera de la tolerancia el servidor pide el PIN de un gerente
 
     const run = async (fn) => {
         setBusy(true); setError('');
@@ -55,8 +58,11 @@ export const CheckOut = ({ label = 'Salir', shiftId: knownShift, onDone }) => {
         const closingAmount = Number(amount);
         if (amount === '' || !(closingAmount >= 0)) return setError('Escribe el efectivo contado');
         run(async () => {
-            if (!closed) { await shifts.close(shiftId, closingAmount); setClosed(true); }
-            await salon.checkOut();
+            if (!closed) {
+                await withApproval('shift_close_tolerance', (token) => shifts.close(shiftId, closingAmount, undefined, token));
+                setClosed(true);
+            }
+            if (checkOut) await salon.checkOut();
         });
     };
 
@@ -67,7 +73,8 @@ export const CheckOut = ({ label = 'Salir', shiftId: knownShift, onDone }) => {
                 <input type="number" inputMode="decimal" min="0" step="0.01" className={INPUT} value={amount} onChange={(e) => setAmount(e.target.value)} />
             </label>
             <ErrorText>{error}</ErrorText>
-            <button type="submit" className={BTN} disabled={busy}>Cerrar turno y salir</button>
+            <button type="submit" className={BTN} disabled={busy}>{checkOut ? 'Cerrar turno y salir' : 'Cerrar turno'}</button>
+            {approvalModal}
         </form>
     );
 };
@@ -83,7 +90,9 @@ const BarberView = () => {
     if (error) return <div className={PAGE}><ErrorText>{error}</ErrorText></div>;
     if (!me) return <div className={PAGE}><p>Cargando…</p></div>;
 
-    const name = auth.getCurrentUser()?.name;
+    const u = auth.getCurrentUser();
+    const name = `${u?.firstName || ''} ${u?.lastName || ''}`.trim();
+    const logout = async () => { await auth.logout(); setMe(null); setAuthed(false); };
     const since = me.present && new Date(me.presence.checkInAt).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' });
     return (
         <div className={PAGE}>
@@ -96,7 +105,14 @@ const BarberView = () => {
                     <p className="text-gray-600 dark:text-gray-400">Tu fila aparecerá aquí</p>
                     <CheckOut shiftId={me.shift?.id} onDone={load} />
                 </>
-            ) : <p>No has marcado tu entrada. Escanea el código QR de tu estación</p>}
+            ) : <>
+                <p>No has marcado tu entrada. Escanea el código QR de tu estación</p>
+                {me.shift && <>
+                    <p role="alert">Tu turno de caja sigue abierto; pide a un gerente que lo cierre o ciérralo aquí</p>
+                    <CheckOut label="Cerrar turno" shiftId={me.shift.id} checkOut={false} onDone={load} />
+                </>}
+            </>}
+            <button type="button" onClick={logout} className="w-full min-h-[44px] rounded-lg border border-gray-300 dark:border-gray-600 px-4">Cerrar sesión</button>
         </div>
     );
 };

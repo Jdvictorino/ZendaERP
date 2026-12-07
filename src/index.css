@@ -319,4 +319,8 @@ button, a, [role="button"] {
   body, .dark body { background: #fff !important; color: #000 !important; }
   .card, .modal-panel { box-shadow: none !important; border-color: #d1d5db !important; break-inside: avoid; }
   main { padding: 0 !important; margin: 0 !important; }
+  /* "Imprimir" del QR de entrada (SalonSettings): solo esa tarjeta */
+  body.printing-qr * { visibility: hidden !important; }
+  body.printing-qr [data-print-qr="active"], body.printing-qr [data-print-qr="active"] * { visibility: visible !important; }
+  body.printing-qr [data-print-qr="active"] { position: absolute; left: 0; top: 0; border: 0; }
 }

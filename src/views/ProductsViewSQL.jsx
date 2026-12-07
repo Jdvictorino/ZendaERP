@@ -382,7 +382,7 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser, currentRole }) => {
                                             <td className="px-4 py-3 text-sm text-ink-muted dark:text-gray-400">{product.code || product.barcode}</td>
                                             <td className="px-4 py-3 text-right text-sm font-medium dark:text-gray-100">{formatCurrency(product.salePrice || 0, currency)}<div className="text-xs font-normal text-ink-muted">{productRate(product) > 0 ? `Con ITBIS: ${formatCurrency(round2((product.salePrice || 0) * (1 + productRate(product) / 100)), currency)}` : 'Exento'}</div></td>
                                             <td className="px-4 py-3 text-right">
-                                                {product.isService ? <span className="text-ink-muted" aria-label="Sin existencia">—</span> : <span className={badgeClass(Number(shownStock(product)) <= (product.isKit ? 0 : Number(product.minStock || 0)) ? 'danger' : 'success')}>
+                                                {product.isService ? <span className="text-ink-muted" aria-label="No lleva existencia">—</span> : <span className={badgeClass(Number(shownStock(product)) <= (product.isKit ? 0 : Number(product.minStock || 0)) ? 'danger' : 'success')}>
                                                     {formatQty(shownStock(product) || 0, product.allowFractions ? unitOf(product.unit).abbr : '')}
                                                 </span>}
                                             </td>

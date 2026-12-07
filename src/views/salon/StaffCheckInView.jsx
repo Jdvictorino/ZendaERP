@@ -2,9 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { auth, salon } from '../../api/client.js';
 import { PAGE, ErrorText, LoginForm, CheckOut } from './BarberView.jsx';
 
-const KEY = 'staffCheckInToken';
-
-// Solo la URL manda: un token viejo en localStorage no se usa si la URL no trae uno
+// Solo la URL manda: tras entrar la página sigue en la misma URL, así que el token no se guarda aparte
 const readToken = () => {
     const raw = window.location.pathname.slice('/entrada'.length).replace(/^\//, '');
     try { return { token: decodeURIComponent(raw) }; } catch { return { token: '', bad: true }; }
@@ -17,14 +15,10 @@ const StaffCheckInView = () => {
     const [left, setLeft] = useState(false);
 
     useEffect(() => {
-        if (token) localStorage.setItem(KEY, token);
-    }, [token]);
-
-    useEffect(() => {
         if (!authed || !token) return;
         salon.checkIn(token)
-            .then((r) => { localStorage.removeItem(KEY); setResult({ branch: r.branch }); })
-            .catch((e) => { localStorage.removeItem(KEY); setResult({ error: e.message, status: e.status }); });
+            .then((r) => setResult({ branch: r.branch }))
+            .catch((e) => setResult({ error: e.message, status: e.status }));
     }, [authed, token]);
 
     if (bad) return <div className={PAGE}><ErrorText>Código no válido</ErrorText></div>;
@@ -34,7 +28,10 @@ const StaffCheckInView = () => {
     if (!result) return <div className={PAGE}><p>Marcando entrada…</p></div>;
     return (
         <div className={PAGE}>
-            {result.branch ? <p className="text-lg font-semibold">Entrada marcada en {result.branch.name}</p> : <ErrorText>{result.error}</ErrorText>}
+            {result.branch ? <>
+                <p className="text-lg font-semibold">Entrada marcada en {result.branch.name}</p>
+                <a href="/barbero" className="w-full min-h-[44px] rounded-lg px-4 py-2 font-medium bg-brand-600 text-white hover:bg-brand-700 flex items-center justify-center">Ir a mi página</a>
+            </> : <ErrorText>{result.error}</ErrorText>}
             {result.status === 409 && <CheckOut label="Marcar salida" onDone={() => setLeft(true)} />}
         </div>
     );

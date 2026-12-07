@@ -1,5 +1,5 @@
 // Servicios y turnos: activar el módulo de salón, turno propio de los barberos, QR de entrada y quién está presente
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import QRCode from 'react-qr-code';
 import { Save } from 'lucide-react';
@@ -29,6 +29,15 @@ const Toggle = ({ label, checked, onChange, disabled, hint }) => (
 
 const BranchQr = ({ branch, canEdit, onNewToken }) => {
     const [busy, setBusy] = useState(false);
+    const card = useRef(null);
+    // Solo se imprime esta tarjeta: la regla de index.css oculta lo demás mientras body lleva printing-qr
+    const print = () => {
+        const done = () => { document.body.classList.remove('printing-qr'); card.current?.setAttribute('data-print-qr', ''); };
+        document.body.classList.add('printing-qr');
+        card.current.setAttribute('data-print-qr', 'active');
+        window.addEventListener('afterprint', done, { once: true });
+        window.print();
+    };
     const regenerate = async () => {
         if (!(await confirmDialog('El código impreso dejará de servir. ¿Generar otro?', { title: 'Generar otro código', confirmText: 'Generar otro código' }))) return;
         setBusy(true);
@@ -36,12 +45,13 @@ const BranchQr = ({ branch, canEdit, onNewToken }) => {
         catch (e) { toast.error(e?.message || 'No se pudo generar el código.'); } finally { setBusy(false); }
     };
     return (
-        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 p-4 dark:border-slate-800" data-print-qr>
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 p-4 dark:border-slate-800" data-print-qr="" ref={card}>
             <div className="rounded-lg bg-white p-2"><QRCode value={`${webBase()}/entrada/${branch.staffQrToken}`} size={112} /></div>
             <div className="space-y-2">
                 <p className="font-medium text-slate-900 dark:text-slate-100">{branch.name}</p>
+                <p className="hidden print:block">Escanea para marcar tu entrada</p>
                 <div className="flex flex-wrap gap-2 print:hidden">
-                    <Button variant="secondary" onClick={() => window.print()}>Imprimir</Button>
+                    <Button variant="secondary" onClick={print}>Imprimir</Button>
                     {canEdit && <Button variant="secondary" disabled={busy} onClick={regenerate}>Generar otro código</Button>}
                 </div>
             </div>
@@ -49,7 +59,8 @@ const BranchQr = ({ branch, canEdit, onNewToken }) => {
     );
 };
 
-const SalonSettings = ({ profile, canEdit, onSaved, setDirty }) => {
+// canEdit: administrador (ajustes y "Generar otro código"). canClosePresence: administrador o gerente, como el servidor.
+const SalonSettings = ({ profile, canEdit, canClosePresence, onSaved, setDirty }) => {
     const [formData, setFormData, markSaved] = useDraft(profile, pick, setDirty);
     const [touchedOwn, setTouchedOwn] = useState(false); // el servidor solo guarda barberOwnShift si cambia
     const [branches, setBranches] = useState([]);
@@ -70,7 +81,7 @@ const SalonSettings = ({ profile, canEdit, onSaved, setDirty }) => {
     );
     const newToken = (id, staffQrToken) => setBranches((bs) => bs.map((b) => (b.id === id ? { ...b, staffQrToken } : b)));
     const closePresence = async (p) => {
-        if (!(await confirmDialog('Se marcará su salida ahora. Su turno de caja no se cierra aquí. ¿Cerrar la presencia?', { title: 'Cerrar presencia', confirmText: 'Cerrar presencia' }))) return;
+        if (!(await confirmDialog('Se marcará su salida ahora. Si tiene su turno de caja abierto, ciérralo en Turnos de caja. ¿Cerrar la presencia?', { title: 'Cerrar presencia', confirmText: 'Cerrar presencia' }))) return;
         try { await salon.closePresence(p.id); setPresent((l) => l.filter((x) => x.id !== p.id)); } catch (e) { toast.error(e?.message || 'No se pudo cerrar la presencia.'); }
     };
 
@@ -97,7 +108,7 @@ const SalonSettings = ({ profile, canEdit, onSaved, setDirty }) => {
                             {present.map((p) => (
                                 <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
                                     <span className="text-sm text-slate-800 dark:text-slate-200">{`${p.user?.firstName || ''} ${p.user?.lastName || ''}`.trim()} · {p.branch?.name}</span>
-                                    {canEdit && <Button variant="secondary" onClick={() => closePresence(p)}>Cerrar presencia</Button>}
+                                    {canClosePresence && <Button variant="secondary" onClick={() => closePresence(p)}>Cerrar presencia</Button>}
                                 </div>
                             ))}
                         </section>

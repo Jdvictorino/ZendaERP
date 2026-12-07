@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import QRCode from 'react-qr-code';
 import { XCircle, Smartphone, Info } from 'lucide-react';
 import { useScanner } from '../../context/ScannerContext.jsx';
+import { webBase } from '../../utils/webBase.js';
 
 const ScannerLinkModal = ({ onClose }) => {
     const { scannerSessionId, isConnected, linkedDeviceName } = useScanner();
@@ -9,9 +10,7 @@ const ScannerLinkModal = ({ onClose }) => {
 
     useEffect(() => {
         if (!scannerSessionId) return;
-        // La app de escritorio corre desde file://, que el celular no puede abrir: se usa el sitio web, que sirve la misma página
-        const base = window.location.protocol.startsWith('http') ? window.location.origin : (import.meta.env.VITE_WEB_URL || 'https://admin.zendaerp.online');
-        const url = `${base}/mobile-scanner?sessionId=${encodeURIComponent(scannerSessionId)}`;
+        const url = `${webBase()}/mobile-scanner?sessionId=${encodeURIComponent(scannerSessionId)}`;
         setScannerUrl(url);
     }, [scannerSessionId]);
 

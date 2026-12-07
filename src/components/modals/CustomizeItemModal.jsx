@@ -28,7 +28,8 @@ const CustomizeItemModal = ({ productData, onClose, onSave, companyProfile }) =>
     const displayPrice = selectedVariant
         ? (Number(selectedVariant.salePrice) > 0 ? Number(selectedVariant.salePrice) : Number(product.salePrice) + Number(selectedVariant.priceAdjustment || 0))
         : product.salePrice;
-    const maxStock = selectedVariant ? selectedVariant.stock : product.stock;
+    // Un servicio no lleva existencia (stock null): no hay tope
+    const maxStock = product.isService ? Infinity : selectedVariant ? selectedVariant.stock : product.stock;
 
     const fileToDataUrl = (file) => new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -100,8 +101,8 @@ const CustomizeItemModal = ({ productData, onClose, onSave, companyProfile }) =>
                 )}
 
                 <div className="mb-4">
-                    <label className="block text-ink-soft mb-1">Cantidad (Disponibles: {maxStock})</label>
-                    <input type="number" value={quantity} onChange={e => setQuantity(e.target.value)} className="input-base" min="1" max={maxStock} required />
+                    <label htmlFor="customize-qty" className="block text-ink-soft mb-1">Cantidad{product.isService ? '' : ` (Disponibles: ${maxStock})`}</label>
+                    <input id="customize-qty" type="number" value={quantity} onChange={e => setQuantity(e.target.value)} className="input-base" min="1" max={product.isService ? undefined : maxStock} required />
                 </div>
                 <div className="mb-4">
                     <label className="block text-ink-soft mb-1">Notas de Personalización</label>

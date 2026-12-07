@@ -22,6 +22,7 @@ import useUnsavedGuard from '../hooks/useUnsavedGuard.js';
 // Pestañas con permisos propios (no dependen de ser administrador)
 const OWN_PERMISSIONS = ['ecf', 'almacenes'];
 
+// canManageWarehouses: administrador o gerente; también deja cerrar presencias en Servicios y turnos
 const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, canImportPrices = false, canManageWarehouses = false }) => {
     const [activeTab, setActiveTab] = useState('preferencias');
     const profile = companyProfile || {};
@@ -128,7 +129,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     {activeTab === 'caja' && <RegistersTab {...tabProps} />}
                     {activeTab === 'impresora' && <PrinterTab {...tabProps} />}
                     {activeTab === 'pedidos' && <OrderModeTab {...tabProps} />}
-                    {activeTab === 'salon' && <SalonSettings {...tabProps} />}
+                    {activeTab === 'salon' && <SalonSettings {...tabProps} canClosePresence={canManageWarehouses} />}
                     {activeTab === 'clientes' && <CustomerPricingTab {...tabProps} canImportPrices={canImportPrices} />}
                     {activeTab === 'plazos' && <PaymentTermsTab {...legacyProps} />}
                     {activeTab === 'recordatorios' && <RemindersTab {...legacyProps} />}

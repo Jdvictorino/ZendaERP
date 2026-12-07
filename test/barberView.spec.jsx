@@ -6,12 +6,13 @@ vi.mock('../src/api/client.js', async (importOriginal) => {
     const actual = await importOriginal();
     return {
         ...actual,
-        auth: { ...actual.auth, login: vi.fn(), isAuthenticated: vi.fn(), getCurrentUser: vi.fn() },
+        auth: { ...actual.auth, login: vi.fn(), isAuthenticated: vi.fn(), getCurrentUser: vi.fn(), getProfile: vi.fn(), logout: vi.fn(), approve: vi.fn() },
+        settings: { ...actual.settings, get: vi.fn() },
         salon: { me: vi.fn(), checkIn: vi.fn(), checkOut: vi.fn() },
         shifts: { ...actual.shifts, close: vi.fn() },
     };
 });
-import { auth, salon, shifts } from '../src/api/client.js';
+import { auth, salon, shifts, settings } from '../src/api/client.js';
 import App from '../src/App.jsx';
 import BarberView from '../src/views/salon/BarberView.jsx';
 import StaffCheckInView from '../src/views/salon/StaffCheckInView.jsx';
@@ -22,7 +23,7 @@ const present = (shift = null) => ({
     shift, branch: { id: 'b1', name: 'Sucursal Centro' }, ownShift: !!shift,
 });
 const setPath = (pathname, hostname = 'app.zendaerp.online') => {
-    Object.defineProperty(window, 'location', { value: { pathname, hostname, search: '', href: '' }, writable: true, configurable: true });
+    Object.defineProperty(window, 'location', { value: { pathname, hostname, protocol: 'https:', origin: `https://${hostname}`, search: '', href: '' }, writable: true, configurable: true });
 };
 const err = (message, status, data = {}) => Object.assign(new Error(message), { status, data: { error: message, ...data } });
 
@@ -32,7 +33,8 @@ beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     auth.isAuthenticated.mockReturnValue(true);
-    auth.getCurrentUser.mockReturnValue({ id: 'u1', name: 'Pedro' });
+    // La forma que guarda el login (sanitizeUser): firstName y lastName, sin name
+    auth.getCurrentUser.mockReturnValue({ id: 'u1', firstName: 'Pedro', lastName: 'Pérez', role: 'barber' });
     setPath('/barbero');
 });
 
@@ -42,6 +44,17 @@ describe('App', () => {
         setPath('/barbero', 'admin.zendaerp.online');
         render(<App />);
         expect(await screen.findByLabelText('Correo')).toBeTruthy();
+    });
+
+    it('en escritorio un barbero solo ve el aviso de usar el celular', async () => {
+        setPath('/');
+        auth.getProfile.mockResolvedValue({ user: { id: 'u1', firstName: 'Pedro', lastName: 'Pérez', role: 'barber' } });
+        settings.get.mockResolvedValue({});
+        render(<App />);
+        expect(await screen.findByText(/Usa tu celular: abre .*\/barbero/)).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Cerrar sesión' })).toBeTruthy();
+        expect(screen.queryByRole('navigation')).toBeNull();
+        expect(document.querySelector('aside')).toBeNull();
     });
 });
 
@@ -69,6 +82,7 @@ describe('BarberView', () => {
         salon.checkOut.mockResolvedValue({});
         render(<BarberView />);
         expect(await screen.findByText('Sucursal Centro')).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Pedro Pérez' })).toBeTruthy();
         expect(screen.getByText('Tu fila aparecerá aquí')).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: 'Salir' }));
         await waitFor(() => expect(salon.checkOut).toHaveBeenCalled());
@@ -84,7 +98,7 @@ describe('BarberView', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Salir' }));
         fireEvent.change(await screen.findByLabelText('Efectivo contado'), { target: { value: '1500' } });
         fireEvent.click(screen.getByRole('button', { name: 'Cerrar turno y salir' }));
-        await waitFor(() => expect(shifts.close).toHaveBeenCalledWith('s1', 1500));
+        await waitFor(() => expect(shifts.close).toHaveBeenCalledWith('s1', 1500, undefined, undefined));
         await waitFor(() => expect(salon.checkOut).toHaveBeenCalled());
         expect(await screen.findByText(/No has marcado tu entrada/)).toBeTruthy();
     });
@@ -118,6 +132,42 @@ describe('BarberView: fallos', () => {
         expect(shifts.close).toHaveBeenCalledTimes(1);
     });
 
+    it('fuera de la tolerancia pide el PIN de un gerente y repite el cierre con su autorización', async () => {
+        salon.me.mockResolvedValueOnce(present({ id: 's1' })).mockResolvedValue(absent);
+        shifts.close.mockRejectedValueOnce(err('Se requiere autorización', 403, { code: 'APPROVAL_REQUIRED', action: 'shift_close_tolerance' })).mockResolvedValue({});
+        auth.approve.mockResolvedValue({ approvalToken: 'tok' });
+        salon.checkOut.mockResolvedValue({});
+        render(<BarberView />);
+        await fillAndExit('10');
+        fireEvent.change(await screen.findByLabelText('PIN'), { target: { value: '1234' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Autorizar' }));
+        await waitFor(() => expect(shifts.close).toHaveBeenLastCalledWith('s1', 10, undefined, 'tok'));
+        expect(auth.approve).toHaveBeenCalledWith('1234', 'shift_close_tolerance');
+        await waitFor(() => expect(salon.checkOut).toHaveBeenCalled());
+    });
+
+    it('presencia cerrada con el turno abierto: avisa y deja cerrarlo sin marcar salida', async () => {
+        salon.me.mockResolvedValueOnce({ ...absent, shift: { id: 's1' } }).mockResolvedValue(absent);
+        shifts.close.mockResolvedValue({});
+        render(<BarberView />);
+        expect(await screen.findByText('Tu turno de caja sigue abierto; pide a un gerente que lo cierre o ciérralo aquí')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Cerrar turno' }));
+        fireEvent.change(await screen.findByLabelText('Efectivo contado'), { target: { value: '0' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Cerrar turno' }));
+        await waitFor(() => expect(shifts.close).toHaveBeenCalledWith('s1', 0, undefined, undefined));
+        await waitFor(() => expect(screen.queryByText(/Tu turno de caja sigue abierto/)).toBeNull());
+        expect(salon.checkOut).not.toHaveBeenCalled();
+    });
+
+    it('Cerrar sesión vuelve al formulario de entrada', async () => {
+        salon.me.mockResolvedValue(absent);
+        auth.logout.mockResolvedValue();
+        render(<BarberView />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Cerrar sesión' }));
+        await waitFor(() => expect(auth.logout).toHaveBeenCalled());
+        expect(await screen.findByLabelText('Correo')).toBeTruthy();
+    });
+
     it('un login fallido muestra el mensaje', async () => {
         auth.isAuthenticated.mockReturnValue(false);
         auth.login.mockRejectedValue(err('Credenciales inválidas', 401));
@@ -141,6 +191,7 @@ describe('StaffCheckInView', () => {
         render(<StaffCheckInView />);
         expect(await screen.findByText('Entrada marcada en Sucursal Centro')).toBeTruthy();
         expect(salon.checkIn).toHaveBeenCalledWith('abc');
+        expect(screen.getByRole('link', { name: 'Ir a mi página' }).getAttribute('href')).toBe('/barbero');
     });
 
     it.each([[404, 'Código no válido'], [403, 'Ese código es de otra sucursal']])('error %s muestra el mensaje del servidor', async (status, msg) => {
@@ -158,11 +209,11 @@ describe('StaffCheckInView', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Marcar salida' }));
         fireEvent.change(await screen.findByLabelText('Efectivo contado'), { target: { value: '200' } });
         fireEvent.click(screen.getByRole('button', { name: 'Cerrar turno y salir' }));
-        await waitFor(() => expect(shifts.close).toHaveBeenCalledWith('s9', 200));
+        await waitFor(() => expect(shifts.close).toHaveBeenCalledWith('s9', 200, undefined, undefined));
         await waitFor(() => expect(salon.checkOut).toHaveBeenCalledTimes(2));
     });
 
-    it('sin sesión guarda el token, pide entrar y lo usa después', async () => {
+    it('sin sesión pide entrar y después usa el token de la URL', async () => {
         auth.isAuthenticated.mockReturnValue(false);
         auth.login.mockResolvedValue({});
         salon.checkIn.mockResolvedValue({ presence: {}, shift: null, branch: { id: 'b1', name: 'Sucursal Centro' } });
@@ -170,7 +221,6 @@ describe('StaffCheckInView', () => {
         fireEvent.change(await screen.findByLabelText('Correo'), { target: { value: 'p@x.com' } });
         fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'secreta' } });
         expect(salon.checkIn).not.toHaveBeenCalled();
-        expect(localStorage.getItem('staffCheckInToken')).toBe('abc');
         fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
         await waitFor(() => expect(salon.checkIn).toHaveBeenCalledWith('abc'));
         expect(await screen.findByText('Entrada marcada en Sucursal Centro')).toBeTruthy();
