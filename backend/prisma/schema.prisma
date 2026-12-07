@@ -85,6 +85,7 @@ model Company {
   billingEvents     CompanyBillingEvent[]
   branches          Branch[]
   staffPresence     StaffPresence[]
+  serviceTickets    ServiceTicket[]
   warehouses        Warehouse[]
   stockTransfers    StockTransfer[]
 
@@ -135,6 +136,8 @@ model User {
   cashShifts           CashShift[]
   cashMovements        CashMovement[]
   staffPresence        StaffPresence[]
+  serviceTickets       ServiceTicket[]
+  invoiceItemsAsBarber InvoiceItem[]
   passwordResetTokens  PasswordResetToken[]
   transfersCreated     StockTransfer[]      @relation("TransferCreatedBy")
   transfersSent        StockTransfer[]      @relation("TransferSentBy")
@@ -529,6 +532,7 @@ model Invoice {
   
   // Relaciones
   items        InvoiceItem[]
+  serviceTicket ServiceTicket?
   creditNotes  CreditNote[]
   debitNotes   DebitNote[]
   ecfDocuments EcfDocument[]
@@ -569,6 +573,8 @@ model InvoiceItem {
   variantInfo        Json?
   kitComponents      Json?
   lots               Json? // [{ productId, variantId, lotId, quantity }], lotId null = "Sin lote"
+  barberId           String?
+  barber             User?    @relation(fields: [barberId], references: [id], onDelete: SetNull)
   
   createdAt DateTime @default(now())
 
@@ -1051,6 +1057,7 @@ model Branch {
 
   warehouses Warehouse[]
   staffPresence  StaffPresence[]
+  serviceTickets ServiceTicket[]
   users          User[]
   invoices       Invoice[]
   cashShifts     CashShift[]
@@ -1189,4 +1196,37 @@ model StockTransferLine {
 
   @@index([transferId])
   @@map("stock_transfer_lines")
+}
+
+// Turno o cita del salón. CHECK de status y origin solo en el SQL (ver checks/fila.sql).
+model ServiceTicket {
+  id              String    @id @default(uuid())
+  companyId       String
+  company         Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branchId        String
+  branch          Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  dayKey          String    // AAAA-MM-DD en República Dominicana
+  number          Int
+  customerId      String?
+  customerName    String
+  customerPhone   String?
+  barberId        String?
+  barber          User?     @relation(fields: [barberId], references: [id], onDelete: SetNull)
+  services        Json      // [{ productId, name, durationMinutes, quantity, barberId }]
+  durationMinutes Int
+  status          String    @default("waiting") // waiting, in_service, done, charged, cancelled, no_show
+  origin          String    @default("caja") // caja, puerta, web
+  scheduledAt     DateTime? @db.Timestamptz(3)
+  arrivedAt       DateTime  @default(now()) @db.Timestamptz(3)
+  startedAt       DateTime? @db.Timestamptz(3)
+  finishedAt      DateTime? @db.Timestamptz(3)
+  invoiceId       String?   @unique
+  invoice         Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@unique([branchId, dayKey, number])
+  @@index([companyId, branchId, dayKey])
+  @@index([barberId, scheduledAt])
+  @@map("service_tickets")
 }
