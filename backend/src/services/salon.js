@@ -2,6 +2,10 @@
 
 // Caja propia del barbero: así no choca con la regla "un turno abierto por caja" (registerId nulo cuenta como una caja)
 export const barberRegisterId = (userId) => 'barber:' + userId;
+export const isBarberRegister = (registerId) => typeof registerId === 'string' && registerId.startsWith('barber:');
+// Oculta los turnos de barbero: el POS 1.1.26 toma el primer turno abierto de GET /shifts como el de la caja.
+// Un NOT startsWith solo descartaría también las filas con registerId nulo (la caja sin configurar).
+export const notBarberShift = { OR: [{ registerId: null }, { NOT: { registerId: { startsWith: 'barber:' } } }] };
 
 // Se enciende solo una vez, al llegar al segundo barbero, y solo si nadie tocó la clave; nunca se apaga solo
 export const shouldAutoEnableOwnShift = (salon, barberCount) => !('barberOwnShift' in (salon || {})) && barberCount >= 2;

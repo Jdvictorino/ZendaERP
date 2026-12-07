@@ -2,8 +2,13 @@
 // Barberos: entrada por QR de la sucursal, turno de caja propio y salida. Prisma falso en memoria.
 import { vi } from 'vitest';
 
-const state = { branches: [], presence: [], shifts: [], settings: {} };
-const match = (row, where = {}) => Object.entries(where).every(([k, v]) => row[k] === v);
+const state = { branches: [], presence: [], shifts: [], settings: {}, invoices: [] };
+// Igualdad, más el OR / NOT / startsWith que usa el filtro de turnos de barbero
+const match = (row, where = {}) => Object.entries(where).every(([k, v]) =>
+  k === 'OR' ? v.some((w) => match(row, w))
+    : k === 'NOT' ? !match(row, v)
+      : v && typeof v === 'object' && 'startsWith' in v ? typeof row[k] === 'string' && row[k].startsWith(v.startsWith)
+        : row[k] === v);
 const pick = (row, select) => (row && select ? Object.fromEntries(Object.keys(select).map((k) => [k, row[k]])) : row || null);
 const db = {
   branch: {
@@ -19,11 +24,12 @@ const db = {
   },
   cashShift: {
     findFirst: vi.fn(async ({ where }) => state.shifts.find((s) => match(s, where)) || null),
+    findMany: vi.fn(async ({ where }) => state.shifts.filter((s) => match(s, where))),
     create: vi.fn(async ({ data }) => { const s = { id: `s${state.shifts.length + 1}`, ...data }; state.shifts.push(s); return s; }),
     update: vi.fn(async ({ where, data }) => Object.assign(state.shifts.find((s) => s.id === where.id), data)),
   },
   cashMovement: { findMany: vi.fn(async () => []) },
-  invoice: { findMany: vi.fn(async () => []) },
+  invoice: { findMany: vi.fn(async () => state.invoices) },
   user: {
     findUnique: vi.fn(async () => null),
     findFirst: vi.fn(async () => null),
@@ -61,6 +67,7 @@ beforeEach(() => {
   state.presence = [];
   state.shifts = [];
   state.settings = {};
+  state.invoices = [];
 });
 
 describe('funciones del salón', () => {
@@ -141,6 +148,19 @@ describe('entrada del barbero', () => {
     expect(res.code).toBe(403);
     expect(res.body.error).toBe('Ese código es de otra sucursal');
   });
+
+  it('sin sucursal fija y con su turno abierto en otra sucursal: 409 y no marca la entrada', async () => {
+    state.settings = { salon: { barberOwnShift: true } };
+    state.shifts.push({ id: 'old', companyId: 'c1', branchId: 'bA', userId: 'u1', registerId: 'barber:u1', status: 'open' });
+    const res = await run('post', '/check-in', { body: { token: 'tokB' }, user: { ...BARBER, branchId: null } });
+    expect(res.code).toBe(409);
+    expect(res.body.error).toBe('Tienes un turno abierto en otra sucursal; ciérralo primero');
+    expect(state.presence).toHaveLength(0);
+    // en la misma sucursal lo reutiliza
+    const same = await run('post', '/check-in', { body: { token: 'tokA' }, user: { ...BARBER, branchId: null } });
+    expect(same.code).toBe(201);
+    expect(same.body.shift.id).toBe('old');
+  });
 });
 
 describe('salida del barbero', () => {
@@ -185,9 +205,41 @@ describe('cierre del turno del barbero', () => {
     expect(res.code).toBe(403);
     expect(state.shifts[1].status).toBe('open');
   });
+  it('su cuadre no cuenta los cobros de la caja (sin shiftId) hechos mientras estuvo', async () => {
+    state.invoices = [{ status: 'Pagado', date: new Date(), payments: [
+      { date: new Date().toISOString(), efectivo: 500 }, // cobro de la caja, sin turno
+      { date: new Date().toISOString(), efectivo: 80, shiftId: 'own' },
+    ] }];
+    const res = await close('own');
+    expect(res.body).toMatchObject({ status: 'closed', expectedAmount: 80, difference: -80 });
+  });
   it('un gerente cierra el turno de un barbero', async () => {
     const res = await run('post', '/:id/close', { params: { id: 'other' }, body: { closingAmount: 0 }, user: { id: 'm1', role: 'manager', branchId: 'bA' } }, shiftsRouter);
     expect(res.code).toBe(200);
+  });
+});
+
+describe('GET /shifts y el POS', () => {
+  const list = (query = {}) => run('get', '/', { query, user: { id: 'm1', role: 'manager', branchId: null } }, shiftsRouter);
+  beforeEach(() => {
+    state.shifts = [
+      { id: 'caja', companyId: 'c1', registerId: null, status: 'open' },
+      { id: 'caja2', companyId: 'c1', registerId: 'R2', status: 'open' },
+      { id: 'barb', companyId: 'c1', registerId: 'barber:u1', status: 'open' },
+    ];
+  });
+  it('sin parámetro oculta el turno del barbero y deja la caja sin registerId', async () => {
+    expect((await list()).body.data.map((s) => s.id)).toEqual(['caja', 'caja2']);
+    expect((await list({ status: 'open' })).body.data.map((s) => s.id)).toEqual(['caja', 'caja2']);
+  });
+  it('con includeBarbers=1 o con su registerId sí lo devuelve', async () => {
+    expect((await list({ includeBarbers: '1' })).body.data.map((s) => s.id)).toEqual(['caja', 'caja2', 'barb']);
+    expect((await list({ registerId: 'barber:u1' })).body.data.map((s) => s.id)).toEqual(['barb']);
+  });
+  it('/current tampoco toma el turno del barbero como el de la caja', async () => {
+    state.shifts.reverse();
+    const res = await run('get', '/current', { user: { id: 'm1', role: 'manager', branchId: null } }, shiftsRouter);
+    expect(res.body.id).toBe('caja2');
   });
 });
 

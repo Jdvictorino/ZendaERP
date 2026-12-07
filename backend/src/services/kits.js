@@ -3,7 +3,7 @@ import { roundQty, quantityError } from './units.js';
 // Devuelve el primer error de la receta de un kit (en español) o null si es válida.
 export function validateKit({ kit, components, productsById, kitId, isService = false }) {
   if (!components?.length && !isService) return 'El kit necesita al menos un componente.';
-  if (Number(kit.stock) !== 0) return 'Para convertir el producto en kit su existencia debe ser 0.';
+  if (Number(kit.stock) !== 0) return `Para convertir el producto en ${isService ? 'servicio' : 'kit'} su existencia debe ser 0.`;
   if (kit.hasVariants) return 'Un kit no puede tener variantes.';
   if (kit.hasPackagings) return 'Un kit no puede tener empaques.';
   if (kit.isComponentElsewhere) return 'Este producto es componente de otro kit; no puede convertirse en kit.';

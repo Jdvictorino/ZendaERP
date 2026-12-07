@@ -63,6 +63,21 @@ function shouldBlockRequest(req, company) {
   return false;
 }
 
+// El rol barbero solo usa la página de su celular: entrada, salida y cierre de su turno. Además, el arranque de la
+// app (checkAuth y el login) lee /auth/me y GET /settings, y si fallan cierra la sesión; el instalador baja por
+// /updates. Todo lo demás responde 403. El PR 2 agregará aquí el cobro.
+const BARBER_ALLOWED = [
+  [null, /^\/api\/auth(\/|$)/],
+  [null, /^\/api\/salon(\/|$)/],
+  ['POST', /^\/api\/shifts\/[^/]+\/close\/?$/],
+  ['GET', /^\/api\/settings\/?$/],
+  ['GET', /^\/api\/updates\//],
+];
+export const barberAllowed = (method, url = '') => {
+  const path = url.split('?')[0];
+  return BARBER_ALLOWED.some(([m, re]) => (!m || m === method) && re.test(path));
+};
+
 /**
  * Middleware de autenticación - Solo JWT
  * Verifica el token y añade el usuario al request
@@ -141,6 +156,10 @@ export const authenticate = async (req, res, next) => {
       });
     }
     
+    if (user.role === 'barber' && !barberAllowed(req.method?.toUpperCase(), req.originalUrl || req.url)) {
+      return res.status(403).json({ error: 'No tienes permiso para realizar esta acción' });
+    }
+
     // Añadir usuario y compañía al request
     req.user = user;
     req.companyId = user.companyId;

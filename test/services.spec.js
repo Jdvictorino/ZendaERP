@@ -17,6 +17,12 @@ describe('validateKit con servicio', () => {
     expect(validateKit({ kit, components: [{ componentId: 's', quantity: 1 }], productsById, kitId: 'k', isService: true }))
       .toBe('Corte es un kit; un kit no puede contener otro kit.');
   });
+  it('un producto con existencia no se convierte en servicio, con el mismo aviso que el kit', () => {
+    expect(validateKit({ kit: { stock: 5 }, components: [], productsById: {}, kitId: 'k', isService: true }))
+      .toBe('Para convertir el producto en servicio su existencia debe ser 0.');
+    expect(validateKit({ kit: { stock: 5 }, components: [{ componentId: 'a', quantity: 1 }], productsById: { a: { name: 'A', status: 'active' } }, kitId: 'k' }))
+      .toBe('Para convertir el producto en kit su existencia debe ser 0.');
+  });
   it('un kit normal sigue exigiendo componentes', () => {
     expect(validateKit({ kit, components: [], productsById: {}, kitId: 'k' })).toBe('El kit necesita al menos un componente.');
   });

@@ -30,6 +30,9 @@ router.post('/check-in', barber, async (req, res, next) => {
     if (!branch) return res.status(404).json({ error: 'Código no válido' });
     if (req.user.branchId && req.user.branchId !== branch.id) return res.status(403).json({ error: 'Ese código es de otra sucursal' });
     if (await openPresence(req)) return res.status(409).json({ error: 'Ya marcaste tu entrada' });
+    // Un barbero sin sucursal fija no lleva su turno de una sucursal a otra
+    const open = await ownOpenShift(req);
+    if (open && open.branchId !== branch.id) return res.status(409).json({ error: 'Tienes un turno abierto en otra sucursal; ciérralo primero' });
 
     const ownShift = await ownShiftOn(req.companyId);
     const out = await prisma.$transaction(async (tx) => {
