@@ -502,7 +502,7 @@ export default function App() {
                     ? <POSBillingOrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} adminUser={user} />
                     : <OrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} />;
             case 'salon-queue':
-                return <QueueView setView={setViewWithGuard} />;
+                return <QueueView setView={setViewWithGuard} currentUserProfile={currentUserProfile} />;
             case 'salon-agenda':
                 return <AgendaView />;
             case 'invoices':

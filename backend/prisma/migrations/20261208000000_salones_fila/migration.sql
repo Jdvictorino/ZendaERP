@@ -1,4 +1,6 @@
 -- Fila y agenda del salón: turnos/citas por barbero y barbero en cada línea de factura.
+-- Los CHECK y el único parcial (service_tickets_one_in_service) solo existen en este SQL, no en schema.prisma.
+-- Nunca aceptar una migración de drift de prisma migrate dev que los borre.
 -- AlterTable
 ALTER TABLE "invoice_items" ADD COLUMN     "barberId" TEXT;
 

@@ -66,10 +66,11 @@ vi.mock('../backend/src/routes/alerts.js', () => ({ createAlert: vi.fn() }));
 vi.mock('../backend/src/services/ecfService.js', () => ({ ECF_RECEIVED: [] }));
 vi.mock('../backend/src/services/ownership.js', () => ({ assertSameCompany: vi.fn() }));
 vi.mock('../backend/src/services/saleCost.js', () => ({ readLineCost: vi.fn(async () => 1) }));
-vi.mock('../backend/src/services/branchScope.js', () => ({ branchScope: vi.fn(async () => null), denyLimited: () => (q, s, n) => n(), scopeWhere: () => ({}), isLimited: () => false }));
+// Alcance real a lo simple: quien tiene sucursal queda limitado a ella
+vi.mock('../backend/src/services/branchScope.js', () => ({ branchScope: vi.fn(async (req) => req.user.branchId ?? null), denyLimited: () => (q, s, n) => n(), scopeWhere: (scope) => (scope ? { branchId: scope } : {}), isLimited: () => false }));
 vi.mock('../backend/src/services/warehouseStock.js', () => ({
   takeStock: vi.fn(async (_tx, { quantity }) => [{ lotId: null, quantity }]), addStock: vi.fn(),
-  resolveWarehouse: async () => ({ id: 'w', branchId: 'bA' }), defaultWarehouse: async () => ({ id: 'w' }),
+  resolveWarehouse: async (_tx, { user }) => ({ id: 'w', branchId: user.branchId ?? 'bA' }), defaultWarehouse: async () => ({ id: 'w' }),
 }));
 
 const { default: router } = await import('../backend/src/routes/invoices.js');
@@ -163,7 +164,7 @@ describe('regla del barbero', () => {
     expect(state.tickets[0].status).toBe('charged');
   });
 
-  it('sin turno, con el turno de otro, sin terminar o con un servicio que no es del turno: 403', async () => {
+  it('sin turno, sin terminar o con un servicio que no es del turno: 403; el turno de otro barbero: 404', async () => {
     const denied = async (body) => {
       const res = await charge(body, BARBER);
       expect(res.code).toBe(403);
@@ -178,7 +179,7 @@ describe('regla del barbero', () => {
     state.tickets[0].status = 'in_service';
     await denied({});
     state.tickets[0] = { ...state.tickets[0], status: 'done', barberId: 'u2' };
-    await denied({});
+    expect((await charge({}, BARBER)).code).toBe(404);
     expect(db.invoice.create).not.toHaveBeenCalled();
   });
 
@@ -213,7 +214,7 @@ describe('regla del barbero', () => {
 
 describe('turno de caja del cobro', () => {
   const linked = () => {
-    state.invoices.push({ id: 'inv-t', companyId: 'c1', total: 118, taxAmount: 18, amountPaid: 0, status: 'Pendiente', items: [], payments: [], isBilled: true });
+    state.invoices.push({ id: 'inv-t', companyId: 'c1', branchId: 'bA', total: 118, taxAmount: 18, amountPaid: 0, status: 'Pendiente', items: [], payments: [], isBilled: true });
     state.tickets[0] = { ...state.tickets[0], status: 'charged', invoiceId: 'inv-t' };
   };
   const pay = (user = BARBER) => run('put', '/:id', { user, params: { id: 'inv-t' }, body: { paidAmount: 118, payments: [{ id: 'p1', efectivo: 118 }] } });
@@ -280,12 +281,18 @@ describe('turno de caja del cobro', () => {
     expect(state.invoices[0].payments).toHaveLength(1);
   });
 
-  it('un barbero sin sucursal fija usa la sucursal donde marcó entrada', async () => {
+  it('un barbero de la sucursal A cobra un turno de la B: factura, almacén y caja de la B', async () => {
     state.shifts = [main, other];
-    state.presence = [{ companyId: 'c1', userId: 'u1', branchId: 'bB', checkOutAt: null }];
-    linked();
-    expect((await pay({ ...BARBER, branchId: null })).code).toBe(200);
+    state.tickets[0].branchId = 'bB';
+    const res = await charge({}, BARBER);
+    expect(res.code).toBe(201);
+    expect(created[0]).toMatchObject({ branchId: 'bB' });
+    state.invoices[0].items = []; // el falso guarda el create anidado
+    const paid = await run('put', '/:id', { user: BARBER, params: { id: res.body.id }, body: { paidAmount: 100, payments: [{ id: 'p1', efectivo: 100 }] } });
+    expect(paid.code).toBe(200);
     expect(state.invoices[0].payments[0].shiftId).toBe('caja-b');
+    const bill = await run('post', '/:id/bill', { user: BARBER, params: { id: res.body.id } });
+    expect(bill.code).toBe(200);
   });
 
   it('el cajero sigue cobrando en su propio turno abierto', async () => {
@@ -298,7 +305,7 @@ describe('turno de caja del cobro', () => {
   it('el barbero no factura ni cobra una factura que no es de un turno suyo: 403', async () => {
     state.settings = { salon: { barberOwnShift: true } };
     state.shifts = [barberShift];
-    state.invoices.push({ id: 'inv-x', companyId: 'c1', total: 118, taxAmount: 18, amountPaid: 0, status: 'Pendiente', items: [], payments: [], isBilled: false, orderNumber: 'ORD-9' });
+    state.invoices.push({ id: 'inv-x', companyId: 'c1', branchId: 'bA', total: 118, taxAmount: 18, amountPaid: 0, status: 'Pendiente', items: [], payments: [], isBilled: false, orderNumber: 'ORD-9' });
     const put = await run('put', '/:id', { user: BARBER, params: { id: 'inv-x' }, body: { paidAmount: 118 } });
     expect(put.code).toBe(403);
     const bill = await run('post', '/:id/bill', { user: BARBER, params: { id: 'inv-x' } });

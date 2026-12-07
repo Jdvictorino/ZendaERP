@@ -277,13 +277,22 @@ router.post('/tickets', queueStaff, async (req, res, next) => {
 /**
  * PATCH /api/salon/tickets/:id { barberId?, scheduledAt?, services?, status?: 'cancelled'|'no_show' }
  * Solo un turno en espera. Mover una cita vuelve a revisar los choques y, si cambia de día, toma el número de ese día.
+ * Uno en servicio o terminado solo se cancela, y solo gerencia; uno cobrado nunca.
  */
 router.patch('/tickets/:id', queueStaff, async (req, res, next) => {
   try {
     const b = req.body || {};
     const ticket = await findTicket(req, scopeWhere(await branchScope(req)));
     if (!ticket) return res.status(404).json({ error: 'Turno no encontrado' });
-    if (ticket.status !== 'waiting') return res.status(409).json({ error: 'Solo se edita un turno en espera' });
+    if (ticket.status === 'charged' || ticket.invoiceId) return res.status(409).json({ error: 'Un turno cobrado no se puede cancelar' });
+    if (ticket.status !== 'waiting') {
+      if (b.status !== 'cancelled' || !['done', 'in_service'].includes(ticket.status)) return res.status(409).json({ error: 'Solo se edita un turno en espera' });
+      if (!req.user.isAdmin && !['admin', 'manager'].includes(req.user.role)) return res.status(403).json({ error: 'Solo un gerente cancela un turno empezado o terminado' });
+      // Condicional sobre el estado leído: si mientras tanto se cobró o cambió, no se toca
+      const { count } = await prisma.serviceTicket.updateMany({ where: { id: ticket.id, status: ticket.status, invoiceId: null }, data: { status: 'cancelled' } });
+      if (!count) return res.status(409).json({ error: 'Ese turno cambió; vuelve a cargar la fila' });
+      return res.json(withLabel({ ...ticket, status: 'cancelled' }));
+    }
     if (b.status !== undefined && !['cancelled', 'no_show'].includes(b.status)) return res.status(400).json({ error: 'Estado no válido' });
 
     const updated = await prisma.$transaction(async (tx) => {
@@ -348,6 +357,7 @@ router.post('/tickets/:id/start', queueOrBarber, async (req, res, next) => {
     const ticket = await findTicket(req, own ? { branchId: presence.branchId } : scopeWhere(await branchScope(req)));
     if (!ticket) return res.status(404).json({ error: 'Turno no encontrado' });
     if (own && ticket.barberId != null && ticket.barberId !== req.user.id) return res.status(403).json({ error: 'Ese turno no es de tu fila' });
+    if (ticket.dayKey !== rdDayKey(new Date())) return res.status(409).json({ error: 'Esa cita no es de hoy' });
     const barberId = own ? req.user.id : (req.body?.barberId || ticket.barberId);
     if (!barberId) return res.status(400).json({ error: 'Elige el barbero' });
     if (!own) await assertBarbers(prisma, req.companyId, [barberId], ticket.branchId);

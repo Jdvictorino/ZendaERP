@@ -118,8 +118,8 @@ export function lineBarberId(item, product, ticket, user) {
 }
 
 // Turno de caja al que va un cobro: el abierto de quien cobra; el barbero, su turno propio (si el ajuste está encendido)
-// o la caja abierta de su sucursal (la fija o la de su entrada), la más reciente
-export async function resolvePaymentShift(req) {
+// o la caja abierta de la sucursal del turno que cobra (branchId), la más reciente
+export async function resolvePaymentShift(req, branchId) {
   const open = { companyId: req.companyId, status: 'open' };
   const first = (where) => prisma.cashShift.findFirst({ where: { ...open, ...where }, orderBy: { openedAt: 'desc' }, select: { id: true } });
   if (req.user.role !== 'barber') return (await first({ userId: req.user.id }))?.id || null;
@@ -127,8 +127,6 @@ export async function resolvePaymentShift(req) {
   // Sin su turno propio abierto (no marcó entrada) cae a la caja de la sucursal
   const own = settings?.salon?.barberOwnShift && await first({ userId: req.user.id, registerId: barberRegisterId(req.user.id) });
   if (own) return own.id;
-  const branchId = req.user.branchId
-    ?? (await prisma.staffPresence.findFirst({ where: { companyId: req.companyId, userId: req.user.id, checkOutAt: null }, select: { branchId: true } }))?.branchId;
   const main = branchId && await first({ branchId, ...notBarberShift });
   if (!main) throw httpError(409, 'La caja no está abierta; pide que la abran o cobra en caja');
   return main.id;

@@ -105,11 +105,13 @@ const NewTicketModal = ({ barbers, onClose, onDone }) => {
     );
 };
 
-export default function QueueView({ setView }) {
+export default function QueueView({ setView, currentUserProfile }) {
     const { data: q, error, refetch } = useApi('/salon/queue', { pollingInterval: 10000 });
     const [showNew, setShowNew] = useState(false);
     const [ask, setAsk] = useState(null);
     const barbers = (q?.barbers || []).filter((b) => b.present);
+    // El servidor deja cancelar uno en servicio o terminado solo a admin y gerente
+    const manager = !!currentUserProfile?.isAdmin || ['admin', 'manager'].includes(currentUserProfile?.role);
 
     const act = (fn) => async (t) => {
         try { await fn(t); refetch(); } catch (e) { toast.error(e?.message || 'No se pudo hacer el cambio.'); }
@@ -140,7 +142,10 @@ export default function QueueView({ setView }) {
                         {b.inService && (
                             <div className="rounded-lg bg-brand-50 p-3 text-sm text-ink dark:bg-brand-950/40">
                                 <p>En curso: <b>{b.inService.label}</b> · {b.inService.customerName}</p>
-                                <Button size="sm" className="mt-2" onClick={() => finish(b.inService)}>Terminar</Button>
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                    <Button size="sm" onClick={() => finish(b.inService)}>Terminar</Button>
+                                    {manager && <Button size="sm" variant="ghost" onClick={() => cancel(b.inService)}>Cancelar</Button>}
+                                </div>
                             </div>
                         )}
                         <ul className="space-y-2">{b.queue.map((t) => <TicketCard key={t.id} t={t} {...actions} />)}</ul>
@@ -171,7 +176,10 @@ export default function QueueView({ setView }) {
                     {(q?.toCharge || []).map((t) => (
                         <li key={t.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface p-3 text-sm text-ink">
                             <span><b>{t.label}</b> · {t.customerName} · <span className="text-xs text-ink-muted">{servicesOf(t)}</span></span>
-                            <Button size="sm" onClick={() => charge(t)}>Cobrar en caja</Button>
+                            <div className="flex flex-wrap gap-1.5">
+                                <Button size="sm" onClick={() => charge(t)}>Cobrar en caja</Button>
+                                {manager && <Button size="sm" variant="ghost" onClick={() => cancel(t)}>Cancelar</Button>}
+                            </div>
                         </li>
                     ))}
                 </ul>

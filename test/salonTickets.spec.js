@@ -157,9 +157,28 @@ describe('PATCH /tickets/:id', () => {
     expect(state.tickets[0].status).toBe('waiting');
   });
 
-  it('cancelar un turno en servicio: 409', async () => {
-    state.tickets.push(ticket({ id: 'x', status: 'in_service' }));
-    expect((await run('patch', '/tickets/:id', { params: { id: 'x' }, body: { status: 'cancelled' } })).code).toBe(409);
+  it('en servicio o terminado: solo gerencia lo cancela, y nada más; uno cobrado nunca (409)', async () => {
+    const MANAGER = { id: 'm-1', role: 'manager', branchId: 'bA' };
+    const cancel = (id, user, body = { status: 'cancelled' }) => run('patch', '/tickets/:id', { params: { id }, user, body });
+    state.tickets.push(ticket({ id: 'x', status: 'in_service', barberId: 'u1' }), ticket({ id: 'y', number: 2, status: 'done', barberId: 'u1' }),
+      ticket({ id: 'z', number: 3, status: 'charged', invoiceId: 'inv1' }));
+    for (const user of [CASHIER, BARBER]) expect((await cancel('x', user)).code).toBe(403);
+    expect((await cancel('x', MANAGER, { barberId: 'u2' })).code).toBe(409);
+    expect((await cancel('y', MANAGER, { status: 'no_show' })).code).toBe(409);
+    expect(state.tickets.map((t) => t.status)).toEqual(['in_service', 'done', 'charged']);
+    expect((await cancel('x', MANAGER)).code).toBe(200);
+    expect(db.serviceTicket.updateMany.mock.calls.at(-1)[0].where).toEqual({ id: 'x', status: 'in_service', invoiceId: null });
+    expect((await cancel('y', { id: 'a-1', role: 'admin', branchId: null })).code).toBe(200);
+    expect(state.tickets.map((t) => t.status)).toEqual(['cancelled', 'cancelled', 'charged']);
+    const charged = await cancel('z', MANAGER);
+    expect(charged.code).toBe(409);
+    expect(charged.body.error).toBe('Un turno cobrado no se puede cancelar');
+  });
+
+  it('cancelar uno terminado que se cobra a la vez: 409 y no se toca', async () => {
+    state.tickets.push(ticket({ id: 'y', status: 'done' }));
+    db.serviceTicket.updateMany.mockResolvedValueOnce({ count: 0 });
+    expect((await run('patch', '/tickets/:id', { params: { id: 'y' }, user: { id: 'm-1', role: 'manager', branchId: 'bA' }, body: { status: 'cancelled' } })).code).toBe(409);
   });
 
   it('mover una cita sobre otra del barbero: 409; a una hora libre se guarda', async () => {
@@ -292,6 +311,16 @@ describe('start, finish, my-queue y catálogo', () => {
     const own = await run('post', '/tickets/:id/finish', { params: { id: 'x' }, user: { ...BARBER, id: 'u2' } });
     expect(own.code).toBe(200);
     expect(state.tickets[0]).toMatchObject({ status: 'done', finishedAt: NOW });
+  });
+
+  it('una cita de otro día no se empieza: 409', async () => {
+    state.tickets.push(ticket({ id: 'x', dayKey: '2026-12-15', scheduledAt: at('10:00', '2026-12-15') }));
+    for (const req of [{ user: BARBER }, { body: { barberId: 'u2' } }]) {
+      const res = await run('post', '/tickets/:id/start', { params: { id: 'x' }, ...req });
+      expect(res.code).toBe(409);
+      expect(res.body.error).toBe('Esa cita no es de hoy');
+    }
+    expect(state.tickets[0].status).toBe('waiting');
   });
 
   it('un barbero no empieza el turno de otro barbero: 403', async () => {

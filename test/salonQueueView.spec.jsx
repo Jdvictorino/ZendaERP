@@ -56,6 +56,22 @@ describe('Fila', () => {
         fireEvent.click(screen.getAllByRole('button', { name: 'Cancelar' })[0]);
         await waitFor(() => expect(api.salon.updateTicket).toHaveBeenCalledWith('t1', { status: 'cancelled' }));
     });
+    it('"Cancelar" en curso y por cobrar: solo admin y gerente, con confirmación', async () => {
+        queue.data.barbers[0].inService = t({ id: 't0', label: 'A-001', customerName: 'Eva' });
+        render(<QueueView setView={vi.fn()} currentUserProfile={{ role: 'cashier' }} />);
+        expect(screen.getAllByRole('button', { name: 'Cancelar' })).toHaveLength(2); // solo los dos en espera
+        cleanup();
+        render(<QueueView setView={vi.fn()} currentUserProfile={{ role: 'manager' }} />);
+        const [inService, , , toCharge] = screen.getAllByRole('button', { name: 'Cancelar' });
+        fireEvent.click(inService);
+        await waitFor(() => expect(api.salon.updateTicket).toHaveBeenCalledWith('t0', { status: 'cancelled' }));
+        fireEvent.click(toCharge);
+        await waitFor(() => expect(api.salon.updateTicket).toHaveBeenCalledWith('t3', { status: 'cancelled' }));
+        expect(confirmDialog).toHaveBeenCalledTimes(2);
+        cleanup();
+        render(<QueueView setView={vi.fn()} currentUserProfile={{ role: 'cashier', isAdmin: true }} />);
+        expect(screen.getAllByRole('button', { name: 'Cancelar' })).toHaveLength(4);
+    });
     it('"Cobrar en caja" abre el POS con ese turno', () => {
         const setView = vi.fn();
         render(<QueueView setView={setView} />);

@@ -42,8 +42,10 @@ const canManageInvoices = (user) => !!user?.isAdmin || ['admin', 'manager'].incl
 // Los estados que da invoiceStatus (withholdings.js)
 const PAYMENT_STATUSES = ['Pendiente', 'Pagado Parcialmente', 'Pagado'];
 const BARBER_PUT_FIELDS = new Set(['paidAmount', 'amountPaid', 'paymentStatus', 'status', 'payments', 'paymentBreakdown', 'paymentMethod']);
-const barberDenied = async (req, invoiceId) => req.user.role === 'barber'
-  && !(await prisma.serviceTicket.findFirst({ where: { companyId: req.companyId, invoiceId, barberId: req.user.id }, select: { id: true } }));
+const barberTicket = (req, invoiceId) => prisma.serviceTicket.findFirst({ where: { companyId: req.companyId, invoiceId, barberId: req.user.id }, select: { id: true, branchId: true } });
+const barberDenied = async (req, invoiceId) => req.user.role === 'barber' && !(await barberTicket(req, invoiceId));
+// Al barbero lo limita el turno (es suyo), no su sucursal fija: puede trabajar en otra sucursal
+const invoiceScope = async (req) => (req.user.role === 'barber' ? {} : scopeWhere(await branchScope(req)));
 
 // Descuenta del almacén (en unidad base) la existencia del producto, o de la variante si la línea es de una variante.
 // El servicio no mira la empresa: quien llama ya validó las líneas contra los productos de la empresa (validateInvoiceLines).
@@ -340,10 +342,9 @@ router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, ne
     const isBarber = req.user.role === 'barber';
     if (isBarber && !data.serviceTicketId) return res.status(403).json({ error: CHARGE_DENIED });
     const ticket = data.serviceTicketId
-      ? await prisma.serviceTicket.findFirst({ where: { id: data.serviceTicketId, companyId: req.companyId, ...scopeWhere(await branchScope(req)) } })
+      ? await prisma.serviceTicket.findFirst({ where: { id: data.serviceTicketId, companyId: req.companyId, ...(isBarber ? { barberId: req.user.id } : scopeWhere(await branchScope(req))) } })
       : null;
     if (data.serviceTicketId && !ticket) return res.status(404).json({ error: 'Turno no encontrado' });
-    if (isBarber && ticket.barberId !== req.user.id) return res.status(403).json({ error: CHARGE_DENIED });
     if (ticket && (ticket.status === 'charged' || ticket.invoiceId)) return res.status(409).json({ error: 'Este turno ya se cobró' });
     if (isBarber && (ticket.status !== 'done' || !barberLinesOk(data.items, byId, ticket))) return res.status(403).json({ error: CHARGE_DENIED });
     if (ticket && ticket.status !== 'done') return res.status(409).json({ error: 'El turno aún no está terminado' });
@@ -352,7 +353,7 @@ router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, ne
       return res.status(400).json({ error: 'Barbero no encontrado' });
     }
     if (isBarber) {
-      await resolvePaymentShift(req);
+      await resolvePaymentShift(req, ticket.branchId);
       // El barbero no salda al crear: el cobro entra después por PUT, con sus pagos en un turno de caja
       data.amountPaid = 0;
       data.status = 'Pendiente';
@@ -394,7 +395,8 @@ router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, ne
       });
       const nextNumber = lastInvoice ? parseInt(lastInvoice.orderNumber.replace(/\D/g, '')) + 1 : 1;
       const orderNumber = `ORD-${String(nextNumber).padStart(6, '0')}`;
-      const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
+      // El barbero vende en la sucursal del turno, con un almacén de ella
+      const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: isBarber ? { ...req.user, branchId: ticket.branchId } : req.user, requestedId: isBarber ? null : data.warehouseId });
       const branchId = warehouse.branchId
         ?? (await tx.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
 
@@ -560,11 +562,11 @@ router.patch('/:id/status', authorize(...rolesFor('orders', 'invoices')), async 
 const previousPayments = (invoice) => (Array.isArray(invoice.payments) ? invoice.payments : []);
 const addedPayments = (invoice, body) => body.paymentBreakdown ? [body.paymentBreakdown] : Array.isArray(body.payments) ? body.payments.slice(previousPayments(invoice).length) : [];
 
-async function paymentsUpdate(req, invoice, body) {
+async function paymentsUpdate(req, invoice, body, branchId) {
   const previous = previousPayments(invoice);
   const added = addedPayments(invoice, body);
   if (!added.length) return undefined;
-  const shiftId = await resolvePaymentShift(req);
+  const shiftId = await resolvePaymentShift(req, branchId);
   return appendPayments(previous, added.map((p) => ({ ...p, shiftId })));
 }
 
@@ -597,13 +599,14 @@ const sendCreditNoteEcf = (reserved, args) => reserved
 router.put('/:id', authorize(...rolesFor('orders', 'invoices'), 'barber'), async (req, res, next) => {
   try {
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
+      where: { id: req.params.id, companyId: req.companyId, ...(await invoiceScope(req)) },
       include: { items: true }
     });
     if (!invoice) {
       return res.status(404).json({ error: 'Factura no encontrada' });
     }
-    if (await barberDenied(req, invoice.id)) return res.status(403).json({ error: CHARGE_DENIED });
+    const own = req.user.role === 'barber' ? await barberTicket(req, invoice.id) : undefined;
+    if (own === null) return res.status(403).json({ error: CHARGE_DENIED });
 
     const body = req.body;
     // El barbero solo registra el cobro, y lo saldado sube exactamente lo que suman los pagos nuevos (los que van al
@@ -682,7 +685,7 @@ router.put('/:id', authorize(...rolesFor('orders', 'invoices'), 'barber'), async
       updateData.status = status;
     }
 
-    const payments = await paymentsUpdate(req, invoice, body);
+    const payments = await paymentsUpdate(req, invoice, body, own?.branchId);
     if (payments) updateData.payments = payments;
 
     // De las líneas solo se editan las notas de personalización: cantidades y precios no cambian tras crear el pedido
@@ -752,7 +755,7 @@ router.post('/:id/bill', authorize(...rolesFor('orders'), 'barber'), async (req,
     const { ncfType, customerRnc } = req.body;
     
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
+      where: { id: req.params.id, companyId: req.companyId, ...(await invoiceScope(req)) },
       include: { branch: BRANCH_SELECT }
     });
 
