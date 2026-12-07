@@ -1,0 +1,177 @@
+// Cobro de un turno terminado desde el celular del barbero: el mismo flujo del POS (crear, facturar y cobrar),
+// solo con efectivo, tarjeta o transferencia. El servidor valida líneas, precios y la caja a la que va el dinero.
+import React, { useEffect, useRef, useState } from 'react';
+import { invoices, salon, settings } from '../../api/client.js';
+import useApproval from '../../hooks/useApproval.js';
+import { invoiceTotals, round2 } from '../../utils/tax.js';
+import { buildVoucherOptions } from '../../utils/voucherOptions.js';
+import { rncValid, cedulaValid } from '../../utils/supplierId.js';
+import { formatCurrency } from '../../utils/formatCurrency.js';
+
+const BTN = 'w-full min-h-[44px] rounded-lg px-4 py-2 font-medium bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-60';
+const BTN2 = 'min-h-[44px] rounded-lg border border-gray-300 dark:border-gray-600 px-4';
+const INPUT = 'w-full min-h-[44px] rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3';
+const Alert = ({ children }) => children ? <p role="alert" className="text-red-600 dark:text-red-400">{children}</p> : null;
+
+// Los del POS menos el crédito; cada uno a su campo del desglose de cobros
+const METHODS = ['Efectivo', 'Tarjeta', 'Transferencia', 'Mixto'];
+const PART = { Efectivo: 'efectivo', Tarjeta: 'tarjeta', Transferencia: 'chequeTransferencia' };
+const NO_PARTS = { efectivo: 0, tarjeta: 0, chequeTransferencia: 0 };
+
+// Misma forma que manda el POS (precio sin ITBIS, tasa en %)
+const line = (p, quantity) => ({ productId: p.id, productName: p.name, quantity, unitPrice: Number(p.price) || 0, discountPercent: 0, taxRate: Number(p.taxRate) || 0 });
+const docOk = (d) => (d.length === 9 ? rncValid(d) : d.length === 11 && cedulaValid(d));
+
+export default function BarberCharge({ ticket, onDone, onBack }) {
+    const [catalog, setCatalog] = useState(null);
+    const [company, setCompany] = useState(null);
+    const [extras, setExtras] = useState([]); // [{ productId, quantity }]
+    const [pick, setPick] = useState('');
+    const [withRnc, setWithRnc] = useState(false);
+    const [doc, setDoc] = useState('');
+    const [method, setMethod] = useState('Efectivo');
+    const [mixed, setMixed] = useState({ efectivo: '', tarjeta: '', chequeTransferencia: '' });
+    const [error, setError] = useState('');
+    const [pending, setPending] = useState(''); // la factura se creó pero no se cobró: no se vuelve a crear
+    const [busy, setBusy] = useState(false);
+    const inFlight = useRef(false);
+    const { withApproval, approvalModal } = useApproval();
+
+    useEffect(() => {
+        Promise.all([salon.catalog(), settings.get()])
+            .then(([c, s]) => { setCatalog(c.data || []); setCompany(s || {}); })
+            .catch((e) => setError(e.message || 'No se pudo cargar el catálogo'));
+    }, []);
+
+    if (!catalog) return <div className="flex flex-col gap-3"><Alert>{error}</Alert>{!error && <p>Cargando…</p>}<button type="button" className={BTN2} onClick={onBack}>Volver</button></div>;
+
+    const byId = new Map(catalog.map((p) => [p.id, p]));
+    const services = (ticket.services || []).map((s) => byId.get(s.productId) && line(byId.get(s.productId), s.quantity ?? 1));
+    if (!services.length || services.some((s) => !s)) {
+        return <div className="flex flex-col gap-3"><Alert>No se encontraron los servicios de este turno; cóbralo en caja</Alert><button type="button" className={BTN2} onClick={onBack}>Volver</button></div>;
+    }
+    const items = [...services, ...extras.map((x) => line(byId.get(x.productId), x.quantity))];
+    const { total } = invoiceTotals(items);
+    const money = (n) => formatCurrency(n, company.currency || 'DOP');
+    const products = catalog.filter((p) => !p.isService);
+
+    const add = () => {
+        if (!pick) return;
+        setExtras((l) => (l.some((x) => x.productId === pick) ? l.map((x) => (x.productId === pick ? { ...x, quantity: x.quantity + 1 } : x)) : [...l, { productId: pick, quantity: 1 }]));
+        setPick('');
+    };
+
+    const charge = async () => {
+        if (inFlight.current) return; // un doble toque no crea dos facturas
+        setError('');
+        const buyer = withRnc ? doc.replace(/[\s-]/g, '') : undefined;
+        if (withRnc && !docOk(buyer)) return setError('Escribe un RNC (9 dígitos) o una cédula (11) válidos');
+        // Comprobante tradicional según los talonarios de la empresa: B01 con RNC, B02 si hay, si no sin valor fiscal
+        const offered = buildVoucherOptions(company).map((o) => o.value);
+        const ncfType = withRnc ? 'B01' : offered.includes('B02') ? 'B02' : 'NoFiscal';
+        if (!offered.includes(ncfType)) return setError('No hay comprobantes de crédito fiscal; cobra en caja');
+        const parts = method === 'Mixto'
+            ? Object.fromEntries(Object.keys(NO_PARTS).map((k) => [k, round2(Number(mixed[k]) || 0)]))
+            : { ...NO_PARTS, [PART[method]]: total };
+        if (Object.values(parts).some((v) => v < 0)) return setError('Los montos no pueden ser negativos');
+        if (method === 'Mixto' && Math.abs(round2(parts.efectivo + parts.tarjeta + parts.chequeTransferencia) - total) > 0.005) return setError('Las formas de pago deben sumar el total');
+
+        inFlight.current = true;
+        setBusy(true);
+        const body = {
+            customerName: ticket.customerName || 'Consumidor Final',
+            ...(buyer && { customerRnc: buyer }),
+            items,
+            pricesExcludeTax: true,
+            paymentMethod: method,
+            serviceTicketId: ticket.id,
+        };
+        let invoice;
+        try {
+            invoice = await withApproval('price_override', (token) => invoices.create(body, token));
+        } catch (e) {
+            setError(e.message); // p. ej. la caja cerrada (409): el mensaje del servidor tal cual
+            inFlight.current = false;
+            setBusy(false);
+            return;
+        }
+        try {
+            await invoices.bill(invoice.id, ncfType, buyer);
+            // Lo cobrado es el total que calculó el servidor; con Mixto, lo que se escribió (que ya suma el total)
+            const amount = method === 'Mixto' ? round2(parts.efectivo + parts.tarjeta + parts.chequeTransferencia) : Number(invoice.total);
+            const paymentBreakdown = { id: crypto.randomUUID(), date: new Date().toISOString(), ...(method === 'Mixto' ? parts : { ...NO_PARTS, [PART[method]]: amount }) };
+            await invoices.update(invoice.id, { paidAmount: amount, paymentStatus: 'Pagado', paymentMethod: method, paymentBreakdown, payments: [paymentBreakdown] });
+            onDone(ticket);
+        } catch (e) {
+            setPending(e.message || 'Error desconocido');
+            setBusy(false);
+        }
+    };
+
+    return (
+        <section aria-label={`Cobrar ${ticket.label}`} className="flex flex-col gap-3">
+            <h2 className="text-lg font-semibold">Cobrar {ticket.label} · {ticket.customerName}</h2>
+            <ul className="flex flex-col gap-2">
+                {services.map((s) => <li key={s.productId} className="flex justify-between gap-2"><span>{s.productName}{s.quantity !== 1 && ` × ${s.quantity}`}</span><span>{money(s.unitPrice * s.quantity)}</span></li>)}
+                {extras.map((x) => {
+                    const p = byId.get(x.productId);
+                    return (
+                        <li key={x.productId} className="flex items-center justify-between gap-2">
+                            <span>{p.name}{x.quantity !== 1 && ` × ${x.quantity}`} · {money(Number(p.price) * x.quantity)}</span>
+                            <button type="button" className={BTN2} aria-label={`Quitar ${p.name}`} onClick={() => setExtras((l) => l.filter((y) => y.productId !== x.productId))}>Quitar</button>
+                        </li>
+                    );
+                })}
+            </ul>
+            {products.length > 0 && (
+                <div className="flex gap-2">
+                    <select aria-label="Agregar producto" className={INPUT} value={pick} onChange={(e) => setPick(e.target.value)}>
+                        <option value="">Agregar producto</option>
+                        {products.map((p) => <option key={p.id} value={p.id}>{p.name} · {money(Number(p.price))}</option>)}
+                    </select>
+                    <button type="button" className={BTN2} disabled={!pick} onClick={add}>Agregar</button>
+                </div>
+            )}
+            <p className="text-lg font-semibold">Total con ITBIS: {money(total)}</p>
+
+            <label className="flex min-h-[44px] items-center gap-2">
+                <input type="checkbox" className="h-5 w-5" checked={withRnc} onChange={(e) => setWithRnc(e.target.checked)} />Con RNC
+            </label>
+            {withRnc && (
+                <label className="flex flex-col gap-1">RNC o cédula
+                    <input className={INPUT} inputMode="numeric" value={doc} onChange={(e) => setDoc(e.target.value)} />
+                </label>
+            )}
+
+            <div role="radiogroup" aria-label="Forma de pago" className="grid grid-cols-2 gap-2">
+                {METHODS.map((m) => (
+                    <button key={m} type="button" role="radio" aria-checked={method === m} onClick={() => setMethod(m)}
+                        className={`min-h-[44px] rounded-lg border font-medium ${method === m ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300' : 'border-gray-300 dark:border-gray-600'}`}>
+                        {m}
+                    </button>
+                ))}
+            </div>
+            {method === 'Mixto' && Object.entries(PART).map(([label, key]) => (
+                <label key={key} className="flex flex-col gap-1">{label}
+                    <input type="number" inputMode="decimal" min="0" step="0.01" className={INPUT} value={mixed[key]} onChange={(e) => setMixed((m) => ({ ...m, [key]: e.target.value }))} />
+                </label>
+            ))}
+
+            {pending ? (
+                <>
+                    <Alert>La factura quedó pendiente; cóbrala desde Facturas</Alert>
+                    <p className="text-sm text-gray-600 dark:text-gray-400">{pending}</p>
+                    <button type="button" className={BTN2} onClick={onBack}>Volver</button>
+                </>
+            ) : (
+                <>
+                    <Alert>{error}</Alert>
+                    <button type="button" className={BTN} disabled={busy} onClick={charge}>Confirmar cobro</button>
+                    <button type="button" className={BTN2} disabled={busy} onClick={onBack}>Volver</button>
+                </>
+            )}
+            {/* Fuera de cualquier form: los botones del PIN no tienen type y lo enviarían */}
+            {approvalModal}
+        </section>
+    );
+}

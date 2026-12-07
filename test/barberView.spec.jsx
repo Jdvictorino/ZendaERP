@@ -6,6 +6,8 @@ vi.mock('../src/api/client.js', async (importOriginal) => {
     const actual = await importOriginal();
     return {
         ...actual,
+        // useApi lee la fila del barbero con api.get
+        default: { ...actual.default, get: vi.fn(async () => ({ inService: null, queue: [], toCharge: [] })) },
         auth: { ...actual.auth, login: vi.fn(), isAuthenticated: vi.fn(), getCurrentUser: vi.fn(), getProfile: vi.fn(), logout: vi.fn(), approve: vi.fn() },
         settings: { ...actual.settings, get: vi.fn() },
         salon: { me: vi.fn(), checkIn: vi.fn(), checkOut: vi.fn() },
@@ -83,7 +85,7 @@ describe('BarberView', () => {
         render(<BarberView />);
         expect(await screen.findByText('Sucursal Centro')).toBeTruthy();
         expect(screen.getByRole('heading', { name: 'Pedro Pérez' })).toBeTruthy();
-        expect(screen.getByText('Tu fila aparecerá aquí')).toBeTruthy();
+        expect(await screen.findByRole('heading', { name: 'Tu fila' })).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: 'Salir' }));
         await waitFor(() => expect(salon.checkOut).toHaveBeenCalled());
         expect(await screen.findByText(/No has marcado tu entrada/)).toBeTruthy();
