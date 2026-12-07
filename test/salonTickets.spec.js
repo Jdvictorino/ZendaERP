@@ -28,6 +28,7 @@ const db = {
     update: vi.fn(async ({ where, data }) => Object.assign(state.presence.find((p) => p.id === where.id), data)),
   },
   cashShift: { findFirst: vi.fn(async () => null) },
+  ecfSequence: { findMany: vi.fn(async ({ where, select }) => (state.ecfSequences || []).filter((q) => match(q, where)).map((q) => pick(q, select))) },
   company: { findUnique: vi.fn(async () => ({ settings: {} })) },
   serviceTicket: {
     findMany: vi.fn(async ({ where }) => state.tickets.filter((t) => match(t, where))),
@@ -324,8 +325,23 @@ describe('start, finish, my-queue y catálogo', () => {
   it('/catalog no devuelve el costo', async () => {
     const res = await run('get', '/catalog', { user: BARBER });
     expect(res.body.data).toHaveLength(3);
-    expect(res.body.data[0]).toEqual({ id: 'corte', name: 'Corte', price: 300, taxRate: 18, isService: true, durationMinutes: 30, unit: 'unidad', allowFractions: false, imageUrl: null });
+    expect(res.body.data[0]).toEqual({ id: 'corte', name: 'Corte', price: 300, taxRate: 18, isService: true, durationMinutes: 30, unit: 'unidad', allowFractions: false, imageUrl: null, needsChoice: false });
     res.body.data.forEach((p) => expect(p).not.toHaveProperty('costPrice'));
+  });
+
+  it('/catalog marca los productos con variantes y trae el e-CF de la empresa con sus secuencias activas', async () => {
+    state.products[2]._count = { variants: 2 };
+    state.ecfSequences = [
+      { id: 's1', companyId: 'c1', tipoEcf: 'E32', estado: 'activa', secuencial: 5, rangoHasta: 100, nombre: 'Consumo' },
+      { id: 's2', companyId: 'c1', tipoEcf: 'E31', estado: 'agotada', secuencial: 9, rangoHasta: 9, nombre: 'Crédito' },
+      { id: 's3', companyId: 'c2', tipoEcf: 'E32', estado: 'activa', secuencial: 1, rangoHasta: 0, nombre: 'Ajena' },
+    ];
+    db.company.findUnique.mockResolvedValueOnce({ ecfEnabled: true });
+    const res = await run('get', '/catalog', { user: BARBER });
+    expect(res.body.data.map((p) => p.needsChoice)).toEqual([false, false, true]);
+    expect(res.body.ecf).toEqual({ enabled: true, sequences: [{ tipoEcf: 'E32', estado: 'activa', secuencial: 5, rangoHasta: 100 }] });
+    expect(db.company.findUnique).toHaveBeenLastCalledWith({ where: { id: 'c1' }, select: { ecfEnabled: true } });
+    state.ecfSequences = [];
   });
 });
 

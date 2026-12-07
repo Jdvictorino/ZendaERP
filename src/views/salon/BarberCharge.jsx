@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { invoices, salon, settings } from '../../api/client.js';
 import useApproval from '../../hooks/useApproval.js';
-import { invoiceTotals, round2 } from '../../utils/tax.js';
+import { invoiceTotals, round2, suggestedVoucher } from '../../utils/tax.js';
 import { buildVoucherOptions } from '../../utils/voucherOptions.js';
 import { rncValid, cedulaValid } from '../../utils/supplierId.js';
 import { formatCurrency } from '../../utils/formatCurrency.js';
@@ -25,6 +25,7 @@ const docOk = (d) => (d.length === 9 ? rncValid(d) : d.length === 11 && cedulaVa
 export default function BarberCharge({ ticket, onDone, onBack }) {
     const [catalog, setCatalog] = useState(null);
     const [company, setCompany] = useState(null);
+    const [ecf, setEcf] = useState(null);
     const [extras, setExtras] = useState([]); // [{ productId, quantity }]
     const [pick, setPick] = useState('');
     const [withRnc, setWithRnc] = useState(false);
@@ -39,7 +40,7 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
 
     useEffect(() => {
         Promise.all([salon.catalog(), settings.get()])
-            .then(([c, s]) => { setCatalog(c.data || []); setCompany(s || {}); })
+            .then(([c, s]) => { setCatalog(c.data || []); setEcf(c.ecf || { enabled: false, sequences: [] }); setCompany(s || {}); })
             .catch((e) => setError(e.message || 'No se pudo cargar el catálogo'));
     }, []);
 
@@ -53,7 +54,7 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
     const items = [...services, ...extras.map((x) => line(byId.get(x.productId), x.quantity))];
     const { total } = invoiceTotals(items);
     const money = (n) => formatCurrency(n, company.currency || 'DOP');
-    const products = catalog.filter((p) => !p.isService);
+    const products = catalog.filter((p) => !p.isService && !p.needsChoice); // con variantes se vende en caja, donde se elige
 
     const add = () => {
         if (!pick) return;
@@ -66,16 +67,20 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
         setError('');
         const buyer = withRnc ? doc.replace(/[\s-]/g, '') : undefined;
         if (withRnc && !docOk(buyer)) return setError('Escribe un RNC (9 dígitos) o una cédula (11) válidos');
-        // Comprobante tradicional según los talonarios de la empresa: B01 con RNC, B02 si hay, si no sin valor fiscal
-        const offered = buildVoucherOptions(company).map((o) => o.value);
-        const ncfType = withRnc ? 'B01' : offered.includes('B02') ? 'B02' : 'NoFiscal';
-        if (!offered.includes(ncfType)) return setError('No hay comprobantes de crédito fiscal; cobra en caja');
+        // Mismo criterio que el POS: el comprobante sugerido (E32/B02, o E31/B01 con RNC) si tiene secuencia;
+        // si no, sin valor fiscal para el consumidor final y a caja con RNC
+        const offered = buildVoucherOptions(company, ecf).map((o) => o.value);
+        const code = suggestedVoucher(withRnc ? { taxpayerType: 'empresa' } : null, { ecf: ecf.enabled, exempt: false });
+        const ncfType = offered.includes(code) ? code : withRnc ? null : 'NoFiscal';
+        if (!ncfType) return setError('No hay comprobantes de crédito fiscal; cobra en caja');
         const parts = method === 'Mixto'
             ? Object.fromEntries(Object.keys(NO_PARTS).map((k) => [k, round2(Number(mixed[k]) || 0)]))
             : { ...NO_PARTS, [PART[method]]: total };
         if (Object.values(parts).some((v) => v < 0)) return setError('Los montos no pueden ser negativos');
         if (method === 'Mixto' && Math.abs(round2(parts.efectivo + parts.tarjeta + parts.chequeTransferencia) - total) > 0.005) return setError('Las formas de pago deben sumar el total');
 
+        // El id del cobro antes de crear: si el navegador no lo puede generar, falla sin dejar una factura pendiente
+        const paymentId = crypto.randomUUID();
         inFlight.current = true;
         setBusy(true);
         const body = {
@@ -99,7 +104,7 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
             await invoices.bill(invoice.id, ncfType, buyer);
             // Lo cobrado es el total que calculó el servidor; con Mixto, lo que se escribió (que ya suma el total)
             const amount = method === 'Mixto' ? round2(parts.efectivo + parts.tarjeta + parts.chequeTransferencia) : Number(invoice.total);
-            const paymentBreakdown = { id: crypto.randomUUID(), date: new Date().toISOString(), ...(method === 'Mixto' ? parts : { ...NO_PARTS, [PART[method]]: amount }) };
+            const paymentBreakdown = { id: paymentId, date: new Date().toISOString(), ...(method === 'Mixto' ? parts : { ...NO_PARTS, [PART[method]]: amount }) };
             await invoices.update(invoice.id, { paidAmount: amount, paymentStatus: 'Pagado', paymentMethod: method, paymentBreakdown, payments: [paymentBreakdown] });
             onDone(ticket);
         } catch (e) {
@@ -112,7 +117,7 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
         <section aria-label={`Cobrar ${ticket.label}`} className="flex flex-col gap-3">
             <h2 className="text-lg font-semibold">Cobrar {ticket.label} · {ticket.customerName}</h2>
             <ul className="flex flex-col gap-2">
-                {services.map((s) => <li key={s.productId} className="flex justify-between gap-2"><span>{s.productName}{s.quantity !== 1 && ` × ${s.quantity}`}</span><span>{money(s.unitPrice * s.quantity)}</span></li>)}
+                {services.map((s, i) => <li key={i} className="flex justify-between gap-2"><span>{s.productName}{s.quantity !== 1 && ` × ${s.quantity}`}</span><span>{money(s.unitPrice * s.quantity)}</span></li>)}
                 {extras.map((x) => {
                     const p = byId.get(x.productId);
                     return (

@@ -408,12 +408,21 @@ router.get('/my-queue', barber, async (req, res, next) => {
  */
 router.get('/catalog', queueOrBarber, async (req, res, next) => {
   try {
-    const rows = await prisma.product.findMany({
-      where: { companyId: req.companyId, status: 'active' },
-      select: { id: true, name: true, salePrice: true, taxRate: true, isService: true, durationMinutes: true, unit: true, allowFractions: true, imageUrl: true },
-      orderBy: { name: 'asc' }
+    const [rows, company, sequences] = await Promise.all([
+      prisma.product.findMany({
+        where: { companyId: req.companyId, status: 'active' },
+        select: { id: true, name: true, salePrice: true, taxRate: true, isService: true, durationMinutes: true, unit: true, allowFractions: true, imageUrl: true, _count: { select: { variants: true } } },
+        orderBy: { name: 'asc' }
+      }),
+      prisma.company.findUnique({ where: { id: req.companyId }, select: { ecfEnabled: true } }),
+      prisma.ecfSequence.findMany({ where: { companyId: req.companyId, estado: 'activa' }, select: { tipoEcf: true, estado: true, secuencial: true, rangoHasta: true } }),
+    ]);
+    // needsChoice: con variantes la venta sin elegir una no tiene existencia ni precio propio (el celular no la ofrece).
+    // ecf: lo que el POS usa para elegir el comprobante; el barbero no puede leer /api/ecf
+    res.json({
+      data: rows.map(({ salePrice, _count, ...p }) => ({ ...p, price: salePrice, needsChoice: (_count?.variants || 0) > 0 })),
+      ecf: { enabled: !!company?.ecfEnabled, sequences },
     });
-    res.json({ data: rows.map(({ salePrice, ...p }) => ({ ...p, price: salePrice })) });
   } catch (error) {
     next(error);
   }

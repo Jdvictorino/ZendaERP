@@ -175,6 +175,41 @@ describe('BarberCharge', () => {
         });
     });
 
+    it('con e-CF: E32 por defecto y E31 con RNC, como el POS', async () => {
+        const sequences = [{ tipoEcf: 'E32', estado: 'activa', secuencial: 5, rangoHasta: 100 }, { tipoEcf: 'E31', estado: 'activa', secuencial: 2, rangoHasta: 0 }];
+        api.salon.catalog.mockResolvedValue({ data: [CORTE, GEL], ecf: { enabled: true, sequences } });
+        await openCharge();
+        confirm();
+        await waitFor(() => expect(api.invoices.bill).toHaveBeenCalledWith('inv1', 'E32', undefined));
+        cleanup();
+        api.invoices.bill.mockClear();
+        await openCharge();
+        fireEvent.click(screen.getByLabelText('Con RNC'));
+        fireEvent.change(screen.getByLabelText('RNC o cédula'), { target: { value: '131000002' } });
+        confirm();
+        await waitFor(() => expect(api.invoices.bill).toHaveBeenCalledWith('inv1', 'E31', '131000002'));
+    });
+
+    it('con e-CF sin secuencia E32 sale sin valor fiscal aunque haya B02; sin E31 "Con RNC" va a caja', async () => {
+        api.salon.catalog.mockResolvedValue({ data: [CORTE], ecf: { enabled: true, sequences: [] } });
+        await openCharge();
+        fireEvent.click(screen.getByLabelText('Con RNC'));
+        fireEvent.change(screen.getByLabelText('RNC o cédula'), { target: { value: '131000002' } });
+        confirm();
+        expect(await screen.findByText('No hay comprobantes de crédito fiscal; cobra en caja')).toBeTruthy();
+        fireEvent.click(screen.getByLabelText('Con RNC'));
+        confirm();
+        await waitFor(() => expect(api.invoices.bill).toHaveBeenCalledWith('inv1', 'NoFiscal', undefined));
+    });
+
+    it('un producto con variantes no se ofrece', async () => {
+        api.salon.catalog.mockResolvedValue({ data: [CORTE, GEL, { id: 'p3', name: 'Gorra', price: '300', taxRate: '18', isService: false, needsChoice: true }] });
+        await openCharge();
+        const select = screen.getByLabelText('Agregar producto');
+        expect(within(select).getByRole('option', { name: /Gel/ })).toBeTruthy();
+        expect(within(select).queryByRole('option', { name: /Gorra/ })).toBeNull();
+    });
+
     it('sin secuencia B02 el consumidor final sale sin valor fiscal; sin B01 "Con RNC" no deja cobrar', async () => {
         api.settings.get.mockResolvedValue({ currency: 'DOP', ncf: {}, ncfSequences: [] });
         await openCharge();
