@@ -228,6 +228,8 @@ router.get('/queue', queueStaff, async (req, res, next) => {
       branchBarbers,
       unassigned: waiting.filter((t) => t.barberId == null).map(flagged),
       toCharge: tickets.filter((t) => t.status === 'done').map(withLabel),
+      // Las citas del día (futuras incluidas) para la agenda; las canceladas y las que no vinieron no ocupan hora
+      appointments: dayTickets.filter((t) => t.scheduledAt && ['waiting', 'in_service', 'done', 'charged'].includes(t.status)).map(flagged),
       // Solo hoy: la presencia de ahora no dice nada de las citas de otro día
       absentAppointments: date === today ? waiting.filter((t) => t.scheduledAt && t.barberId && !present.has(t.barberId)).map(flagged) : [],
     });

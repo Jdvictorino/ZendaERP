@@ -12,6 +12,8 @@ describe('menú de usuario de sucursal', () => {
         const on = (salonOn) => renderHook(() => useNavigationItems('manager', false, false, salonOn)).result.current.map((i) => i.id);
         expect(on(false)).not.toContain('salon-queue');
         expect(on(true)).toContain('salon-queue');
+        expect(on(false)).not.toContain('salon-agenda');
+        expect(on(true)).toContain('salon-agenda');
     });
     it('un gerente limitado no ve las pantallas financieras y uno sin sucursal sí', () => {
         const limited = ids('manager', true);

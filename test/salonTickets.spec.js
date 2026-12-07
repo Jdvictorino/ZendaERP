@@ -200,6 +200,18 @@ describe('GET /queue', () => {
     expect(res.body.absentAppointments.map((t) => [t.id, t.late])).toEqual([['appt2', true]]);
   });
 
+  it('appointments: las citas del día con hora, futuras incluidas, sin canceladas ni las de sin hora', async () => {
+    state.tickets.push(
+      ticket({ id: 'fut', number: 1, barberId: 'u2', scheduledAt: at('15:00') }),
+      ticket({ id: 'any', number: 2, scheduledAt: at('11:00') }),
+      ticket({ id: 'canc', number: 3, barberId: 'u1', scheduledAt: at('12:00'), status: 'cancelled' }),
+      ticket({ id: 'walk', number: 4, barberId: 'u1' }),
+      ticket({ id: 'tom', dayKey: '2026-12-09', number: 1, scheduledAt: at('09:00', '2026-12-09') }),
+    );
+    const res = await run('get', '/queue');
+    expect(res.body.appointments.map((t) => [t.id, t.label, t.late])).toEqual([['fut', 'A-001', false], ['any', 'A-002', false]]);
+  });
+
   it('otro día: sin "Barbero ausente" (la presencia de ahora no cuenta para mañana)', async () => {
     state.tickets.push(ticket({ id: 'tom', dayKey: '2026-12-09', barberId: 'u2', scheduledAt: at('09:00', '2026-12-09') }));
     const res = await run('get', '/queue', { query: { date: '2026-12-09' } });

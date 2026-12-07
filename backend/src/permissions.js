@@ -28,7 +28,8 @@ export const VIEW_PERMISSIONS = {
   'company-profile': ['admin', 'manager', 'supervisor', 'cashier', 'driver', 'accountant', 'viewer'],
   settings: ['admin', 'manager'],
   'salon-barber': ['barber'],
-  'salon-queue': ['admin', 'manager', 'supervisor', 'cashier']
+  'salon-queue': ['admin', 'manager', 'supervisor', 'cashier'],
+  'salon-agenda': ['admin', 'manager', 'supervisor', 'cashier']
 };
 
 export const rolesFor = (...views) => [...new Set(views.flatMap((v) => VIEW_PERMISSIONS[v] || []))];
