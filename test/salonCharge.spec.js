@@ -262,6 +262,15 @@ describe('turno de caja del cobro', () => {
     for (const body of [{ paidAmount: 118 }, { paidAmount: 118, payments: [{ id: 'p1', efectivo: 50 }] }, { payments: [{ id: 'p1', efectivo: 118 }] }, { paymentBreakdown: { id: 'p1', tarjeta: 118 }, amountPaid: 100 }]) {
       expect((await put(body)).code).toBe(400);
     }
+    const credit = [{ paidAmount: 118, paymentBreakdown: { id: 'x', credito: 118 } }, { paidAmount: 118, paymentMethod: 'Crédito', paymentBreakdown: { id: 'x', efectivo: 118 } }];
+    for (const body of credit) {
+      const res = await put(body);
+      expect(res.code).toBe(403);
+      expect(res.body.error).toBe('El cobro a crédito se hace en caja');
+    }
+    expect((await put({ paidAmount: 118, paymentBreakdown: { id: 'x', efectivo: -100, tarjeta: 218 } })).code).toBe(400);
+    expect((await put({ paidAmount: 118, status: 'pagado', paymentBreakdown: { id: 'x', efectivo: 118 } })).code).toBe(400);
+    expect((await put({ paidAmount: 118, paymentStatus: 'Entregado', paymentBreakdown: { id: 'x', efectivo: 118 } })).code).toBe(400);
     expect(state.invoices[0]).toMatchObject({ amountPaid: 0, payments: [] });
     const ok = await put({ paidAmount: 118, paymentStatus: 'Pagado', paymentMethod: 'Mixto', paymentBreakdown: { id: 'p2', efectivo: 100, tarjeta: 18 } });
     expect(ok.code).toBe(200);

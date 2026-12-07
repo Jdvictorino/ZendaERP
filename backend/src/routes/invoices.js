@@ -39,6 +39,8 @@ const LAST_RECEIVED_ECF = { where: { dgiiStatus: { in: ECF_RECEIVED } }, orderBy
 const VOID_STATUSES = ['Anulado', 'Cancelado'];
 const canManageInvoices = (user) => !!user?.isAdmin || ['admin', 'manager'].includes(user?.role);
 // El barbero solo factura y cobra la factura de un turno suyo
+// Los estados que da invoiceStatus (withholdings.js)
+const PAYMENT_STATUSES = ['Pendiente', 'Pagado Parcialmente', 'Pagado'];
 const BARBER_PUT_FIELDS = new Set(['paidAmount', 'amountPaid', 'paymentStatus', 'status', 'payments', 'paymentBreakdown', 'paymentMethod']);
 const barberDenied = async (req, invoiceId) => req.user.role === 'barber'
   && !(await prisma.serviceTicket.findFirst({ where: { companyId: req.companyId, invoiceId, barberId: req.user.id }, select: { id: true } }));
@@ -610,7 +612,12 @@ router.put('/:id', authorize(...rolesFor('orders', 'invoices'), 'barber'), async
       if (Object.keys(body).some((k) => !BARBER_PUT_FIELDS.has(k))) return res.status(403).json({ error: 'Solo puedes registrar el cobro' });
       const previous = previousPayments(invoice);
       const fresh = appendPayments(previous, addedPayments(invoice, body)).slice(previous.length);
-      const added = fresh.reduce((s, p) => s + ['efectivo', 'tarjeta', 'chequeTransferencia', 'credito'].reduce((t, k) => t + (Number(p?.[k]) || 0), 0), 0);
+      const part = (p, k) => Number(p?.[k]) || 0;
+      // El crédito no es dinero en la caja: ese cobro se hace en caja
+      if (fresh.some((p) => part(p, 'credito') > 0) || /cr[eé]dito/i.test(body.paymentMethod || '')) return res.status(403).json({ error: 'El cobro a crédito se hace en caja' });
+      if (fresh.some((p) => ['efectivo', 'tarjeta', 'chequeTransferencia', 'credito'].some((k) => part(p, k) < 0))) return res.status(400).json({ error: 'Los montos no pueden ser negativos.' });
+      if ([body.status, body.paymentStatus].some((x) => x !== undefined && !PAYMENT_STATUSES.includes(x))) return res.status(400).json({ error: 'Estado de pago no válido' });
+      const added = fresh.reduce((s, p) => s + part(p, 'efectivo') + part(p, 'tarjeta') + part(p, 'chequeTransferencia'), 0);
       const paid = body.amountPaid ?? body.paidAmount;
       const raised = paid === undefined ? 0 : Number(paid) - Number(invoice.amountPaid || 0);
       if (!(Math.abs(raised - added) <= 0.01)) return res.status(400).json({ error: 'Lo cobrado debe ser igual a los pagos registrados' });
