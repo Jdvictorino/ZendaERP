@@ -49,7 +49,14 @@ export function getAccessToken() {
 // FETCH WRAPPER CON AUTH
 // =============================================
 
-async function refreshAccessToken() {
+// El servidor borra la llave al usarla: los 401 simultáneos esperan la misma renovación
+let refreshing = null;
+function refreshAccessToken() {
+  refreshing ??= renewTokens().finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+async function renewTokens() {
   if (!refreshToken) {
     throw new Error('No refresh token available');
   }
@@ -64,7 +71,8 @@ async function refreshAccessToken() {
 
   if (!response.ok) {
     clearTokens();
-    window.location.href = '/login';
+    // Sin sesión la app abre su propio inicio de sesión; '/login' en Electron (file://) deja la ventana en blanco
+    window.location.reload();
     throw new Error('Session expired');
   }
 
