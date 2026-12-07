@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
     warehouses: { list: vi.fn() },
     salon: { presence: vi.fn(), regenerateStaffQr: vi.fn(), closePresence: vi.fn() },
     shifts: { close: vi.fn() },
+    invoices: { list: vi.fn() },
     auth: { approve: vi.fn() },
 }));
 vi.mock('../src/api/client.js', () => ({ default: api, ...api, settings: { update: (...a) => update(...a) } }));
@@ -37,6 +38,7 @@ beforeEach(() => {
     update.mockImplementation(async (p) => p);
     useApiCrud.mockImplementation(() => ({ data: shiftRows.data, loading: false, error: null, remove: vi.fn(), refetch: vi.fn() }));
     confirmDialog.mockResolvedValue(true);
+    api.invoices.list.mockResolvedValue({ data: [] });
     api.warehouses.list.mockResolvedValue({ branches: [{ id: 'b1', name: 'Centro', isActive: true, staffQrToken: 'tok1' }], warehouses: [] });
     api.salon.presence.mockResolvedValue({ data: [{ id: 'p1', branch: { name: 'Centro' }, user: { firstName: 'Pedro', lastName: 'Gil' }, checkInAt: '2026-12-06T14:00:00.000Z' }] });
 });
@@ -180,6 +182,7 @@ describe('Turnos de caja', () => {
         const buttons = screen.getAllByRole('button', { name: 'Cerrar turno' });
         expect(buttons).toHaveLength(1); // solo la fila del barbero
         fireEvent.click(buttons[0]);
+        await waitFor(() => expect(api.invoices.list).toHaveBeenCalledWith({ paymentShiftId: 's1' }));
         expect(await screen.findByText(/Caja: Barbero Pedro Gil\. Cuenta el efectivo/)).toBeTruthy();
         fireEvent.click(screen.getAllByRole('button', { name: 'Cerrar turno' }).at(-1));
         await waitFor(() => expect(api.shifts.close).toHaveBeenCalledWith('s1', 0, '', undefined));

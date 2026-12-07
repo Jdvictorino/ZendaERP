@@ -20,11 +20,12 @@ import {
     Settings,
     ShoppingBag,
     ClipboardList,
-    CalendarClock
+    CalendarClock,
+    ListOrdered
 } from 'lucide-react';
 import { filterNavItemsByRole } from '../utils/permissions.js';
 
-export const useNavigationItems = (role, isMasterUser, isLimited = false) => {
+export const useNavigationItems = (role, isMasterUser, isLimited = false, salonOn = false) => {
     const finalRole = isMasterUser ? 'admin' : (role || 'viewer');
 
     const navItems = useMemo(() => {
@@ -56,11 +57,12 @@ export const useNavigationItems = (role, isMasterUser, isLimited = false) => {
             { id: 'suppliers', label: 'Proveedores', icon: Truck },
         ];
 
+        if (salonOn) items.splice(2, 0, { id: 'salon-queue', label: 'Fila', icon: ListOrdered });
         items.push({ id: 'users', label: 'Gestionar Usuarios', icon: Shield });
         items.push({ id: 'settings', label: 'Configuración', icon: Settings });
 
         return filterNavItemsByRole(finalRole, items, isLimited);
-    }, [finalRole, isLimited]);
+    }, [finalRole, isLimited, salonOn]);
 
     return navItems;
 };

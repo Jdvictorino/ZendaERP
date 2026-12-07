@@ -34,11 +34,16 @@ const CierreCajaModal = ({ currentUserProfile, companyProfile, onClose }) => {
                     today.setHours(0, 0, 0, 0);
                     const result = await invoicesApi.list({ from: today.toISOString(), status: 'Pagado' });
                     const invoiceList = result.data || [];
-                    
+                    // El efectivo de los turnos de barbero lo cuadra cada barbero: no entra en el de la caja
+                    const barberShiftIds = new Set(((await shifts.list({ includeBarbers: 1, from: today.toISOString() })).data || [])
+                        .filter(sh => sh.registerId?.startsWith('barber:')).map(sh => sh.id));
+                    const barberCash = (inv) => (Array.isArray(inv.payments) ? inv.payments : [])
+                        .filter(p => barberShiftIds.has(p.shiftId)).reduce((t, p) => t + (Number(p.efectivo) || 0), 0);
+
                     invoiceList.forEach(inv => {
                         facturasProcesadas.push(inv.id);
                         if (inv.paymentMethod === 'efectivo') {
-                            totalEfectivo += Number(inv.amountPaid || 0);
+                            totalEfectivo += Math.max(0, Number(inv.amountPaid || 0) - barberCash(inv));
                         } else if (inv.paymentMethod === 'tarjeta') {
                             totalTarjeta += Number(inv.amountPaid || 0);
                         }
