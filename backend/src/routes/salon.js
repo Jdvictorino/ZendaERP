@@ -205,9 +205,12 @@ router.get('/queue', queueStaff, async (req, res, next) => {
     // Barberos de la sucursal, más los de fuera presentes aquí o con un turno en curso aquí
     const users = await prisma.user.findMany({
       where: { companyId: req.companyId, role: 'barber', status: 'active', OR: [{ branchId }, { id: { in: [...present, ...busy] } }] },
-      select: { id: true, firstName: true, lastName: true },
+      select: { id: true, firstName: true, lastName: true, branchId: true },
       orderBy: { firstName: 'asc' }
     });
+    const fullName = (u) => [u.firstName, u.lastName].filter(Boolean).join(' ');
+    // Para "Lo hizo" en la caja: los de la sucursal y los presentes aquí, estén o no en la fila
+    const branchBarbers = users.filter((u) => u.branchId === branchId || present.has(u.id)).map((u) => ({ id: u.id, name: fullName(u) }));
     const barbers = users.filter((u) => present.has(u.id) || withAppts.has(u.id) || busy.has(u.id)).map((u) => {
       const inService = tickets.find((t) => t.status === 'in_service' && t.barberId === u.id) || null;
       return {
@@ -222,6 +225,7 @@ router.get('/queue', queueStaff, async (req, res, next) => {
     const flagged = (t) => ({ ...withLabel(t), late: isLate(t, now) });
     res.json({
       barbers,
+      branchBarbers,
       unassigned: waiting.filter((t) => t.barberId == null).map(flagged),
       toCharge: tickets.filter((t) => t.status === 'done').map(withLabel),
       // Solo hoy: la presencia de ahora no dice nada de las citas de otro día

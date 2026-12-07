@@ -35,7 +35,9 @@ const CierreCajaModal = ({ currentUserProfile, companyProfile, onClose }) => {
                     const result = await invoicesApi.list({ from: today.toISOString(), status: 'Pagado' });
                     const invoiceList = result.data || [];
                     // El efectivo de los turnos de barbero lo cuadra cada barbero: no entra en el de la caja
-                    const barberShiftIds = new Set(((await shifts.list({ includeBarbers: 1, from: today.toISOString() })).data || [])
+                    // abiertos (aunque sean de antes de hoy) y los de hoy; sin ellos el cierre quedaría con un esperado falso
+                    const [openB, todayB] = await Promise.all([shifts.list({ includeBarbers: 1, status: 'open' }), shifts.list({ includeBarbers: 1, from: today.toISOString() })]);
+                    const barberShiftIds = new Set([...(openB.data || []), ...(todayB.data || [])]
                         .filter(sh => sh.registerId?.startsWith('barber:')).map(sh => sh.id));
                     const barberCash = (inv) => (Array.isArray(inv.payments) ? inv.payments : [])
                         .filter(p => barberShiftIds.has(p.shiftId)).reduce((t, p) => t + (Number(p.efectivo) || 0), 0);
@@ -50,6 +52,7 @@ const CierreCajaModal = ({ currentUserProfile, companyProfile, onClose }) => {
                     });
                 } catch (err) {
                     console.error('Error obteniendo facturas', err);
+                    toast.error('No se pudieron cargar los cobros del día: el cierre no es confiable. Cierra y vuelve a abrir.');
                 }
 
                 // Cargar movimientos de caja del día

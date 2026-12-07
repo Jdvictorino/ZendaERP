@@ -34,6 +34,7 @@ import useApproval from '../hooks/useApproval.js';
 import { round2, lineAmounts, isTaxExempt, exemptionStatus, suggestedVoucher, todayRD, voucherError } from '../utils/tax.js';
 import { paymentTermsOf, isCashTerm, downPayment } from '../utils/paymentTerms.js';
 import { cashTermId, proposedTermId, toggledTermId, termPayload, paysToday } from '../utils/saleTerms.js';
+import { CHARGE_KEY } from './salon/QueueView.jsx';
 import { salonModuleOn } from '../utils/salonModule.js';
 import { buildVoucherOptions, missingVoucherWarning } from '../utils/voucherOptions.js';
 
@@ -246,7 +247,8 @@ function BarberPick({ row, barbers, onBarber }) {
   return (
     <label className="mt-1 flex items-center gap-2 text-xs font-normal text-ink-muted">Lo hizo
       <select className="input-base h-8 w-auto py-0 pl-2 pr-7 text-xs" value={row.barberId || ''} onChange={e => onBarber(row.id, e.target.value || null)}>
-        <option value="">Sin barbero</option>
+        {!row.barberId && <option value="" disabled>Elige el barbero</option>}
+        {row.barberId && !barbers.some(b => b.id === row.barberId) && <option value={row.barberId}>Barbero del turno</option>}
         {barbers.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
       </select>
     </label>
@@ -499,13 +501,13 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   posCurrency = companyProfile?.currency || 'DOP';
 
   // ── Por cobrar del salón: turnos terminados que se cargan al carrito ──
-  const [salonQ, setSalonQ] = useState({ toCharge: [], barbers: [] });
+  const [salonQ, setSalonQ] = useState({ toCharge: [], branchBarbers: [] });
   const [showDone, setShowDone] = useState(false);
   const [ticket, setTicket] = useState(null);
   const [salonPay, setSalonPay] = useState(false); // la factura del turno espera su pago
   const pendingCustomer = useRef(false);
-  const salonBarbers = salonQ.barbers;
-  const refreshSalon = useCallback(() => api.salon.queue().then((q) => { setSalonQ({ toCharge: q.toCharge || [], barbers: q.barbers || [] }); return q; }).catch(() => null), []);
+  const salonBarbers = salonQ.branchBarbers;
+  const refreshSalon = useCallback(() => api.salon.queue().then((q) => { setSalonQ({ toCharge: q.toCharge || [], branchBarbers: q.branchBarbers || [] }); return q; }).catch(() => null), []);
   const loadTicket = async (t) => {
     if (rows.length && !(await confirmDialog('Se reemplazará lo que hay en el carrito.', { title: 'Cargar turno', confirmText: 'Cargar turno' }))) return;
     try {
@@ -529,9 +531,9 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   useEffect(() => { if (!rows.length) setTicket(null); }, [rows.length]);
   useEffect(() => {
     if (!salonOn) return;
-    const id = sessionStorage.getItem('salon:chargeTicket');
-    sessionStorage.removeItem('salon:chargeTicket');
-    refreshSalon().then((q) => { const t = id && q?.toCharge?.find((x) => x.id === id); if (t) loadTicket(t); });
+    const id = sessionStorage.getItem(CHARGE_KEY);
+    sessionStorage.removeItem(CHARGE_KEY);
+    refreshSalon().then((q) => { const t = id && q?.toCharge?.find((x) => x.id === id); if (t) loadTicket(t); else if (id) toast.error('Ese turno ya no está por cobrar'); });
   }, [salonOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const c = pendingCustomer.current && ticket?.customerId && customersList.find((x) => x.id === ticket.customerId);
@@ -891,7 +893,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
       if (ticket) { setSalonPay(!isCredit); refreshSalon(); }
       handleNew();
     } catch (err) {
-      if (ticket && err.status === 409) { toast.error(err.message); handleNew(); refreshSalon(); } // ya cobrado o sin terminar: sale del carrito
+      if (ticket && err.status === 409 && ['Este turno ya se cobró', 'El turno aún no está terminado'].includes(err.message)) { toast.error(err.message); handleNew(); refreshSalon(); } // ya cobrado o sin terminar: sale del carrito
       else toast.error('No se pudo guardar la venta: ' + err.message);
       playErrorSound();
     } finally {

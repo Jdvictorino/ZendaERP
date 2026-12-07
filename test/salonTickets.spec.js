@@ -196,6 +196,7 @@ describe('GET /queue', () => {
     expect(res.body.barbers[0].queue.map((t) => [t.id, t.label, t.waitMinutes])).toEqual([['free', 'A-002', 0], ['w1', 'A-001', 30]]);
     expect(res.body.unassigned.map((t) => t.id)).toEqual(['free']);
     expect(res.body.toCharge.map((t) => t.id)).toEqual(['done']);
+    expect(res.body.branchBarbers.map((b) => b.id)).toEqual(['u1', 'u2']); // todos los de la sucursal, presentes o no
     expect(res.body.absentAppointments.map((t) => [t.id, t.late])).toEqual([['appt2', true]]);
   });
 

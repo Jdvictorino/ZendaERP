@@ -8,6 +8,11 @@ const ids = (role, limited) => renderHook(() => useNavigationItems(role, false, 
 const FINANCE = ['finance-accounts-receivable', 'finance-accounts-payable', 'finance-expenses', 'finance-fiscal-management', 'finance-accounting'];
 
 describe('menú de usuario de sucursal', () => {
+    it('"Fila" sale solo con el módulo del salón', () => {
+        const on = (salonOn) => renderHook(() => useNavigationItems('manager', false, false, salonOn)).result.current.map((i) => i.id);
+        expect(on(false)).not.toContain('salon-queue');
+        expect(on(true)).toContain('salon-queue');
+    });
     it('un gerente limitado no ve las pantallas financieras y uno sin sucursal sí', () => {
         const limited = ids('manager', true);
         FINANCE.filter((f) => f !== 'finance-accounting').forEach((f) => expect(limited).not.toContain(f));

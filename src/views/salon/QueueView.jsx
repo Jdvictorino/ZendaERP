@@ -5,6 +5,7 @@ import { useApi } from '../../hooks/useApi.js';
 import { salon } from '../../api/client.js';
 import Button from '../../components/ui/Button.jsx';
 import Modal from '../../components/ui/Modal.jsx';
+import { confirmDialog } from '../../utils/confirmDialog.jsx';
 import { badgeClass } from '../../components/ui/Badge.jsx';
 
 export const CHARGE_KEY = 'salon:chargeTicket'; // el POS lo lee al abrir
@@ -114,8 +115,11 @@ export default function QueueView({ setView }) {
         try { await fn(t); refetch(); } catch (e) { toast.error(e?.message || 'No se pudo hacer el cambio.'); }
     };
     const start = (t) => (t.barberId ? act((x) => salon.startTicket(x.id))(t) : setAsk({ mode: 'start', ticket: t }));
-    const cancel = act((t) => salon.updateTicket(t.id, { status: 'cancelled' }));
-    const noShow = act((t) => salon.updateTicket(t.id, { status: 'no_show' }));
+    const sure = (text, status) => async (t) => {
+        if (await confirmDialog(`${text} ${t.label} · ${t.customerName}.`, { title: text, confirmText: text })) await act((x) => salon.updateTicket(x.id, { status }))(t);
+    };
+    const cancel = sure('Cancelar el turno', 'cancelled');
+    const noShow = sure('Marcar como "No vino"', 'no_show');
     const finish = act((t) => salon.finishTicket(t.id));
     const change = (t) => setAsk({ mode: 'change', ticket: t });
     const charge = (t) => { sessionStorage.setItem(CHARGE_KEY, t.id); setView?.('orders'); };
@@ -173,7 +177,7 @@ export default function QueueView({ setView }) {
                 </ul>
             </section>
             {showNew && <NewTicketModal barbers={barbers} onClose={() => setShowNew(false)} onDone={done} />}
-            <BarberModal ask={ask} barbers={barbers} onClose={() => setAsk(null)} onDone={done} />
+            {ask && <BarberModal key={`${ask.mode}:${ask.ticket.id}`} ask={ask} barbers={barbers} onClose={() => setAsk(null)} onDone={done} />}
         </div>
     );
 }

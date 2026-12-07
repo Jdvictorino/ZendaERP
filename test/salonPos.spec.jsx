@@ -32,7 +32,7 @@ beforeEach(() => {
     api.ecf.getConfig.mockResolvedValue({}); api.ecf.getSequences.mockResolvedValue([]);
     api.warehouses.list.mockResolvedValue({ warehouses: [], workWarehouseId: '' });
     api.invoices.create.mockResolvedValue({ id: 'i1' }); api.invoices.bill.mockResolvedValue({});
-    api.salon.queue.mockResolvedValue({ toCharge: [ticket], barbers: [{ id: 'b1', name: 'Pedro' }, { id: 'b2', name: 'Luis' }] });
+    api.salon.queue.mockResolvedValue({ toCharge: [ticket], branchBarbers: [{ id: 'b2', name: 'Luis' }, { id: 'b3', name: 'Ana' }] });
     api.salon.catalog.mockResolvedValue({ data: [{ id: 'p1', name: 'Corte', price: '500.00', taxRate: '0.00', isService: true }] });
 });
 
@@ -43,6 +43,33 @@ const load = async () => {
 };
 
 describe('POS: por cobrar del salón', () => {
+    it('"Lo hizo" lista los barberos de la sucursal y conserva al del turno aunque no esté en la lista', async () => {
+        renderPos();
+        await load();
+        const sel = screen.getAllByLabelText('Lo hizo')[0];
+        expect([...sel.options].map((o) => o.textContent)).toEqual(['Barbero del turno', 'Luis', 'Ana']);
+        expect(sel.value).toBe('b1');
+    });
+    it('un 409 que no es del turno no vacía el carrito', async () => {
+        api.invoices.create.mockRejectedValue(Object.assign(new Error('Stock insuficiente'), { status: 409 }));
+        renderPos();
+        await load();
+        fireEvent.click(screen.getAllByText('Cobrar y facturar')[0]);
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith('No se pudo guardar la venta: Stock insuficiente'));
+        expect(screen.getAllByLabelText('Lo hizo').length).toBeGreaterThan(0);
+    });
+    it('cerrar el cobro sin pagar avisa que la factura quedó pendiente', async () => {
+        renderPos();
+        await load();
+        fireEvent.click(screen.getAllByText('Cobrar y facturar')[0]);
+        fireEvent.click(await screen.findByLabelText('Cerrar'));
+        expect(toast.error).toHaveBeenCalledWith('La factura quedó pendiente; cóbrala desde Facturas');
+    });
+    it('un turno guardado que ya no está por cobrar avisa', async () => {
+        sessionStorage.setItem('salon:chargeTicket', 'otro');
+        renderPos();
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Ese turno ya no está por cobrar'));
+    });
     it('sin el módulo no aparece el botón', async () => {
         renderPos({ businessType: 'distribuidora' });
         await waitFor(() => expect(api.warehouses.list).toHaveBeenCalled());

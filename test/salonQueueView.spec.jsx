@@ -6,6 +6,8 @@ const api = vi.hoisted(() => ({ salon: { createTicket: vi.fn(), updateTicket: vi
 vi.mock('../src/api/client.js', () => ({ default: api, ...api }));
 const queue = vi.hoisted(() => ({ data: null }));
 vi.mock('../src/hooks/useApi.js', () => ({ useApi: () => ({ data: queue.data, error: null, refetch: vi.fn() }) }));
+const confirmDialog = vi.hoisted(() => vi.fn());
+vi.mock('../src/utils/confirmDialog.jsx', () => ({ confirmDialog }));
 vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
 
 import QueueView from '../src/views/salon/QueueView.jsx';
@@ -13,7 +15,7 @@ import QueueView from '../src/views/salon/QueueView.jsx';
 const t = (o) => ({ id: 'x', label: 'A-001', customerName: 'Juan', services: [{ name: 'Corte' }], waitMinutes: 10, late: false, ...o });
 
 beforeEach(() => {
-    cleanup(); vi.clearAllMocks(); sessionStorage.clear();
+    cleanup(); vi.clearAllMocks(); confirmDialog.mockResolvedValue(true); api.salon.updateTicket.mockResolvedValue({}); sessionStorage.clear();
     queue.data = {
         barbers: [{ id: 'b1', name: 'Pedro Gil', present: true, inService: null, queue: [t({ id: 't1', label: 'A-002', customerName: 'Luis', late: true, barberId: 'b1' })] }],
         unassigned: [t({ id: 't2', label: 'A-003', customerName: 'Ana', barberId: null })],
@@ -44,6 +46,15 @@ describe('Fila', () => {
         await waitFor(() => expect(api.salon.createTicket).toHaveBeenCalledWith({
             customerName: 'María', customerPhone: '809-555-0000', barberId: 'b1', services: [{ productId: 'p1', quantity: 1 }],
         }));
+    });
+    it('"Cancelar" pide confirmación y solo cancela si se acepta', async () => {
+        confirmDialog.mockResolvedValueOnce(false);
+        render(<QueueView setView={vi.fn()} />);
+        fireEvent.click(screen.getAllByRole('button', { name: 'Cancelar' })[0]);
+        await waitFor(() => expect(confirmDialog).toHaveBeenCalled());
+        expect(api.salon.updateTicket).not.toHaveBeenCalled();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Cancelar' })[0]);
+        await waitFor(() => expect(api.salon.updateTicket).toHaveBeenCalledWith('t1', { status: 'cancelled' }));
     });
     it('"Cobrar en caja" abre el POS con ese turno', () => {
         const setView = vi.fn();
