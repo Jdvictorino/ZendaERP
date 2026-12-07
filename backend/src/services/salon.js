@@ -1,4 +1,5 @@
 // Barberos: turno de caja propio y ajustes del salón (settings.salon).
+import prisma from '../db.js';
 import { httpError } from './ncfService.js';
 import { overlaps, ticketLabel } from './salonQueue.js';
 
@@ -89,3 +90,45 @@ export async function assertNoClash(tx, { companyId, barberId, scheduledAt, dura
 // Al salir el barbero, sus clientes sin cita pasan a primero libre; sus citas se quedan (salen como "Barbero ausente")
 export const releaseWalkIns = (tx, companyId, barberId) =>
   tx.serviceTicket.updateMany({ where: { companyId, barberId, status: 'waiting', scheduledAt: null }, data: { barberId: null } });
+
+// ---- Cobro del turno (routes/invoices.js) ----
+
+export const CHARGE_DENIED = 'Solo puedes cobrar tus turnos terminados';
+
+// El barbero cobra exactamente los servicios del turno (producto y cantidad); lo demás solo pueden ser productos
+export function barberLinesOk(items, byId, ticket) {
+  const want = {};
+  const got = {};
+  for (const s of Array.isArray(ticket.services) ? ticket.services : []) want[s.productId] = (want[s.productId] || 0) + (s.quantity ?? 1);
+  for (const i of items) {
+    const p = i.productId && byId.get(i.productId);
+    if (!p) return false;
+    if (p.isService) got[p.id] = (got[p.id] || 0) + i.quantity;
+  }
+  return Object.keys({ ...want, ...got }).every((k) => want[k] === got[k]);
+}
+
+// Quién hizo cada línea de servicio: el de la línea (no si cobra un barbero), el del servicio en el turno, el del
+// turno o el barbero que cobra. Los productos no llevan barbero.
+export function lineBarberId(item, product, ticket, user) {
+  if (!product?.isService) return null;
+  const barber = user.role === 'barber';
+  return (!barber && item.barberId) || ticket?.services?.find?.((s) => s.productId === product.id)?.barberId || ticket?.barberId || (barber ? user.id : null);
+}
+
+// Turno de caja al que va un cobro: el abierto de quien cobra; el barbero, su turno propio (si el ajuste está encendido)
+// o la caja abierta de su sucursal (la fija o la de su entrada), la más reciente
+export async function resolvePaymentShift(req) {
+  const open = { companyId: req.companyId, status: 'open' };
+  const first = (where) => prisma.cashShift.findFirst({ where: { ...open, ...where }, orderBy: { openedAt: 'desc' }, select: { id: true } });
+  if (req.user.role !== 'barber') return (await first({ userId: req.user.id }))?.id || null;
+  const settings = (await prisma.company.findUnique({ where: { id: req.companyId }, select: { settings: true } }))?.settings;
+  // Sin su turno propio abierto (no marcó entrada) cae a la caja de la sucursal
+  const own = settings?.salon?.barberOwnShift && await first({ userId: req.user.id, registerId: barberRegisterId(req.user.id) });
+  if (own) return own.id;
+  const branchId = req.user.branchId
+    ?? (await prisma.staffPresence.findFirst({ where: { companyId: req.companyId, userId: req.user.id, checkOutAt: null }, select: { branchId: true } }))?.branchId;
+  const main = branchId && await first({ branchId, ...notBarberShift });
+  if (!main) throw httpError(409, 'La caja no está abierta; pide que la abran o cobra en caja');
+  return main.id;
+}

@@ -63,12 +63,16 @@ function shouldBlockRequest(req, company) {
   return false;
 }
 
-// El rol barbero solo usa la página de su celular: entrada, salida y cierre de su turno. Además, el arranque de la
-// app (checkAuth y el login) lee /auth/me y GET /settings, y si fallan cierra la sesión; el instalador baja por
-// /updates. Todo lo demás responde 403. El PR 2 agregará aquí el cobro.
+// El rol barbero solo usa la página de su celular: entrada, salida y cierre de su turno, y el cobro de sus turnos
+// (crear la factura, facturarla y registrar el pago con PUT, como el POS; invoices.js limita cada una a sus turnos).
+// Además, el arranque de la app (checkAuth y el login) lee /auth/me y GET /settings, y si fallan cierra la sesión;
+// el instalador baja por /updates. Todo lo demás responde 403.
 const BARBER_ALLOWED = [
   [null, /^\/api\/auth(\/|$)/],
   [null, /^\/api\/salon(\/|$)/],
+  ['POST', /^\/api\/invoices\/?$/],
+  ['POST', /^\/api\/invoices\/[^/]+\/bill\/?$/],
+  ['PUT', /^\/api\/invoices\/[^/]+\/?$/],
   ['POST', /^\/api\/shifts\/[^/]+\/close\/?$/],
   ['GET', /^\/api\/settings\/?$/],
   ['GET', /^\/api\/updates\//],
