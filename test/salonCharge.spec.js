@@ -74,6 +74,7 @@ vi.mock('../backend/src/services/warehouseStock.js', () => ({
 
 const { default: router } = await import('../backend/src/routes/invoices.js');
 const { barberAllowed } = await vi.importActual('../backend/src/middleware/auth.js');
+const { barberLinesOk } = await import('../backend/src/services/salon.js');
 const handler = (method, path) => router.stack.find((l) => l.route?.path === path && l.route.methods[method]).route.stack.at(-1).handle;
 
 const CASHIER = { id: 'c-1', role: 'cashier', branchId: 'bA' };
@@ -91,7 +92,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   created.length = 0;
   state.settings = {};
-  state.users = [{ id: 'u1', companyId: 'c1' }, { id: 'u2', companyId: 'c1' }, { id: 'x9', companyId: 'c2' }];
+  state.users = [{ id: 'u1', companyId: 'c1', role: 'barber' }, { id: 'u2', companyId: 'c1', role: 'barber' }, { id: 'c-1', companyId: 'c1', role: 'cashier' }, { id: 'x9', companyId: 'c2', role: 'barber' }];
   state.tickets = [{ id: TK, companyId: 'c1', branchId: 'bA', barberId: 'u1', status: 'done', invoiceId: null, services: [{ productId: CORTE, quantity: 1, barberId: null }] }];
   state.shifts = [];
   state.presence = [];
@@ -108,12 +109,15 @@ describe('POST /invoices con serviceTicketId', () => {
     expect(gel.barberId).toBeNull();
   });
 
-  it('el barberId de la línea manda sobre el del turno; uno de otra empresa: 400', async () => {
+  it('el barberId de la línea manda sobre el del turno; uno de otra empresa o que no es barbero: 400', async () => {
     expect((await charge({ items: [line(CORTE, { barberId: 'u2' })] })).code).toBe(201);
     expect(created[0].items.create[0].barberId).toBe('u2');
     state.tickets[0] = { ...state.tickets[0], status: 'done', invoiceId: null };
-    const bad = await charge({ items: [line(CORTE, { barberId: 'x9' })] });
-    expect(bad.code).toBe(400);
+    for (const barberId of ['x9', 'c-1']) {
+      const bad = await charge({ items: [line(CORTE, { barberId })] });
+      expect(bad.code).toBe(400);
+      expect(bad.body.error).toBe('Barbero no encontrado');
+    }
     expect(created).toHaveLength(1);
   });
 
@@ -178,6 +182,29 @@ describe('regla del barbero', () => {
     expect(db.invoice.create).not.toHaveBeenCalled();
   });
 
+  it('no salda al crear: amountPaid y status se fuerzan a 0 y Pendiente', async () => {
+    const res = await charge({ amountPaid: 118, status: 'Pagado' }, BARBER);
+    expect(res.code).toBe(201);
+    expect(created[0]).toMatchObject({ amountPaid: 0, status: 'Pendiente', changeAmount: 0 });
+  });
+
+  it('no vende a crédito: 403', async () => {
+    for (const body of [{ paymentMethod: 'Crédito' }, { paymentMethod: 'credito' }, { paymentTermDays: 30 }]) {
+      const res = await charge(body, BARBER);
+      expect(res.code).toBe(403);
+      expect(res.body.error).toBe('El cobro a crédito se hace en caja');
+    }
+    expect(db.invoice.create).not.toHaveBeenCalled();
+  });
+
+  it('cantidades fraccionarias: compara con tolerancia', () => {
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const t = (quantity) => ({ services: [{ productId: CORTE, quantity }] });
+    expect(barberLinesOk([line(CORTE, { quantity: 1.5 }), line(CORTE, { quantity: 1.5 })], byId, t(3))).toBe(true);
+    expect(barberLinesOk([line(CORTE, { quantity: 0.1 }), line(CORTE, { quantity: 0.2 })], byId, t(0.3))).toBe(true);
+    expect(barberLinesOk([line(CORTE, { quantity: 1.5 })], byId, t(3))).toBe(false);
+  });
+
   it('no puede pasar la línea a otro barbero', async () => {
     expect((await charge({ items: [line(CORTE, { barberId: 'u2' })] }, BARBER)).code).toBe(201);
     expect(created[0].items.create[0].barberId).toBe('u1');
@@ -220,6 +247,28 @@ describe('turno de caja del cobro', () => {
     const paid = await pay();
     expect(paid.code).toBe(409);
     expect(paid.body.error).toBe(MSG_CLOSED);
+  });
+
+  it('el barbero solo registra el cobro: otro campo 403; lo cobrado distinto de los pagos nuevos 400', async () => {
+    state.settings = { salon: { barberOwnShift: true } };
+    state.shifts = [barberShift];
+    linked();
+    const put = (body) => run('put', '/:id', { user: BARBER, params: { id: 'inv-t' }, body });
+    for (const body of [{ paidAmount: 118, itbisRetenido: 18 }, { discountAmount: 10 }, { notes: 'x' }]) {
+      const res = await put(body);
+      expect(res.code).toBe(403);
+      expect(res.body.error).toBe('Solo puedes registrar el cobro');
+    }
+    for (const body of [{ paidAmount: 118 }, { paidAmount: 118, payments: [{ id: 'p1', efectivo: 50 }] }, { payments: [{ id: 'p1', efectivo: 118 }] }, { paymentBreakdown: { id: 'p1', tarjeta: 118 }, amountPaid: 100 }]) {
+      expect((await put(body)).code).toBe(400);
+    }
+    expect(state.invoices[0]).toMatchObject({ amountPaid: 0, payments: [] });
+    const ok = await put({ paidAmount: 118, paymentStatus: 'Pagado', paymentMethod: 'Mixto', paymentBreakdown: { id: 'p2', efectivo: 100, tarjeta: 18 } });
+    expect(ok.code).toBe(200);
+    expect(state.invoices[0]).toMatchObject({ amountPaid: 118, status: 'Pagado', payments: [{ id: 'p2', efectivo: 100, tarjeta: 18, shiftId: 'own' }] });
+    // el mismo pago reenviado (cola sin conexión) no cuenta dos veces y no da error
+    expect((await put({ paidAmount: 118, paymentBreakdown: { id: 'p2', efectivo: 100, tarjeta: 18 } })).code).toBe(200);
+    expect(state.invoices[0].payments).toHaveLength(1);
   });
 
   it('un barbero sin sucursal fija usa la sucursal donde marcó entrada', async () => {

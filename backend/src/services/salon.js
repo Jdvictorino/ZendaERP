@@ -105,7 +105,8 @@ export function barberLinesOk(items, byId, ticket) {
     if (!p) return false;
     if (p.isService) got[p.id] = (got[p.id] || 0) + i.quantity;
   }
-  return Object.keys({ ...want, ...got }).every((k) => want[k] === got[k]);
+  // Con tolerancia: las cantidades fraccionarias sumadas no dan exacto en punto flotante
+  return Object.keys({ ...want, ...got }).every((k) => Math.abs((want[k] || 0) - (got[k] || 0)) < 0.001);
 }
 
 // Quién hizo cada línea de servicio: el de la línea (no si cobra un barbero), el del servicio en el turno, el del

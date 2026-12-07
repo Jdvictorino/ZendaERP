@@ -39,6 +39,7 @@ const LAST_RECEIVED_ECF = { where: { dgiiStatus: { in: ECF_RECEIVED } }, orderBy
 const VOID_STATUSES = ['Anulado', 'Cancelado'];
 const canManageInvoices = (user) => !!user?.isAdmin || ['admin', 'manager'].includes(user?.role);
 // El barbero solo factura y cobra la factura de un turno suyo
+const BARBER_PUT_FIELDS = new Set(['paidAmount', 'amountPaid', 'paymentStatus', 'status', 'payments', 'paymentBreakdown', 'paymentMethod']);
 const barberDenied = async (req, invoiceId) => req.user.role === 'barber'
   && !(await prisma.serviceTicket.findFirst({ where: { companyId: req.companyId, invoiceId, barberId: req.user.id }, select: { id: true } }));
 
@@ -345,10 +346,15 @@ router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, ne
     if (isBarber && (ticket.status !== 'done' || !barberLinesOk(data.items, byId, ticket))) return res.status(403).json({ error: CHARGE_DENIED });
     if (ticket && ticket.status !== 'done') return res.status(409).json({ error: 'El turno aún no está terminado' });
     const lineBarbers = [...new Set(data.items.map((i) => !isBarber && i.barberId).filter(Boolean))];
-    if (lineBarbers.length && (await prisma.user.count({ where: { companyId: req.companyId, id: { in: lineBarbers } } })) !== lineBarbers.length) {
+    if (lineBarbers.length && (await prisma.user.count({ where: { companyId: req.companyId, role: 'barber', id: { in: lineBarbers } } })) !== lineBarbers.length) {
       return res.status(400).json({ error: 'Barbero no encontrado' });
     }
-    if (isBarber) await resolvePaymentShift(req);
+    if (isBarber) {
+      await resolvePaymentShift(req);
+      // El barbero no salda al crear: el cobro entra después por PUT, con sus pagos en un turno de caja
+      data.amountPaid = 0;
+      data.status = 'Pendiente';
+    }
 
     // Apps nuevas mandan precios sin ITBIS; las 1.1.x no mandan la marca y siguen con ITBIS incluido
     const pricesExcludeTax = data.pricesExcludeTax === true;
@@ -358,6 +364,7 @@ router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, ne
 
     const terms = planInvoiceTerms(data, paymentTermsOf(company?.settings), todayRD(), total);
     if (terms.error) return res.status(400).json({ error: terms.error });
+    if (isBarber && (terms.paymentTerm || /cr[eé]dito/i.test(data.paymentMethod || ''))) return res.status(403).json({ error: 'El cobro a crédito se hace en caja' });
 
     // Venta a crédito: no puede pasar el límite del cliente (límite 0 = sin límite)
     if (customer && (terms.paymentTerm || /cr[eé]dito/i.test(data.paymentMethod || ''))) {
@@ -548,9 +555,12 @@ router.patch('/:id/status', authorize(...rolesFor('orders', 'invoices')), async 
 // Desglose de cobros (efectivo, tarjeta, transferencia) que usa el cierre de caja: solo se agregan, no se reescriben.
 // Cada cobro queda en el turno abierto de quien cobra (el del barbero, según resolvePaymentShift): con varias cajas
 // abiertas, cada cierre suma solo lo suyo.
+const previousPayments = (invoice) => (Array.isArray(invoice.payments) ? invoice.payments : []);
+const addedPayments = (invoice, body) => body.paymentBreakdown ? [body.paymentBreakdown] : Array.isArray(body.payments) ? body.payments.slice(previousPayments(invoice).length) : [];
+
 async function paymentsUpdate(req, invoice, body) {
-  const previous = Array.isArray(invoice.payments) ? invoice.payments : [];
-  const added = body.paymentBreakdown ? [body.paymentBreakdown] : Array.isArray(body.payments) ? body.payments.slice(previous.length) : [];
+  const previous = previousPayments(invoice);
+  const added = addedPayments(invoice, body);
   if (!added.length) return undefined;
   const shiftId = await resolvePaymentShift(req);
   return appendPayments(previous, added.map((p) => ({ ...p, shiftId })));
@@ -594,6 +604,17 @@ router.put('/:id', authorize(...rolesFor('orders', 'invoices'), 'barber'), async
     if (await barberDenied(req, invoice.id)) return res.status(403).json({ error: CHARGE_DENIED });
 
     const body = req.body;
+    // El barbero solo registra el cobro, y lo saldado sube exactamente lo que suman los pagos nuevos (los que van al
+    // turno de caja); los ya registrados (mismo id reenviado) no cuentan
+    if (req.user.role === 'barber') {
+      if (Object.keys(body).some((k) => !BARBER_PUT_FIELDS.has(k))) return res.status(403).json({ error: 'Solo puedes registrar el cobro' });
+      const previous = previousPayments(invoice);
+      const fresh = appendPayments(previous, addedPayments(invoice, body)).slice(previous.length);
+      const added = fresh.reduce((s, p) => s + ['efectivo', 'tarjeta', 'chequeTransferencia', 'credito'].reduce((t, k) => t + (Number(p?.[k]) || 0), 0), 0);
+      const paid = body.amountPaid ?? body.paidAmount;
+      const raised = paid === undefined ? 0 : Number(paid) - Number(invoice.amountPaid || 0);
+      if (!(Math.abs(raised - added) <= 0.01)) return res.status(400).json({ error: 'Lo cobrado debe ser igual a los pagos registrados' });
+    }
     const manager = canManageInvoices(req.user);
     const updateData = {};
     // Total antes del cupón (con ITBIS). No sale de subtotal + taxAmount: con cupón esos ya van rebajados
