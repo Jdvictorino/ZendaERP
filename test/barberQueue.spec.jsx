@@ -145,7 +145,7 @@ describe('BarberCharge', () => {
         api.invoices.update.mockRejectedValue(err('Sin conexión', 500));
         await openCharge();
         confirm();
-        expect(await screen.findByText('La factura quedó pendiente; cóbrala desde Facturas')).toBeTruthy();
+        expect(await screen.findByText('La factura quedó pendiente; pide que la cobren en caja')).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'Confirmar cobro' })).toBeNull();
         expect(api.invoices.create).toHaveBeenCalledTimes(1);
     });
@@ -173,6 +173,28 @@ describe('BarberCharge', () => {
         expect(api.invoices.update.mock.calls[0][1]).toMatchObject({
             paidAmount: 590, paymentMethod: 'Mixto', paymentBreakdown: { efectivo: 500, tarjeta: 80, chequeTransferencia: 10 },
         });
+    });
+
+    it('Mixto: cuenta contra el total del servidor; centavos de redondeo van al efectivo, más no se cobra', async () => {
+        const mixto = async (efectivo, tarjeta) => {
+            await openCharge();
+            fireEvent.click(screen.getByRole('radio', { name: 'Mixto' }));
+            fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: efectivo } });
+            fireEvent.change(screen.getByLabelText('Tarjeta'), { target: { value: tarjeta } });
+            confirm();
+        };
+        api.invoices.create.mockResolvedValue({ id: 'inv1', total: '590.01' });
+        await mixto('500', '90');
+        await waitFor(() => expect(api.invoices.update).toHaveBeenCalled());
+        expect(api.invoices.update.mock.calls[0][1]).toMatchObject({ paidAmount: 590.01, paymentBreakdown: { efectivo: 500.01, tarjeta: 90, chequeTransferencia: 0 } });
+        cleanup();
+        vi.clearAllMocks();
+        api.invoices.create.mockResolvedValue({ id: 'inv1', total: '600.00' });
+        await mixto('500', '90');
+        expect(await screen.findByText(/Las formas de pago deben sumar .*600/)).toBeTruthy();
+        expect(screen.getByText('La factura quedó pendiente; pide que la cobren en caja')).toBeTruthy();
+        expect(api.invoices.bill).not.toHaveBeenCalled();
+        expect(api.invoices.update).not.toHaveBeenCalled();
     });
 
     it('con e-CF: E32 por defecto y E31 con RNC, como el POS', async () => {

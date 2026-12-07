@@ -92,7 +92,7 @@ const CARD = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white da
 const servicesOf = (t) => (t.services || []).map((s) => s.name).join(', ');
 
 // La fila del barbero: el turno en curso, los que esperan por él (o por el primero libre) y sus terminados por cobrar
-export const BarberQueue = () => {
+export const BarberQueue = ({ onCharging }) => {
     const { data: q, error: loadError, refetch } = useApi('/salon/my-queue', { pollingInterval: 10000 });
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
@@ -106,6 +106,7 @@ export const BarberQueue = () => {
         setBusy(true); setError(''); setNotice('');
         try { await fn(); } catch (err) { setError(err.message); } finally { inFlight.current = false; setBusy(false); refetch(); }
     };
+    useEffect(() => { onCharging?.(!!charging); }, [charging, onCharging]);
     const finish = (t) => run(async () => setFinished({ ...t, ...(await salon.finishTicket(t.id)) }));
     const charge = (t) => { setFinished(null); setNotice(''); setCharging(t); };
 
@@ -166,6 +167,7 @@ const BarberView = () => {
     const [authed, setAuthed] = useState(() => auth.isAuthenticated());
     const [me, setMe] = useState(null);
     const [error, setError] = useState('');
+    const [charging, setCharging] = useState(false);
     const load = useCallback(() => salon.me().then(setMe).catch((e) => (e.status === 401 ? setAuthed(false) : setError(e.message))), []);
     useEffect(() => { if (authed) load(); }, [authed, load]);
 
@@ -185,8 +187,9 @@ const BarberView = () => {
                     <p className="text-lg">{me.branch?.name}</p>
                     <p>Presente desde las {since}</p>
                     {me.shift && <p>Tu turno de caja está abierto</p>}
-                    <BarberQueue />
-                    <CheckOut shiftId={me.shift?.id} onDone={load} />
+                    <BarberQueue onCharging={setCharging} />
+                    {/* Con un cobro abierto no se cierra el turno: la factura quedaría sin su pago */}
+                    {!charging && <CheckOut shiftId={me.shift?.id} onDone={load} />}
                 </>
             ) : <>
                 <p>No has marcado tu entrada. Escanea el código QR de tu estación</p>

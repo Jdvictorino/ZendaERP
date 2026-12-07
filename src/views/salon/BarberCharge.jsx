@@ -1,6 +1,7 @@
 // Cobro de un turno terminado desde el celular del barbero: el mismo flujo del POS (crear, facturar y cobrar),
 // solo con efectivo, tarjeta o transferencia. El servidor valida líneas, precios y la caja a la que va el dinero.
 import React, { useEffect, useRef, useState } from 'react';
+import { v4 as uuidv4 } from 'uuid';
 import { invoices, salon, settings } from '../../api/client.js';
 import useApproval from '../../hooks/useApproval.js';
 import { invoiceTotals, round2, suggestedVoucher } from '../../utils/tax.js';
@@ -79,8 +80,7 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
         if (Object.values(parts).some((v) => v < 0)) return setError('Los montos no pueden ser negativos');
         if (method === 'Mixto' && Math.abs(round2(parts.efectivo + parts.tarjeta + parts.chequeTransferencia) - total) > 0.005) return setError('Las formas de pago deben sumar el total');
 
-        // El id del cobro antes de crear: si el navegador no lo puede generar, falla sin dejar una factura pendiente
-        const paymentId = crypto.randomUUID();
+        const paymentId = uuidv4(); // antes de crear: el mismo id si el cobro se reenvía
         inFlight.current = true;
         setBusy(true);
         const body = {
@@ -101,10 +101,17 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
             return;
         }
         try {
+            // Lo cobrado es el total que calculó el servidor. Con Mixto, una diferencia de redondeo se ajusta en el
+            // efectivo; otra mayor no se cobra (se revisa antes de facturar)
+            const amount = Number(invoice.total);
+            let paid = { ...NO_PARTS, [PART[method]]: amount };
+            if (method === 'Mixto') {
+                const gap = round2(amount - (parts.efectivo + parts.tarjeta + parts.chequeTransferencia));
+                if (Math.abs(gap) > 0.05 || parts.efectivo + gap < 0) throw new Error(`Las formas de pago deben sumar ${money(amount)}`);
+                paid = { ...parts, efectivo: round2(parts.efectivo + gap) };
+            }
             await invoices.bill(invoice.id, ncfType, buyer);
-            // Lo cobrado es el total que calculó el servidor; con Mixto, lo que se escribió (que ya suma el total)
-            const amount = method === 'Mixto' ? round2(parts.efectivo + parts.tarjeta + parts.chequeTransferencia) : Number(invoice.total);
-            const paymentBreakdown = { id: paymentId, date: new Date().toISOString(), ...(method === 'Mixto' ? parts : { ...NO_PARTS, [PART[method]]: amount }) };
+            const paymentBreakdown = { id: paymentId, date: new Date().toISOString(), ...paid };
             await invoices.update(invoice.id, { paidAmount: amount, paymentStatus: 'Pagado', paymentMethod: method, paymentBreakdown, payments: [paymentBreakdown] });
             onDone(ticket);
         } catch (e) {
@@ -164,7 +171,7 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
 
             {pending ? (
                 <>
-                    <Alert>La factura quedó pendiente; cóbrala desde Facturas</Alert>
+                    <Alert>La factura quedó pendiente; pide que la cobren en caja</Alert>
                     <p className="text-sm text-gray-600 dark:text-gray-400">{pending}</p>
                     <button type="button" className={BTN2} onClick={onBack}>Volver</button>
                 </>
