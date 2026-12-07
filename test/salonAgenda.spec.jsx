@@ -11,11 +11,11 @@ vi.mock('../src/utils/confirmDialog.jsx', () => ({ confirmDialog }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
 
+import fs from 'node:fs';
 import AgendaView from '../src/views/salon/AgendaView.jsx';
 
-const d = new Date();
-const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const local = (hhmm) => new Date(`${today}T${hhmm}:00`).toISOString();
+const today = new Date(Date.now() - 4 * 3600000).toISOString().slice(0, 10); // día de RD
+const local = (hhmm) => new Date(`${today}T${hhmm}:00-04:00`).toISOString(); // hora de RD (UTC-4)
 
 const screenIs = (wide) => { window.matchMedia = () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }); };
 
@@ -100,5 +100,38 @@ describe('Agenda', () => {
         expect(api.salon.updateTicket).not.toHaveBeenCalled();
         fireEvent.click(screen.getByRole('button', { name: 'No vino' }));
         await waitFor(() => expect(api.salon.updateTicket).toHaveBeenCalledWith('t1', { status: 'no_show' }));
+    });
+
+    it('"Cancelar" pide confirmación y solo cancela si se acepta', async () => {
+        confirmDialog.mockResolvedValueOnce(false);
+        render(<AgendaView />);
+        fireEvent.click(screen.getByRole('button', { name: /Luis/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+        await waitFor(() => expect(confirmDialog).toHaveBeenCalled());
+        expect(api.salon.updateTicket).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+        await waitFor(() => expect(api.salon.updateTicket).toHaveBeenCalledWith('t1', { status: 'cancelled' }));
+    });
+
+    it('las citas que se pisan en "Cualquiera" van lado a lado', () => {
+        queue.data.appointments = ['a', 'b'].map((id, i) => ({ id, label: `A-00${i + 1}`, customerName: `Cli${id}`, barberId: null, status: 'waiting', durationMinutes: 30, scheduledAt: local('13:00'), services: [] }));
+        render(<AgendaView />);
+        const [a, b] = ['Clia', 'Clib'].map((n) => screen.getByRole('button', { name: new RegExp(n) }));
+        expect(a.style.width).toBe('calc(50% - 8px)');
+        expect(b.style.left).toBe('calc(50% + 4px)');
+    });
+
+    it('la hora mostrada es la de RD y el campo avanza de 15 en 15 min', () => {
+        render(<AgendaView />);
+        fireEvent.click(screen.getByRole('button', { name: /Luis/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Mover' }));
+        expect(screen.getByLabelText('Hora').value).toBe('10:00');
+        expect(screen.getByLabelText('Hora').getAttribute('step')).toBe('900');
+    });
+
+    it('App enlaza la vista "salon-agenda"', () => {
+        const app = fs.readFileSync('src/App.jsx', 'utf8');
+        expect(app).toMatch(/import AgendaView from '\.\/views\/salon\/AgendaView\.jsx'/);
+        expect(app).toMatch(/case 'salon-agenda':\s*return <AgendaView/);
     });
 });

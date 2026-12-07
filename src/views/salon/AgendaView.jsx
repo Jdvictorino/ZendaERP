@@ -17,11 +17,13 @@ const SLOTS = ((END_HOUR - START_HOUR) * 60) / SLOT;
 const ANY = 'any'; // columna de las citas sin barbero
 
 const pad = (n) => String(n).padStart(2, '0');
-const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+// El negocio opera en hora de República Dominicana (UTC-4, sin horario de verano), sin importar la zona de la PC
+const RD_MS = 4 * 3600000;
+const rd = (d) => new Date(+d - RD_MS);
+const hhmm = (d) => { const r = rd(d); return `${pad(r.getUTCHours())}:${pad(r.getUTCMinutes())}`; };
 const slotTime = (i) => { const m = START_HOUR * 60 + i * SLOT; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
-const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-// La hora elegida es la local de la máquina; el servidor recibe el instante en ISO
-const toIso = (date, time) => new Date(`${date}T${time}:00`).toISOString();
+const todayKey = () => rd(new Date()).toISOString().slice(0, 10);
+const toIso = (date, time) => new Date(`${date}T${time}:00-04:00`).toISOString();
 const servicesOf = (t) => (t.services || []).map((s) => s.name).join(', ');
 const useWide = () => {
     const query = () => window.matchMedia?.('(min-width: 768px)');
@@ -128,15 +130,29 @@ const AppointmentModal = ({ t, date, barbers, onClose, onDone, onSure }) => {
     );
 };
 
-const Block = ({ t, onOpen }) => {
+// Citas que se pisan (columna "Cualquiera"): cada una en su carril, lado a lado
+const layLanes = (list) => {
+    const ends = [];
+    const out = list.map((t) => {
+        const a = +new Date(t.scheduledAt);
+        let lane = ends.findIndex((e) => e <= a);
+        if (lane < 0) lane = ends.length;
+        ends[lane] = a + t.durationMinutes * 60000;
+        return { t, lane };
+    });
+    return out.map((o) => ({ ...o, lanes: ends.length }));
+};
+
+const Block = ({ t, onOpen, lane = 0, lanes = 1 }) => {
     const start = new Date(t.scheduledAt);
-    const first = Math.min(SLOTS - 1, Math.max(0, Math.floor(((start.getHours() - START_HOUR) * 60 + start.getMinutes()) / SLOT)));
+    const r = rd(start);
+    const first = Math.min(SLOTS - 1, Math.max(0, Math.floor(((r.getUTCHours() - START_HOUR) * 60 + r.getUTCMinutes()) / SLOT)));
     const slots = Math.min(SLOTS - first, Math.max(1, Math.ceil(t.durationMinutes / SLOT)));
     const tone = t.late ? 'border-warning-500 bg-warning-50 dark:bg-warning-950/40' : 'border-brand-500 bg-brand-50 dark:bg-brand-950/40';
     return (
         <button type="button" onClick={() => onOpen(t)} aria-label={`${t.label} ${t.customerName} ${hhmm(start)}`}
-            className={`absolute inset-x-1 z-10 overflow-hidden rounded border-l-4 px-1.5 text-left text-xs leading-tight text-ink ${tone}`}
-            style={{ top: first * SLOT_PX, height: slots * SLOT_PX }}>
+            className={`absolute z-10 overflow-hidden rounded border-l-4 px-1.5 text-left text-xs leading-tight text-ink ${tone}`}
+            style={{ top: first * SLOT_PX, height: slots * SLOT_PX, left: `calc(${(lane * 100) / lanes}% + 4px)`, width: `calc(${100 / lanes}% - 8px)` }}>
             <b>{t.customerName}</b> {servicesOf(t)}
         </button>
     );
@@ -181,7 +197,7 @@ export default function AgendaView() {
                                         <button key={i} type="button" onClick={() => newAt(col, slotTime(i))} aria-label={`${col.name} ${slotTime(i)}`} style={{ height: SLOT_PX }}
                                             className={`block w-full border-t hover:bg-brand-50 dark:hover:bg-brand-950/40 ${i % 4 === 0 ? 'border-line' : 'border-line/40'}`} />
                                     ))}
-                                    {of(col).map((t) => <Block key={t.id} t={t} onOpen={setOpen} />)}
+                                    {layLanes(of(col)).map(({ t, lane, lanes }) => <Block key={t.id} t={t} onOpen={setOpen} lane={lane} lanes={lanes} />)}
                                 </div>
                             </section>
                         ))}

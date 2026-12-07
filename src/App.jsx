@@ -37,6 +37,7 @@ import ShipmentsView from './views/ShipmentsViewSQL.jsx';
 import DeliveryConfirmView from './views/DeliveryConfirmViewSQL.jsx';
 import MobileScannerView from './views/MobileScannerView.jsx';
 import QueueView from './views/salon/QueueView.jsx';
+import AgendaView from './views/salon/AgendaView.jsx';
 import { salonModuleOn } from './utils/salonModule.js';
 import BarberView from './views/salon/BarberView.jsx';
 import BarberDesktopNotice from './views/salon/BarberDesktopNotice.jsx';
@@ -502,6 +503,8 @@ export default function App() {
                     : <OrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} />;
             case 'salon-queue':
                 return <QueueView setView={setViewWithGuard} />;
+            case 'salon-agenda':
+                return <AgendaView />;
             case 'invoices':
                 return <InvoicesView companyProfile={companyProfile} isMasterUser={isMasterUser} currentUserProfile={currentUserProfile} />;
             case 'company-profile':
