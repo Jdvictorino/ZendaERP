@@ -59,3 +59,6 @@ ALTER TABLE "service_tickets" ADD CONSTRAINT "service_tickets_invoiceId_fkey" FO
 -- Valores permitidos (el esquema de Prisma no expresa CHECK)
 ALTER TABLE "service_tickets" ADD CONSTRAINT "service_tickets_status_check" CHECK ("status" IN ('waiting', 'in_service', 'done', 'charged', 'cancelled', 'no_show'));
 ALTER TABLE "service_tickets" ADD CONSTRAINT "service_tickets_origin_check" CHECK ("origin" IN ('caja', 'puerta', 'web'));
+
+-- Un solo turno en servicio por barbero (único parcial: solo en el SQL, el schema de Prisma no lo expresa)
+CREATE UNIQUE INDEX "service_tickets_one_in_service" ON "service_tickets"("barberId") WHERE "status" = 'in_service';

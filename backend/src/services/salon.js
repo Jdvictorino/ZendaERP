@@ -61,13 +61,19 @@ export async function snapshotServices(tx, companyId, lines) {
   return { services, durationMinutes: services.reduce((s, x) => s + x.durationMinutes * x.quantity, 0) };
 }
 
-// Los barberos que manda el cliente deben ser barberos activos de la empresa
-export async function assertBarbers(tx, companyId, ids) {
+// Los barberos que manda el cliente deben ser barberos activos de la empresa y de la sucursal del turno: por su
+// sucursal fija o por una presencia abierta en ella (si no, su fila nunca mostraría el turno).
+export async function assertBarbers(tx, companyId, ids, branchId) {
   const set = [...new Set(ids.filter((x) => x != null))];
   if (set.some((x) => typeof x !== 'string')) throw httpError(400, 'Barbero no encontrado');
-  if (set.length && await tx.user.count({ where: { companyId, role: 'barber', status: 'active', id: { in: set } } }) !== set.length) {
-    throw httpError(400, 'Barbero no encontrado');
-  }
+  if (!set.length) return;
+  const [users, presence] = await Promise.all([
+    tx.user.findMany({ where: { companyId, role: 'barber', status: 'active', id: { in: set } }, select: { id: true, branchId: true } }),
+    tx.staffPresence.findMany({ where: { companyId, branchId, checkOutAt: null, userId: { in: set } }, select: { userId: true } }),
+  ]);
+  if (users.length !== set.length) throw httpError(400, 'Barbero no encontrado');
+  const here = new Set(presence.map((p) => p.userId));
+  if (users.some((u) => u.branchId !== branchId && !here.has(u.id))) throw httpError(400, 'Ese barbero no es de esta sucursal');
 }
 
 // Una cita no puede pisar otra cita pendiente o en curso del mismo barbero

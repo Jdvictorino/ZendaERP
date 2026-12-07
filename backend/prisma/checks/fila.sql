@@ -40,15 +40,25 @@ BEGIN
   END;
   IF NOT ok THEN RAISE EXCEPTION 'FALLO 2: se aceptó status = x'; END IF;
 
-  -- 3. Borrar al barbero deja el turno con barberId nulo
+  -- 3. Un barbero no tiene dos turnos en servicio
+  UPDATE "service_tickets" SET "status" = 'in_service' WHERE id = tk;
+  ok := false;
+  BEGIN
+    INSERT INTO "service_tickets" ("id", "companyId", "branchId", "dayKey", "number", "customerName", "barberId", "services", "durationMinutes", "status", "updatedAt")
+      VALUES (gen_random_uuid()::text, co, br, '2026-12-08', 2, 'Otro', us, '[]', 30, 'in_service', CURRENT_TIMESTAMP);
+  EXCEPTION WHEN unique_violation THEN ok := true;
+  END;
+  IF NOT ok THEN RAISE EXCEPTION 'FALLO 3: el barbero quedó con dos turnos en servicio'; END IF;
+
+  -- 4. Borrar al barbero deja el turno con barberId nulo
   DELETE FROM "users" WHERE id = us;
   IF (SELECT "barberId" FROM "service_tickets" WHERE id = tk) IS NOT NULL THEN
-    RAISE EXCEPTION 'FALLO 3: el turno conservó el barbero borrado';
+    RAISE EXCEPTION 'FALLO 4: el turno conservó el barbero borrado';
   END IF;
 
-  -- 4. Y la línea de factura también queda con barberId nulo
+  -- 5. Y la línea de factura también queda con barberId nulo
   IF (SELECT "barberId" FROM "invoice_items" WHERE id = it) IS NOT NULL THEN
-    RAISE EXCEPTION 'FALLO 4: la línea de factura conservó el barbero borrado';
+    RAISE EXCEPTION 'FALLO 5: la línea de factura conservó el barbero borrado';
   END IF;
 
   RAISE NOTICE 'OK fila';

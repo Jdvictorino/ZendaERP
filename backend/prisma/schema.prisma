@@ -1199,6 +1199,7 @@ model StockTransferLine {
 }
 
 // Turno o cita del salón. CHECK de status y origin solo en el SQL (ver checks/fila.sql).
+// Único parcial (barberId) WHERE status = 'in_service' solo en el SQL: un turno en servicio por barbero.
 model ServiceTicket {
   id              String    @id @default(uuid())
   companyId       String

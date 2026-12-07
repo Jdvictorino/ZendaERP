@@ -153,6 +153,10 @@ const withWaits = (list, inService, now) => {
   return list.map((t) => ({ ...withLabel(t), waitMinutes: waits.get(t.id), late: isLate(t, now) }));
 };
 const inServiceOf = (companyId, barberId) => prisma.serviceTicket.findFirst({ where: { companyId, barberId, status: 'in_service' } });
+// Empezar un turno: condicional sobre lo leído (sigue en espera y con el mismo barbero). El único parcial de un turno
+// en servicio por barbero frena un doble toque, o la caja y el celular a la vez.
+const takeTicket = (t, data) => prisma.serviceTicket.updateMany({ where: { id: t.id, status: 'waiting', barberId: t.barberId }, data })
+  .catch((e) => { throw e?.code === 'P2002' ? httpError(409, 'Termina el turno en curso primero') : e; });
 // Turno de la empresa; el barbero lo busca en toda la empresa y la regla de "es suyo" va en cada ruta
 const findTicket = (req, extra = {}) =>
   prisma.serviceTicket.findFirst({ where: { id: req.params.id, companyId: req.companyId, ...extra } });
@@ -177,7 +181,7 @@ function parseWhen(v) {
 
 /**
  * GET /api/salon/queue?branchId&date=AAAA-MM-DD
- * La fila de la sucursal: barberos (presentes o con citas ese día), sin asignar, por cobrar y citas de barberos ausentes.
+ * La fila de la sucursal: barberos (presentes, con citas ese día o con un turno en curso), sin asignar, por cobrar y citas de barberos ausentes.
  */
 router.get('/queue', queueStaff, async (req, res, next) => {
   try {
@@ -196,13 +200,15 @@ router.get('/queue', queueStaff, async (req, res, next) => {
     const present = new Set(presence.map((p) => p.userId));
     const dayTickets = tickets.filter((t) => t.dayKey === date);
     const withAppts = new Set(dayTickets.filter((t) => t.scheduledAt && t.barberId).map((t) => t.barberId));
-    // Barberos de la sucursal; uno sin sucursal fija cuenta si está presente aquí
+    // Un turno en servicio no desaparece del tablero aunque su barbero ya no esté presente
+    const busy = new Set(tickets.filter((t) => t.status === 'in_service' && t.barberId).map((t) => t.barberId));
+    // Barberos de la sucursal, más los de fuera presentes aquí o con un turno en curso aquí
     const users = await prisma.user.findMany({
-      where: { companyId: req.companyId, role: 'barber', status: 'active', OR: [{ branchId }, { branchId: null, id: { in: [...present] } }] },
+      where: { companyId: req.companyId, role: 'barber', status: 'active', OR: [{ branchId }, { id: { in: [...present, ...busy] } }] },
       select: { id: true, firstName: true, lastName: true },
       orderBy: { firstName: 'asc' }
     });
-    const barbers = users.filter((u) => present.has(u.id) || withAppts.has(u.id)).map((u) => {
+    const barbers = users.filter((u) => present.has(u.id) || withAppts.has(u.id) || busy.has(u.id)).map((u) => {
       const inService = tickets.find((t) => t.status === 'in_service' && t.barberId === u.id) || null;
       return {
         id: u.id,
@@ -218,7 +224,8 @@ router.get('/queue', queueStaff, async (req, res, next) => {
       barbers,
       unassigned: waiting.filter((t) => t.barberId == null).map(flagged),
       toCharge: tickets.filter((t) => t.status === 'done').map(withLabel),
-      absentAppointments: waiting.filter((t) => t.scheduledAt && t.barberId && !present.has(t.barberId)).map(flagged),
+      // Solo hoy: la presencia de ahora no dice nada de las citas de otro día
+      absentAppointments: date === today ? waiting.filter((t) => t.scheduledAt && t.barberId && !present.has(t.barberId)).map(flagged) : [],
     });
   } catch (error) {
     next(error);
@@ -243,7 +250,7 @@ router.post('/tickets', queueStaff, async (req, res, next) => {
     const barberId = b.barberId || null;
     const ticket = await prisma.$transaction(async (tx) => {
       const { services, durationMinutes } = await snapshotServices(tx, req.companyId, b.services);
-      await assertBarbers(tx, req.companyId, [barberId, ...services.map((s) => s.barberId)]);
+      await assertBarbers(tx, req.companyId, [barberId, ...services.map((s) => s.barberId)], branchId);
       const dayKey = rdDayKey(scheduledAt || new Date());
       const number = await nextTicketNumber(tx, branchId, dayKey);
       await assertNoClash(tx, { companyId: req.companyId, barberId, scheduledAt, durationMinutes });
@@ -278,7 +285,7 @@ router.patch('/tickets/:id', queueStaff, async (req, res, next) => {
       if ('barberId' in b) data.barberId = b.barberId || null;
       if ('scheduledAt' in b) data.scheduledAt = parseWhen(b.scheduledAt);
       if (b.services !== undefined) Object.assign(data, await snapshotServices(tx, req.companyId, b.services));
-      await assertBarbers(tx, req.companyId, [data.barberId, ...(data.services || []).map((s) => s.barberId)]);
+      await assertBarbers(tx, req.companyId, [data.barberId, ...(data.services || []).map((s) => s.barberId)], ticket.branchId);
       const after = { ...ticket, ...data };
       if (!data.status && after.scheduledAt) {
         const dayKey = rdDayKey(after.scheduledAt);
@@ -299,7 +306,8 @@ router.patch('/tickets/:id', queueStaff, async (req, res, next) => {
 
 /**
  * POST /api/salon/tickets/next
- * El barbero toma el primero de su fila. Dos barberos sobre el mismo turno: el cambio condicional deja pasar a uno solo.
+ * El barbero toma el primero de su fila. Dos barberos sobre el mismo turno: el cambio condicional deja pasar a uno solo
+ * y el otro prueba el siguiente.
  */
 router.post('/tickets/next', barber, async (req, res, next) => {
   try {
@@ -313,7 +321,7 @@ router.post('/tickets/next', barber, async (req, res, next) => {
     });
     for (const t of orderQueue(tickets, me, now)) {
       const data = { status: 'in_service', barberId: me, startedAt: now };
-      const { count } = await prisma.serviceTicket.updateMany({ where: { id: t.id, status: 'waiting' }, data });
+      const { count } = await takeTicket(t, data);
       if (count) return res.json(withLabel({ ...t, ...data }));
     }
     res.status(404).json({ error: 'No hay nadie en tu fila' });
@@ -336,10 +344,10 @@ router.post('/tickets/:id/start', queueOrBarber, async (req, res, next) => {
     if (own && ticket.barberId != null && ticket.barberId !== req.user.id) return res.status(403).json({ error: 'Ese turno no es de tu fila' });
     const barberId = own ? req.user.id : (req.body?.barberId || ticket.barberId);
     if (!barberId) return res.status(400).json({ error: 'Elige el barbero' });
-    if (!own) await assertBarbers(prisma, req.companyId, [barberId]);
+    if (!own) await assertBarbers(prisma, req.companyId, [barberId], ticket.branchId);
     if (await inServiceOf(req.companyId, barberId)) return res.status(409).json({ error: 'Termina el turno en curso primero' });
     const data = { status: 'in_service', barberId, startedAt: new Date() };
-    const { count } = await prisma.serviceTicket.updateMany({ where: { id: ticket.id, status: 'waiting' }, data });
+    const { count } = await takeTicket(ticket, data);
     if (!count) return res.status(409).json({ error: 'Ese turno ya no está en espera' });
     res.json(withLabel({ ...ticket, ...data }));
   } catch (error) {

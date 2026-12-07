@@ -126,6 +126,18 @@ describe('POST /tickets', () => {
     expect((await create({ customerId: 'cli1' })).code).toBe(201);
   });
 
+  it('un barbero de otra sucursal: 400; uno sin sucursal fija sirve si está presente aquí', async () => {
+    state.users.push({ id: 'u3', companyId: 'c1', role: 'barber', status: 'active', branchId: 'bB' }, { id: 'u4', companyId: 'c1', role: 'barber', status: 'active', branchId: null });
+    const other = await create({ barberId: 'u3' });
+    expect(other.code).toBe(400);
+    expect(other.body.error).toBe('Ese barbero no es de esta sucursal');
+    expect((await create({ services: [{ productId: 'corte', barberId: 'u3' }] })).code).toBe(400);
+    expect((await create({ barberId: 'u4' })).code).toBe(400);
+    state.presence.push({ id: 'p4', companyId: 'c1', branchId: 'bA', userId: 'u4', checkOutAt: null });
+    expect((await create({ barberId: 'u4' })).code).toBe(201);
+    expect(state.tickets).toHaveLength(1);
+  });
+
   it('una cita que choca con otra del mismo barbero: 409 con el número de la otra', async () => {
     state.tickets.push(ticket({ number: 4, barberId: 'u1', scheduledAt: at('11:00'), durationMinutes: 30 }));
     const res = await create({ barberId: 'u1', scheduledAt: at('11:15').toISOString() });
@@ -160,6 +172,15 @@ describe('PATCH /tickets/:id', () => {
   });
 });
 
+describe('PATCH a otro día', () => {
+  it('mover una cita a otro día toma el número de ese día', async () => {
+    state.tickets.push(ticket({ id: 'a', number: 5, barberId: 'u1', scheduledAt: at('11:00') }), ticket({ id: 'm', dayKey: '2026-12-09', number: 1, barberId: 'u2', scheduledAt: at('09:00', '2026-12-09') }));
+    const res = await run('patch', '/tickets/:id', { params: { id: 'a' }, body: { scheduledAt: at('15:00', '2026-12-09').toISOString() } });
+    expect(res.code).toBe(200);
+    expect(res.body).toMatchObject({ dayKey: '2026-12-09', number: 2, label: 'A-002' });
+  });
+});
+
 describe('GET /queue', () => {
   it('pasa a no_show los que esperan de días anteriores y arma barberos, sin asignar, por cobrar y citas de ausentes', async () => {
     state.tickets.push(
@@ -178,6 +199,22 @@ describe('GET /queue', () => {
     expect(res.body.absentAppointments.map((t) => [t.id, t.late])).toEqual([['appt2', true]]);
   });
 
+  it('otro día: sin "Barbero ausente" (la presencia de ahora no cuenta para mañana)', async () => {
+    state.tickets.push(ticket({ id: 'tom', dayKey: '2026-12-09', barberId: 'u2', scheduledAt: at('09:00', '2026-12-09') }));
+    const res = await run('get', '/queue', { query: { date: '2026-12-09' } });
+    expect(res.body.absentAppointments).toEqual([]);
+    expect(res.body.barbers.map((b) => b.id)).toEqual(['u1', 'u2']);
+  });
+
+  it('un turno en servicio de un barbero que ya salió sigue en el tablero', async () => {
+    state.users.push({ id: 'u4', companyId: 'c1', role: 'barber', status: 'active', branchId: null, firstName: 'Ciro' });
+    state.tickets.push(ticket({ id: 'run', status: 'in_service', barberId: 'u4', dayKey: '2026-12-07' }));
+    const res = await run('get', '/queue');
+    const ciro = res.body.barbers.find((b) => b.id === 'u4');
+    expect(ciro).toMatchObject({ present: false, queue: [] });
+    expect(ciro.inService.id).toBe('run');
+  });
+
   it('una sucursal fuera del alcance del cajero: 404', async () => {
     expect((await run('get', '/queue', { query: { branchId: 'bB' } })).code).toBe(404);
   });
@@ -189,7 +226,7 @@ describe('POST /tickets/next', () => {
   it('si otro barbero toma el primero (cuenta 0), toma el segundo', async () => {
     state.tickets.push(ticket({ id: 'first', arrivedAt: at('09:10') }), ticket({ id: 'second', number: 2, arrivedAt: at('09:20') }));
     db.serviceTicket.updateMany.mockImplementationOnce(async ({ where }) => {
-      expect(where).toEqual({ id: 'first', status: 'waiting' });
+      expect(where).toEqual({ id: 'first', status: 'waiting', barberId: null });
       Object.assign(state.tickets[0], { status: 'in_service', barberId: 'u2' });
       return { count: 0 };
     });
@@ -197,6 +234,27 @@ describe('POST /tickets/next', () => {
     expect(res.code).toBe(200);
     expect(res.body).toMatchObject({ id: 'second', status: 'in_service', barberId: 'u1', startedAt: NOW, label: 'A-002' });
     expect(state.tickets[1]).toMatchObject({ status: 'in_service', barberId: 'u1' });
+  });
+
+  it('el único de un turno en servicio (P2002, doble toque) responde 409', async () => {
+    state.tickets.push(ticket({ id: 'x' }));
+    const p2002 = async () => { throw Object.assign(new Error('unique'), { code: 'P2002' }); };
+    db.serviceTicket.updateMany.mockImplementationOnce(p2002);
+    const res = await next();
+    expect(res.code).toBe(409);
+    expect(res.body.error).toBe('Termina el turno en curso primero');
+    db.serviceTicket.updateMany.mockImplementationOnce(p2002);
+    const start = await run('post', '/tickets/:id/start', { params: { id: 'x' }, body: { barberId: 'u2' } });
+    expect(start.code).toBe(409);
+    expect(start.body.error).toBe('Termina el turno en curso primero');
+  });
+
+  it('un turno reasignado a otro barbero entre la lectura y el cambio no se toma', async () => {
+    state.tickets.push(ticket({ id: 'x' }));
+    db.serviceTicket.findMany.mockImplementationOnce(async () => [{ ...state.tickets[0] }]);
+    state.tickets[0].barberId = 'u2';
+    expect((await next()).code).toBe(404);
+    expect(state.tickets[0].status).toBe('waiting');
   });
 
   it('sin entrada: 409; con uno en servicio: 409; sin nadie: 404', async () => {
@@ -220,6 +278,13 @@ describe('start, finish, my-queue y catálogo', () => {
     const own = await run('post', '/tickets/:id/finish', { params: { id: 'x' }, user: { ...BARBER, id: 'u2' } });
     expect(own.code).toBe(200);
     expect(state.tickets[0]).toMatchObject({ status: 'done', finishedAt: NOW });
+  });
+
+  it('un barbero no empieza el turno de otro barbero: 403', async () => {
+    state.tickets.push(ticket({ id: 'x', barberId: 'u2' }));
+    const res = await run('post', '/tickets/:id/start', { params: { id: 'x' }, user: BARBER });
+    expect(res.code).toBe(403);
+    expect(state.tickets[0].status).toBe('waiting');
   });
 
   it('la caja empieza un turno con el barbero elegido', async () => {
