@@ -1,14 +1,14 @@
 import { roundQty, quantityError } from './units.js';
 
 // Devuelve el primer error de la receta de un kit (en español) o null si es válida.
-export function validateKit({ kit, components, productsById, kitId }) {
-  if (!components?.length) return 'El kit necesita al menos un componente.';
-  if (Number(kit.stock) !== 0) return 'Para convertir el producto en kit su existencia debe ser 0.';
+export function validateKit({ kit, components, productsById, kitId, isService = false }) {
+  if (!components?.length && !isService) return 'El kit necesita al menos un componente.';
+  if (Number(kit.stock) !== 0) return `Para convertir el producto en ${isService ? 'servicio' : 'kit'} su existencia debe ser 0.`;
   if (kit.hasVariants) return 'Un kit no puede tener variantes.';
   if (kit.hasPackagings) return 'Un kit no puede tener empaques.';
   if (kit.isComponentElsewhere) return 'Este producto es componente de otro kit; no puede convertirse en kit.';
   const seen = new Set();
-  for (const c of components) {
+  for (const c of components || []) {
     const p = productsById[c.componentId];
     if (!p) return 'Un componente del kit no existe.';
     if (c.componentId === kitId) return 'Un kit no puede ser componente de sí mismo.';
@@ -58,7 +58,7 @@ export function planSaleTakes(items, productsById) {
     }
     if (product.status !== 'active') return { error: `El kit "${product.name}" está inactivo y no se puede vender.` };
     const recipe = [...product.kitComponents].sort((x, y) => (x.componentId < y.componentId ? -1 : 1));
-    if (!recipe.length) return { error: `El kit "${product.name}" no tiene componentes.` };
+    if (!recipe.length && !product.isService) return { error: `El kit "${product.name}" no tiene componentes.` };
     const inactive = recipe.find((c) => c.component?.status !== 'active');
     if (inactive) return { error: `El componente "${inactive.component?.name}" del kit "${product.name}" está inactivo; el kit no se puede vender.` };
     const snapshot = recipe.map((c) => ({ componentId: c.componentId, quantity: Number(c.quantity) }));

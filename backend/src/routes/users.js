@@ -8,13 +8,14 @@ import { nextEmployeeId } from '../services/employeeNumber.js';
 import { PASSWORD_MIN } from '../services/security.js';
 import { hashPin } from '../services/pin.js';
 import { branchWarehouseDecision } from '../services/branchScope.js';
+import { autoEnableOwnShift } from '../services/salon.js';
 
 const router = Router();
 router.use(authenticate);
 router.use(authorize('admin')); // Solo admin puede gestionar usuarios
 
 // Los mismos roles que ofrece la app (ROLE_OPTIONS en src/utils/permissions.js)
-const ALLOWED_ROLES = ['admin', 'manager', 'supervisor', 'cashier', 'driver', 'accountant', 'viewer'];
+const ALLOWED_ROLES = ['admin', 'manager', 'supervisor', 'cashier', 'driver', 'accountant', 'viewer', 'barber'];
 
 const hasOtherActiveAdmin = async (companyId, userId) =>
   (await prisma.user.count({ where: { companyId, role: 'admin', status: 'active', id: { not: userId } } })) > 0;
@@ -182,19 +183,23 @@ router.post('/', async (req, res, next) => {
       companyId: req.companyId
     };
 
-    const user = await prisma.$transaction(async (tx) => tx.user.create({
-      data: { ...createData, employeeId: await nextEmployeeId(tx, req.companyId) },
-      select: {
-        id: true,
-        email: true,
-        firstName: true,
-        lastName: true,
-        employeeId: true,
-        cargo: true,
-        role: true,
-        status: true
-      }
-    }));
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: { ...createData, employeeId: await nextEmployeeId(tx, req.companyId) },
+        select: {
+          id: true,
+          email: true,
+          firstName: true,
+          lastName: true,
+          employeeId: true,
+          cargo: true,
+          role: true,
+          status: true
+        }
+      });
+      if (created.role === 'barber') await autoEnableOwnShift(tx, req.companyId);
+      return created;
+    });
 
     res.status(201).json({
       user,

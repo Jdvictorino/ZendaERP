@@ -209,7 +209,7 @@ function SearchBar({ productRef, onAdd, catalog = [], barcodeScan, setBarcodeSca
                   <span className="text-sm font-semibold text-ink flex items-center gap-2">{p.variantColor && <span role="img" aria-label={`Color ${p.variantColor}`} className="w-3.5 h-3.5 rounded-full border border-line shrink-0" style={{ backgroundColor: p.variantColor }} />}{p.name}</span>
                   {i === highlightIdx && <Check size={14} className="text-brand-600" />}
                 </div>
-                <span className="text-xs text-ink-muted dark:text-gray-400">{p.sku || p.code || p.barcode || '-'} — {fmt(p.salePrice || p.price)} · {p.isKit ? 'Disponible' : 'Existencia'}: {formatQty(p.stock ?? 0, p.unitAbbr)}</span>
+                <span className="text-xs text-ink-muted dark:text-gray-400">{p.sku || p.code || p.barcode || '-'} — {fmt(p.salePrice || p.price)} · {p.isService ? (p.durationMinutes ? `${p.durationMinutes} min` : 'Servicio') : `${p.isKit ? 'Disponible' : 'Existencia'}: ${formatQty(p.stock ?? 0, p.unitAbbr)}`}</span>
               </div>
             ))}
           </div>
@@ -759,7 +759,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
     rows.forEach(r => { if (r.baseKey) qtyByProduct[r.baseKey] = roundQty((qtyByProduct[r.baseKey] || 0) + baseQuantity({ quantity: Number(r.qty), factor: r.factor })); });
     const short = Object.entries(qtyByProduct)
       .map(([id, qty]) => ({ product: catalog.find(p => p.id === id), qty }))
-      .find(({ product, qty }) => product && (Number(product.stock) || 0) < qty);
+      .find(({ product, qty }) => product && !product.isService && (Number(product.stock) || 0) < qty);
     if (short) { const u = short.product.unitAbbr; toast.error(`Stock insuficiente para "${short.product.baseName || short.product.name}". Disponible: ${formatQty(Number(short.product.stock) || 0, u)}, pedido: ${formatQty(short.qty, u)}.`); return; }
 
     setIsSubmitting(true);

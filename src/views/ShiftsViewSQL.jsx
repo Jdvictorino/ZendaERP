@@ -17,11 +17,18 @@ import PageSkeleton from '../components/ui/Skeleton.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 import FilterBar, { DateRangeField, FilterField, SearchField } from '../components/ui/FilterBar.jsx';
+import CloseShiftModal from '../components/modals/CloseShiftModal.jsx';
+
+const isBarberShift = (s) => !!s?.registerId?.startsWith('barber:');
+// "Barbero <nombre>" en lugar del barber:<uuid> crudo
+const registerLabel = (s) => (isBarberShift(s) ? `Barbero ${s.user?.firstName || ''} ${s.user?.lastName || ''}`.trim() : s?.registerId || '');
 
 export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
   const currency = companyProfile?.currency || 'USD';
   const [branchId, setBranchId] = useBranchFilter('shifts');
-  const { data: cashShifts, loading, error, remove, refetch } = useApiCrud('/shifts', { params: branchId ? { branchId } : undefined });
+  // includeBarbers: sin él el servidor oculta los turnos de barbero (así el POS no los toma por la caja)
+  const { data: cashShifts, loading, error, remove, refetch } = useApiCrud('/shifts', { params: { includeBarbers: 1, ...(branchId ? { branchId } : {}) } });
+  const [closing, setClosing] = useState(null);
   
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
@@ -29,7 +36,10 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
 
-  const isAdminUser = (currentUserProfile?.role || '').toLowerCase() === 'admin';
+  const role = (currentUserProfile?.role || '').toLowerCase();
+  const isAdminUser = role === 'admin';
+  const canCloseBarber = isAdminUser || role === 'manager'; // el servidor deja cerrar el turno de un barbero a admin y gerente
+  const hasActions = isAdminUser || canCloseBarber;
 
   const parseDate = (value) => {
     if (!value) return null;
@@ -77,7 +87,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
         s.status,
         openedAt ? openedAt.toLocaleString() : '',
         closedAt ? closedAt.toLocaleString() : '',
-        s.registerId || '',
+        registerLabel(s),
         s.openedBy || '',
         s.closedBy || '',
         s.openingAmount || 0,
@@ -98,6 +108,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
   };
 
   const registers = companyProfile?.cash?.registers || [];
+  const barberRegisters = [...new Map((cashShifts || []).filter(isBarberShift).map(s => [s.registerId, registerLabel(s)])).entries()];
 
   const handleDeleteShift = async (shift) => {
     if (!isAdminUser) return;
@@ -161,6 +172,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
           <select className="input-base" value={registerId} onChange={e => setRegisterId(e.target.value)}>
             <option value="">Todas las cajas</option>
             {registers.map(r => <option key={r.id} value={r.id}>{r.name || r.id}</option>)}
+            {barberRegisters.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </FilterField>
         <DateRangeField from={fromDate} to={toDate} onFromChange={setFromDate} onToChange={setToDate} />
@@ -179,7 +191,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
                 <th className="p-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">Contado</th>
                 <th className="p-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">Diferencia</th>
                 <th className="p-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">Ventas (Efe/Tar/Trf/Cr)</th>
-                {isAdminUser && (
+                {hasActions && (
                   <th className="p-3 text-xs font-semibold uppercase tracking-wide text-ink-muted text-right">Acciones</th>
                 )}
               </tr>
@@ -187,7 +199,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdminUser ? 10 : 9} className="p-0"><EmptyState icon={Clock} title="No hay turnos registrados" description="Los turnos aparecen aquí cuando un cajero abre la caja." /></td>
+                  <td colSpan={hasActions ? 10 : 9} className="p-0"><EmptyState icon={Clock} title="No hay turnos registrados" description="Los turnos aparecen aquí cuando un cajero abre la caja." /></td>
                 </tr>
               ) : (
                 filtered.map(s => {
@@ -198,7 +210,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
                       <td className="p-3"><span className={badgeClass(s.status === 'open' ? 'warning' : 'success')}>{s.status === 'open' ? 'Abierto' : s.status === 'closed' ? 'Cerrado' : s.status}</span></td>
                       <td className="p-3">{openedAt ? openedAt.toLocaleString() : ''}</td>
                       <td className="p-3">{closedAt ? closedAt.toLocaleString() : ''}</td>
-                      <td className="p-3 font-mono text-sm">{s.registerId || '-'}</td>
+                      <td className="p-3 font-mono text-sm">{registerLabel(s) || '-'}</td>
                       <td className="p-3">{formatCurrency(s.openingAmount || 0, currency)}</td>
                       <td className="p-3">{formatCurrency(s.efectivoEsperado || 0, currency)}</td>
                       <td className="p-3">{formatCurrency(s.closingAmount || 0, currency)}</td>
@@ -209,9 +221,12 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
                         {formatCurrency(s?.paymentsTotals?.chequeTransferencia || 0, currency)} /
                         {formatCurrency(s?.paymentsTotals?.credito || 0, currency)}
                       </td>
-                      {isAdminUser && (
+                      {hasActions && (
                         <td className="p-3 text-right">
-                          <Button
+                          {canCloseBarber && s.status === 'open' && isBarberShift(s) && (
+                            <Button variant="secondary" size="sm" className="mr-2" onClick={() => setClosing(s)}>Cerrar turno</Button>
+                          )}
+                          {isAdminUser && <Button
                             variant="danger"
                             size="sm"
                             onClick={() => handleDeleteShift(s)}
@@ -219,7 +234,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
                           >
                             <Trash2 size={16} className="mr-2" />
                             Eliminar
-                          </Button>
+                          </Button>}
                         </td>
                       )}
                     </tr>
@@ -230,6 +245,12 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
           </table>
         </CardBody>
       </Card>
+      {closing && (
+        // shortcut: el barbero no cobra en el PR 1, así que no se cargan facturas (el servidor calcula el esperado real); el PR 2 debe pasar las suyas
+        <CloseShiftModal openShift={closing} registerId={registerLabel(closing)} movements={closing.movements || []} invoices={[]}
+          companyProfile={companyProfile} currentUserProfile={currentUserProfile}
+          onClose={(done) => { setClosing(null); if (done) refetch(); }} />
+      )}
     </div>
   );
 }

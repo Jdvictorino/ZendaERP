@@ -6,6 +6,7 @@ import { authenticate, authorize } from '../middleware/auth.js';
 import { requireApproval } from '../services/approvals.js';
 import { branchScope, scopeWhere, isLimited } from '../services/branchScope.js';
 import { shiftBranch } from '../services/branchDocs.js';
+import { isBarberRegister, notBarberShift } from '../services/salon.js';
 
 const router = Router();
 router.use(authenticate);
@@ -15,13 +16,14 @@ router.use(authenticate);
 const VOID_STATUSES = ['Anulado', 'Cancelado'];
 const round2 = (n) => Math.round(n * 100) / 100;
 // Un cobro con shiftId cuenta solo en ese turno; los anteriores a ese dato, por fecha.
-function shiftPayments(invoices, from, shiftId, to = new Date()) {
+// ownOnly (turno de barbero): solo sus propios cobros; uno sin shiftId es de la caja, aunque caiga en su horario.
+function shiftPayments(invoices, from, shiftId, to = new Date(), ownOnly = false) {
   const totals = { efectivo: 0, tarjeta: 0, chequeTransferencia: 0, credito: 0 };
   for (const inv of invoices) {
     if (VOID_STATUSES.includes(inv.status)) continue;
     for (const p of Array.isArray(inv.payments) ? inv.payments : []) {
       const t = new Date(p?.date || inv.billedDate || inv.date);
-      if (p?.shiftId ? p.shiftId !== shiftId : !(t >= from && t <= to)) continue;
+      if (p?.shiftId || ownOnly ? p?.shiftId !== shiftId : !(t >= from && t <= to)) continue;
       for (const k in totals) totals[k] += Number(p[k]) || 0;
     }
   }
@@ -40,11 +42,12 @@ const shiftInvoices = (companyId, from) => prisma.invoice.findMany({
  */
 router.get('/', async (req, res, next) => {
   try {
-    const { status, registerId, from, to } = req.query;
+    const { status, registerId, from, to, includeBarbers } = req.query;
     
     const where = { companyId: req.companyId, ...scopeWhere(await branchScope(req)) };
     if (status) where.status = status;
     if (registerId) where.registerId = registerId;
+    else if (includeBarbers !== '1') Object.assign(where, notBarberShift); // Turnos de caja manda includeBarbers=1
     if (from || to) {
       where.openedAt = {};
       if (from) where.openedAt.gte = new Date(from);
@@ -80,6 +83,7 @@ router.get('/current', async (req, res, next) => {
       ...scopeWhere(await branchScope(req))
     };
     if (registerId) where.registerId = registerId;
+    else Object.assign(where, notBarberShift);
 
     const shift = await prisma.cashShift.findFirst({
       where,
@@ -110,6 +114,10 @@ Autorizado por: ${`${u?.firstName || ''} ${u?.lastName || ''}`.trim()}`.trim();
 router.post('/open', authorize(...rolesFor('orders', 'finance-cash-shifts')), async (req, res, next) => {
   try {
     const { openingAmount, registerId, notes } = req.body;
+    // Las cajas 'barber:<id>' son los turnos propios de los barberos: solo los abre su entrada (routes/salon.js)
+    if (isBarberRegister(registerId)) {
+      return res.status(400).json({ error: 'Esa caja es de un barbero' });
+    }
 
     const approverId = await requireApproval(req, res, 'shift_open');
     if (approverId === false) return;
@@ -160,7 +168,7 @@ router.post('/open', authorize(...rolesFor('orders', 'finance-cash-shifts')), as
  * POST /api/shifts/:id/close
  * Cerrar turno
  */
-router.post('/:id/close', authorize(...rolesFor('orders', 'finance-cash-shifts')), async (req, res, next) => {
+router.post('/:id/close', authorize(...rolesFor('orders', 'finance-cash-shifts', 'salon-barber')), async (req, res, next) => {
   try {
     const { closingAmount, notes } = req.body;
 
@@ -170,6 +178,11 @@ router.post('/:id/close', authorize(...rolesFor('orders', 'finance-cash-shifts')
 
     if (!shift) {
       return res.status(404).json({ error: 'Turno no encontrado' });
+    }
+
+    // Un barbero solo cuadra su propio turno
+    if (req.user.role === 'barber' && shift.userId !== req.user.id) {
+      return res.status(403).json({ error: 'Solo puedes cerrar tu propio turno' });
     }
 
     if (shift.status !== 'open') {
@@ -186,7 +199,7 @@ router.post('/:id/close', authorize(...rolesFor('orders', 'finance-cash-shifts')
     }, 0);
 
     // Efectivo cobrado durante el turno (Prisma devuelve Decimal: todo pasa por Number para no concatenar texto)
-    const { efectivo } = shiftPayments(await shiftInvoices(req.companyId, shift.openedAt), shift.openedAt, shift.id);
+    const { efectivo } = shiftPayments(await shiftInvoices(req.companyId, shift.openedAt), shift.openedAt, shift.id, undefined, isBarberRegister(shift.registerId));
     const counted = Number(closingAmount) || 0;
     const expectedAmount = round2(Number(shift.openingAmount) + efectivo + movementTotal);
     const difference = round2(counted - expectedAmount);
@@ -325,7 +338,7 @@ router.get('/closings', async (req, res, next) => {
       // Obtener facturas del período del turno
       const end = shift.closedAt || new Date();
       const touched = await shiftInvoices(req.companyId, shift.openedAt);
-      const { efectivo: totalEfectivo, tarjeta: totalTarjeta } = shiftPayments(touched, shift.openedAt, shift.id, end);
+      const { efectivo: totalEfectivo, tarjeta: totalTarjeta } = shiftPayments(touched, shift.openedAt, shift.id, end, isBarberRegister(shift.registerId));
       // Solo la lista que se muestra va por sucursal; los totales nunca
       const invoices = touched.filter(i => i.date >= shift.openedAt && i.date <= end && (!shift.branchId || i.branchId === shift.branchId));
 

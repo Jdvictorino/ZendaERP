@@ -5,7 +5,7 @@ import { quantityError } from '../../utils/units.js';
 
 // Receta de un kit: lista controlada de { componentId, quantity }. `products` es el catálogo completo.
 // El buscador solo ofrece lo que el servidor aceptaría: sin kits, sin variantes, sin el mismo producto ni inactivos.
-const KitComponentsEditor = ({ value = [], onChange, products = [], kitId }) => {
+const KitComponentsEditor = ({ value = [], onChange, products = [], kitId, label = 'componente' }) => {
     const [query, setQuery] = useState('');
     const [open, setOpen] = useState(false);
     const byId = Object.fromEntries(products.map((p) => [p.id, p]));
@@ -37,7 +37,7 @@ const KitComponentsEditor = ({ value = [], onChange, products = [], kitId }) => 
                 );
             })}
             <div className="relative">
-                <input className="input-base" placeholder="Buscar componente..." value={query} autoComplete="off"
+                <input className="input-base" placeholder={`Buscar ${label}...`} aria-label={`Buscar ${label}`} value={query} autoComplete="off"
                     onFocus={() => setOpen(true)} onChange={(e) => { setQuery(e.target.value); setOpen(true); }} />
                 {open && (
                     <ul role="listbox" className="absolute z-50 left-0 right-0 mt-1 bg-surface border border-line rounded-xl shadow-lg max-h-48 overflow-y-auto">

@@ -36,6 +36,9 @@ import AccountingView from './views/AccountingViewSQL.jsx';
 import ShipmentsView from './views/ShipmentsViewSQL.jsx';
 import DeliveryConfirmView from './views/DeliveryConfirmViewSQL.jsx';
 import MobileScannerView from './views/MobileScannerView.jsx';
+import BarberView from './views/salon/BarberView.jsx';
+import BarberDesktopNotice from './views/salon/BarberDesktopNotice.jsx';
+import StaffCheckInView from './views/salon/StaffCheckInView.jsx';
 import CompanyProfileView from './views/CompanyProfileViewSQL.jsx';
 import SettingsView from './views/SettingsViewSQL.jsx';
 import { confirmLeave } from './hooks/useUnsavedGuard.js';
@@ -72,6 +75,14 @@ export default function App() {
 
     if (typeof window !== 'undefined' && window.location.pathname === '/mobile-scanner') {
         return <MobileScannerView />;
+    }
+
+    // Páginas del barbero: antes del bloque por hostname, que mandaría admin.zendaerp.online al panel de la plataforma
+    if (typeof window !== 'undefined' && window.location.pathname === '/barbero') {
+        return <BarberView />;
+    }
+    if (typeof window !== 'undefined' && (window.location.pathname === '/entrada' || window.location.pathname.startsWith('/entrada/'))) {
+        return <StaffCheckInView />;
     }
 
     if (
@@ -557,6 +568,8 @@ export default function App() {
             </>
         );
     }
+
+    if (user.role === 'barber') return <BarberDesktopNotice onLogout={handleLogout} />;
 
     return (
         <div className="flex h-screen bg-surface-muted dark:bg-night-900 font-sans overflow-hidden">

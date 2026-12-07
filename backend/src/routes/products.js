@@ -83,11 +83,11 @@ async function saveKit(tx, { companyId, kitId, components, existing, data, packa
       hasPackagings: packagings ? packagings.length > 0 : activePacks > 0,
       isComponentElsewhere: elsewhere > 0
     },
-    components, productsById, kitId
+    components, productsById, kitId, isService: !!(data.isService ?? existing?.isService)
   });
   if (error) throw bad(error);
   await tx.productComponent.deleteMany({ where: { kitId } });
-  await tx.productComponent.createMany({ data: components.map((c) => ({ kitId, componentId: c.componentId, quantity: c.quantity })) });
+  await tx.productComponent.createMany({ data: (components || []).map((c) => ({ kitId, componentId: c.componentId, quantity: c.quantity })) });
 }
 
 // Un limitado pasa la existencia por Ajustar stock (por almacén), nunca por el PUT
@@ -120,7 +120,7 @@ async function withBranchStock(products, whIds) {
 }
 
 // Agrega components (con nombre) y available a los kits; una sola consulta para toda la lista
-async function attachKits(products, warehouseId = null, whIds = null) {
+export async function attachKits(products, warehouseId = null, whIds = null) {
   const kitIds = products.filter((p) => p.isKit).map((p) => p.id);
   if (!kitIds.length) return products;
   const rows = await prisma.productComponent.findMany({
@@ -141,6 +141,8 @@ async function attachKits(products, warehouseId = null, whIds = null) {
     const components = mine.map((r) => ({ componentId: r.componentId, quantity: Number(r.quantity), name: r.component.name }));
     const stockById = Object.fromEntries(mine.map((r) => [r.componentId, r.component.status === 'active' ? (whIds ? (bQty.get(`${r.componentId}:`) ?? 0) : Number(r.component.stock)) : 0]));
     const whById = Object.fromEntries(mine.map((r) => [r.componentId, r.component.status === 'active' ? (whQty.get(`${r.componentId}:`) ?? 0) : 0]));
+    // Un servicio no tiene existencia: siempre se puede vender
+    if (p.isService) return { ...p, components, available: null, ...(warehouseId ? { warehouseAvailable: null } : {}) };
     return { ...p, components, available: kitAvailable(components, stockById), ...(warehouseId ? { warehouseAvailable: kitAvailable(components, whById) } : {}) };
   });
 }
@@ -184,6 +186,8 @@ const productSchemaBase = z.object({
   allowFractions: z.preprocess((v) => (v === undefined ? undefined : v === true || v === 'true'), z.boolean().default(false)),
   packagings: z.array(packagingSchema).optional(),
   isKit: z.boolean().optional(),
+  isService: z.boolean().optional(),
+  durationMinutes: z.number().int().min(5).max(600).nullable().optional(),
   tracksLots: z.boolean().optional(),
   // Existencia inicial de un producto con lotes (al crear)
   initialLot: z.object({ code: z.any(), expiresAt: z.any() }).optional().nullable(),
@@ -199,6 +203,21 @@ const productSchemaBase = z.object({
 // Helper para transformar campos del frontend al modelo
 // create=true solo al crear: en un PUT parcial no se inventan costo ni mínimo (borrarían el costo promedio).
 // Un kit (o un producto que se vuelve kit) no acepta `stock` del cuerpo: la regla de existencia 0 se valida con la guardada.
+// Un producto normal no guarda duración.
+export const dropDurationUnlessService = (existing, data) =>
+  (data.isService ?? existing?.isService) || !('durationMinutes' in data) ? data : { ...data, durationMinutes: null };
+
+// Reglas de un servicio al crear (existing = null) o editar; devuelve el mensaje de error o null.
+export const serviceError = (existing, data, packagings) => {
+  if (existing?.isService && (data.isService === false || data.isKit === false)) return 'Un servicio no se puede convertir en producto';
+  if (!(data.isService ?? existing?.isService)) return null;
+  if (('durationMinutes' in data ? data.durationMinutes : existing?.durationMinutes) == null) return 'Indica la duración del servicio (5 a 600 minutos)';
+  if (data.allowFractions === true || (existing?.allowFractions && data.allowFractions !== false)) return 'Un kit se vende por unidades enteras.';
+  if (data.tracksLots ?? existing?.tracksLots) return 'Un kit no puede controlar lotes';
+  if (packagings?.length) return 'Un kit no puede tener empaques.';
+  return null;
+};
+
 export const dropStockForKit = (existing, data) => {
   if (!(existing?.isKit || data.isKit === true)) return data;
   const { stock, ...rest } = data;
@@ -378,8 +397,12 @@ router.get('/:id', async (req, res, next) => {
  */
 router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
-    const { packagings, categoryPrices, components, initialLot, ...data } = productSchema.parse(req.body);
+    let { packagings, categoryPrices, components, initialLot, ...data } = productSchema.parse(req.body);
     await assertSameCompany(prisma, req.companyId, data);
+    const svcError = serviceError(null, data, packagings);
+    if (svcError) throw bad(svcError);
+    data = dropDurationUnlessService(null, data);
+    if (data.isService) Object.assign(data, { isKit: true, stock: 0 });
     const lotsError = tracksLotsError({ isKit: data.isKit, was: false, next: data.tracksLots, lotStock: 0 });
     if (lotsError) throw bad(lotsError);
     if (data.tracksLots && data.stock > 0 && !initialLot) throw bad('Indica el lote y el vencimiento de la existencia inicial');
@@ -445,6 +468,10 @@ router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) =>
       return res.status(404).json({ error: 'Producto no encontrado' });
     }
 
+    const svcError = serviceError(existing, data, packagings);
+    if (svcError) throw bad(svcError);
+    data = dropDurationUnlessService(existing, data);
+    if (data.isService) Object.assign(data, { isKit: true, stock: 0 });
     // shortcut: un kit no vuelve a ser producto normal (habría que revisar las ventas con foto de receta)
     if (existing.isKit && data.isKit === false) throw bad('Un kit no se puede convertir en producto normal');
     if (existing.isKit && packagings?.length) throw bad('Un kit no puede tener empaques.');
@@ -548,6 +575,7 @@ router.patch('/:id/stock', authorize(...rolesFor('products')), async (req, res, 
       return res.status(404).json({ error: 'Producto no encontrado' });
     }
 
+    if (product.isService) return res.status(400).json({ error: 'Un servicio no lleva existencia' });
     if (product.isKit) return res.status(400).json({ error: 'Un kit no lleva existencia propia; ajusta sus componentes' });
     const qtyError = quantityError({ quantity: qty, allowFractions: product.allowFractions, hasPackaging: false });
     if (qtyError) return res.status(400).json({ error: qtyError });
