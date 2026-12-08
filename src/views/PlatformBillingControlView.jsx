@@ -130,12 +130,12 @@ export default function PlatformBillingControlView() {
     <div className="min-h-screen bg-surface-muted lg:flex">
       <Toaster position="top-right" />
 
-      <aside className="hidden lg:flex w-56 xl:w-60 shrink-0 flex-col bg-night-950 text-white sticky top-0 h-screen">
-        <div className="h-16 flex items-center gap-3 px-5 border-b border-white/10">
+      <aside className="workspace-rail hidden lg:flex w-56 xl:w-60 shrink-0 flex-col sticky top-0 h-screen">
+        <div className="h-16 flex items-center gap-3 px-5 border-b border-line">
           <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-8 w-8 rounded-lg" />
           <div className="leading-tight">
             <p className="text-sm font-semibold">Zenda ERP</p>
-            <p className="text-xs text-gray-400">Plataforma</p>
+            <p className="text-xs text-ink-muted">Plataforma</p>
           </div>
         </div>
         <nav className="flex-1 p-3 space-y-1" aria-label="Secciones">
@@ -147,9 +147,9 @@ export default function PlatformBillingControlView() {
                 type="button"
                 onClick={() => goTo(s.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`w-full flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${active ? 'bg-brand-400/20 text-brand-200' : 'text-gray-300 hover:text-white hover:bg-white/5'}`}
+                className={`w-full flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${active ? 'bg-brand-50 text-brand-800 dark:bg-brand-900/60 dark:text-brand-200' : 'text-ink-soft hover:text-ink hover:bg-surface-muted'}`}
               >
-                <s.icon size={18} className={active ? 'text-brand-300' : ''} />
+                <s.icon size={18} className={active ? 'text-brand-700 dark:text-brand-300' : 'text-ink-muted'} />
                 {s.label}
               </button>
             );
@@ -157,8 +157,8 @@ export default function PlatformBillingControlView() {
         </nav>
         <div className="p-3 border-t border-white/10">
           <p className="px-3 text-xs text-gray-400">Sesión de propietario</p>
-          <p className="px-3 text-sm text-gray-200 truncate" title={ownerEmail}>{ownerEmail || '—'}</p>
-          <button type="button" onClick={() => logout()} className="mt-2 w-full flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-gray-400 hover:text-white hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+          <p className="px-3 text-sm text-ink truncate" title={ownerEmail}>{ownerEmail || '—'}</p>
+          <button type="button" onClick={() => logout()} className="mt-2 w-full flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-ink-soft hover:text-ink hover:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
             <LogOut size={18} /> Cerrar sesión
           </button>
         </div>

@@ -11,7 +11,7 @@ export default function Select({
   ...props 
 }) {
   return (
-    <div className={className}>
+    <div className={`min-w-0 max-w-full ${className}`}>
       {label && (
         <label className="block text-sm font-medium text-ink-soft dark:text-gray-300 mb-1">
           {label}

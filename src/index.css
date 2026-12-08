@@ -147,10 +147,21 @@ body {
 /* En @layer para que un ancho puntual (input-base w-24) gane sobre w-full */
 @layer components {
   .input-base {
-    @apply block w-full h-10 rounded-lg border border-[#84958a] bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted transition-colors focus:border-brand-600 focus:ring-2 focus:ring-brand-500/25 disabled:bg-surface-muted disabled:text-ink-muted disabled:cursor-not-allowed;
+    @apply block min-w-0 w-full max-w-full h-10 rounded-lg border border-[#84958a] bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted transition-colors focus:border-brand-600 focus:ring-2 focus:ring-brand-500/25 disabled:bg-surface-muted disabled:text-ink-muted disabled:cursor-not-allowed;
   }
 
-  textarea.input-base { @apply h-auto; }
+  textarea.input-base { @apply h-auto min-h-20 resize-y; }
+
+  .filter-field { min-inline-size: 0; max-inline-size: 100%; }
+  .filter-choice { flex: 0 1 min(100%, 12rem); }
+  .filter-search { flex: 1 1 min(100%, 17rem); min-inline-size: min(100%, 15rem); max-inline-size: min(100%, 34rem); }
+  .filter-dates { display: grid; flex: 0 1 min(100%, 20rem); grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .75rem; }
+  .form-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+
+  @media (max-width: 639px) {
+    .filter-choice, .filter-search, .filter-dates { flex-basis: 100%; max-inline-size: 100%; }
+    .filter-summary { flex-basis: 100%; min-height: 0; }
+  }
 
   .dark .input-base {
     @apply border-[#728a7a] bg-surface text-ink focus:border-brand-300 focus:ring-brand-300/25;
@@ -340,11 +351,10 @@ button, a, [role="button"] {
 .dashboard-welcome h2,
 .login-identity h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; letter-spacing: -.045em; }
 .workspace-brand { font-size: 1.5rem; white-space: nowrap; color: rgb(var(--ink)); }
-.workspace-rail { background: #14251f; border-right: 1px solid #31463a; }
+.workspace-rail { background: rgb(var(--surface)); color: rgb(var(--ink)); border-inline-end: 1px solid rgb(var(--line)); }
 .workspace-rail [data-module="users"] { margin-top: 1rem; }
-.workspace-rail :focus-visible { outline-color: #d6f28e; }
 .workspace-rail .rail-item[aria-current="page"] { font-weight: 700; }
-.workspace-rail button[aria-expanded="true"] { background: #22392e; }
+.workspace-rail button[aria-expanded="true"] { background: rgb(var(--surface-muted)); }
 
 /* Resumen: acciones y cifras primero, detalle de actividad debajo. */
 .dashboard-workspace { display: grid; gap: 1.15rem; }
@@ -357,6 +367,9 @@ button, a, [role="button"] {
   color: #f7fcf4;
 }
 .dashboard-welcome {
+  background: rgb(var(--surface));
+  color: rgb(var(--ink));
+  border: 1px solid rgb(var(--line));
   display: grid;
   align-content: space-between;
   gap: 1.5rem;
@@ -377,8 +390,9 @@ button, a, [role="button"] {
   border-radius: 50%;
   pointer-events: none;
 }
-.dashboard-welcome h2 { font-size: clamp(2.5rem, 4.8vw, 4.1rem); line-height: .98; color: #f7fcf4; }
-.dashboard-welcome p { margin-top: .65rem; color: #e0ecd9; }
+.dashboard-welcome::after { opacity: .48; background: repeating-radial-gradient(ellipse, transparent 0 17px, rgb(var(--ink) / .11) 18px 19px, transparent 20px 24px); }
+.dashboard-welcome h2 { font-size: clamp(2.5rem, 4.8vw, 4.1rem); line-height: .98; color: rgb(var(--ink)); }
+.dashboard-welcome p { margin-top: .65rem; color: rgb(var(--ink-muted)); }
 .dashboard-actions { min-width: 0; }
 .dashboard-action {
   display: inline-flex;
@@ -386,16 +400,16 @@ button, a, [role="button"] {
   gap: .45rem;
   min-height: 2.75rem;
   padding: .55rem .88rem;
-  border: 1px solid #b1c8b379;
+  border: 1px solid rgb(var(--line));
+  background: rgb(var(--surface));
   border-radius: .65rem;
-  color: #f7fcf4;
+  color: rgb(var(--ink));
   font-size: .875rem;
   font-weight: 650;
 }
-.dashboard-action:hover { background: #fbfff31f; }
-.dashboard-action-primary { background: #d6f28e; color: #172b22; border-color: transparent; }
-.dashboard-action-primary:hover { background: #c4e877; }
-.dashboard-action:focus-visible { outline-color: #d6f28e; }
+.dashboard-action:hover { background: rgb(var(--surface-muted)); }
+.dashboard-action-primary { background: theme('colors.brand.600'); color: #fff; border-color: transparent; }
+.dashboard-action-primary:hover { background: theme('colors.brand.700'); }
 .dashboard-key-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 .dashboard-secondary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
 .dashboard-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
@@ -413,7 +427,15 @@ button, a, [role="button"] {
   height: max(32rem, calc(100dvh - 9.25rem));
 }
 
+/* El ancho disponible cambia con el panel de cobro, incluso en escritorio. */
+.pos-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr)); }
+.pos-search-primary { flex: 1 1 min(100%, 15rem); }
+
 /* Catálogo visual de Tienda Craft. */
+.order-search-tools { display: flex; flex-wrap: wrap; gap: .5rem; }
+.order-search-tools .order-search-primary { flex: 1 1 min(100%, 16rem); }
+.order-search-tools .order-search-barcode { flex: 1 1 min(100%, 10rem); }
+@media (min-width: 40rem) { .order-search-tools .order-search-barcode { max-inline-size: 13rem; } }
 .craft-workbench { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(1rem, 2.2vw, 1.65rem); }
 @media (min-width: 64rem) {
   .craft-workbench { grid-template-columns: minmax(0, 1fr) minmax(17rem, 30%); align-items: start; }

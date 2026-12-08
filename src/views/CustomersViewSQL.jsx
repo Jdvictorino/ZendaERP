@@ -316,7 +316,7 @@ const CustomersViewSQL = ({ companyProfile }) => {
                 <SearchField value={q} onChange={setQ} placeholder="Nombre, código o teléfono" />
                 <FilterField label="Categoría">
                     <select className="input-base" value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
-                        <option value="">Todas las categorías</option>
+                        <option value="">Todas</option>
                         {categoryOptions.map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                 </FilterField>

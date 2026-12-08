@@ -27,7 +27,7 @@ const PreferencesTab = ({ profile, canEdit, onSaved, setDirty }) => {
                     <p className="text-sm text-slate-500 dark:text-slate-400">Elige la moneda e implementa reglas de interacción del catálogo.</p>
                 </div>
 
-                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                <div className="form-columns gap-6">
                     <div>
                         <label className="block text-slate-700 text-sm font-medium mb-2 dark:text-slate-300">Divisa principal</label>
                         <select aria-label="Divisa principal"

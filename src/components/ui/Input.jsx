@@ -2,7 +2,7 @@ import React from 'react';
 
 export default function Input({ className = '', leftIcon = null, rightIcon = null, ...props }) {
   return (
-    <div className={`relative ${className}`}>
+    <div className={`relative min-w-0 max-w-full ${className}`}>
       {leftIcon && (
         <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
           {leftIcon}

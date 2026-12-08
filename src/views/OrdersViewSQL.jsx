@@ -557,13 +557,13 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                             </div>
                         )}
                     </div>
-                    <div className="flex flex-col sm:flex-row gap-2 mb-4">
+                    <div className="order-search-tools mb-4">
                         <input aria-label="Buscar productos" 
                             type="text" 
                             placeholder="Buscar productos..." 
                             value={searchTerm} 
                             onChange={e => setSearchTerm(e.target.value)} 
-                            className="input-base sm:flex-1 h-11"  
+                            className="input-base order-search-primary h-11"
                         />
                         <input aria-label="Escanear código" 
                             type="text" 
@@ -575,7 +575,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                         processScannedBarcode(barcodeScan.trim());
                                     }
                                 }} 
-                                className="input-base sm:w-56 h-11"  
+                                className="input-base order-search-barcode h-11"
                             />
                             {isConnected ? (
                                 <div className="flex items-center bg-success-100 text-success-800 rounded-lg overflow-hidden shadow-sm shrink-0">
@@ -702,7 +702,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                             onBlur={() => {
                                                 dropdownBlurTimeout.current = setTimeout(() => setIsCustomerDropdownOpen(false), 150);
                                             }}
-                                            placeholder="Buscar por nombre, cédula/RNC o código"
+                                            placeholder="Nombre, RNC o código"
                                             className="input-base pr-10"
                                             autoComplete="off"
                                             spellCheck={false}

@@ -99,7 +99,7 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
                     <p className="text-sm text-slate-500 dark:text-slate-400">Configura tu propio servidor de correo profesional SMTP para enviar facturas, recibos, cotizaciones y estados de cuenta a tus clientes.</p>
                 </div>
 
-                <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+                <div className="form-columns gap-6">
                     <div>
                         <label className="block text-slate-700 text-sm font-semibold mb-2 dark:text-slate-300">Servidor SMTP (host)</label>
                         <input aria-label="Servidor SMTP (host)"
@@ -198,12 +198,12 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                         Ingresa una dirección de correo para enviar un mensaje de prueba con tus credenciales SMTP activas. La prueba se envía a un cliente, proveedor o usuario de la empresa; usa tu propio correo.
                     </p>
-                    <div className="flex gap-2 max-w-md">
+                    <div className="flex max-w-lg flex-col gap-2 sm:flex-row">
                         <input aria-label="Correo de prueba"
                             type="email"
                             value={testEmail}
                             onChange={(e) => setTestEmail(e.target.value)}
-                            placeholder="correo-prueba@destinatario.com"
+                            placeholder="correo@ejemplo.com"
                             className="input-base flex-1"
                             disabled={testEmailLoading}
                         />

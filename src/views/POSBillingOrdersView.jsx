@@ -88,7 +88,7 @@ function TopBar({ children, badge }) {
 function HeaderFields({ idPrefix, comprobante, setComprobante, options, ncfPreview, condicion, setCondicion, terms, deliveryType, setDeliveryType }) {
   const today = new Date().toLocaleDateString('es-DO', { day: '2-digit', month: '2-digit', year: 'numeric' });
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+    <div className="pos-fields gap-3">
       {/* la fecha la asigna el servidor al guardar la venta; aquí solo se informa */}
       <Field label="Fecha">
         <div className="input-base flex items-center bg-surface-muted text-ink-soft tabular-nums">{today}</div>
@@ -119,7 +119,7 @@ function HeaderFields({ idPrefix, comprobante, setComprobante, options, ncfPrevi
 function Field({ label, htmlFor, children }) {
   const Label = htmlFor ? 'label' : 'span';
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1.5">
       <Label htmlFor={htmlFor} className="text-xs font-medium text-ink-muted">{label}</Label>
       {children}
     </div>
@@ -175,9 +175,9 @@ function SearchBar({ productRef, onAdd, catalog = [], barcodeScan, setBarcodeSca
   };
 
   return (
-    <div className="relative mt-2 flex flex-col sm:flex-row gap-2" ref={dropdownRef}>
-      <div className="flex gap-2 flex-1 relative">
-        <div className="relative flex-1">
+    <div className="pos-search-tools relative mt-2 flex flex-wrap gap-2" ref={dropdownRef}>
+      <div className="pos-search-primary flex min-w-0 gap-2 relative">
+        <div className="relative min-w-0 flex-1">
           <div className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"><Search size={18} /></div>
           <input aria-label="Buscar producto"
             ref={productRef}
@@ -215,8 +215,8 @@ function SearchBar({ productRef, onAdd, catalog = [], barcodeScan, setBarcodeSca
           </div>
         )}
       </div>
-      <div className="hidden lg:flex gap-2">
-         <input aria-label="Escanear código" type="text" placeholder="Escanear código..." value={barcodeScan || ''} onChange={e => setBarcodeScan(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') handleBarcodeScan(barcodeScan.trim()); }} className="input-base w-48" />
+      <div className="hidden max-w-full lg:flex gap-2">
+         <input aria-label="Escanear código" type="text" placeholder="Escanear código..." value={barcodeScan || ''} onChange={e => setBarcodeScan(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') handleBarcodeScan(barcodeScan.trim()); }} className="input-base w-40" />
          {isConnected ? (
              <div className="flex items-center bg-success-100 text-success-800 dark:bg-success-900/30 dark:text-success-400 rounded-xl overflow-hidden shadow-sm shrink-0 border border-success-200 dark:border-success-800/50">
                  <button onClick={() => setShowScannerModal(true)} className="flex items-center gap-1.5 px-3 py-2.5 hover:bg-success-200 dark:hover:bg-success-800/50 transition-colors text-sm" title="Escáner remoto activo"><Smartphone size={16} /><span className="font-semibold hidden xl:inline">{linkedDeviceName || 'Conectado'}</span></button>
