@@ -3,7 +3,7 @@
  * Migrada de Firebase a PostgreSQL API
  */
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { XCircle, UserPlus, Plus, Minus, ShoppingCart, Loader2, Smartphone } from 'lucide-react';
+import { XCircle, UserPlus, Plus, Minus, ShoppingCart, Loader2, Smartphone, Package } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { formatCurrency } from '../utils/formatCurrency.js';
 import { generatePDF } from '../utils/pdfGenerator.js';
@@ -544,8 +544,8 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
 
     return (
         <>
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                <div className="lg:col-span-2">
+            <div className="craft-workbench">
+                <div className="min-w-0">
                     <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-4 gap-2">
                         <h2 className="page-title">Crear Nuevo Pedido</h2>
                         {canPickWarehouse(currentUserProfile?.role) && warehouses.length > 0 && (
@@ -608,20 +608,23 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                 </button>
                             )}
                         </div>
-                    <div className="card p-4">
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 auto-rows-fr">
+                    <section aria-labelledby="craft-catalog-title">
+                        <h3 id="craft-catalog-title" className="mb-3 text-lg font-semibold text-ink">Productos</h3>
+                        <div className="craft-product-grid">
                             {filteredProducts.map(p => {
                                 const productVariants = p.variants || [];
                                 const currentImage = displayImages[p.id] || p.imageUrl;
                                 return (
-                                    <div key={p.id} className="rounded-lg border border-line p-4 flex flex-col items-center text-center min-h-[18rem] hover:border-brand-300 dark:hover:border-brand-700 transition-colors">
-                                        <img 
-                                            src={currentImage || PLACEHOLDER_IMG} 
-                                            alt={p.name} 
-                                            className="w-28 h-28 object-cover rounded-lg mb-3"
-                                        />
-                                        <h4 className="font-semibold text-sm text-ink break-words">{p.name}</h4>
-                                        <p className="text-ink text-sm font-medium tabular-nums">{formatCurrency(p.salePrice, companyProfile?.currency)}</p>
+                                    <article key={p.id} className="craft-product">
+                                        <div className="craft-product-art">
+                                            {currentImage ? (
+                                                <img src={currentImage} alt="" loading="lazy" decoding="async" />
+                                            ) : (
+                                                <Package size={28} aria-hidden="true" />
+                                            )}
+                                        </div>
+                                        <h4 className="craft-product-name font-semibold text-sm text-ink break-words">{p.name}</h4>
+                                        <p className="text-ink text-sm font-semibold tabular-nums">{formatCurrency(p.salePrice, companyProfile?.currency)}</p>
                                         {productVariants.length > 0 && (
                                             <div className="flex justify-center gap-2 mt-2">
                                                 <div 
@@ -640,7 +643,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                             </div>
                                         )}
                                         <p className="text-xs text-ink-muted mt-1">{p.isService ? (p.durationMinutes ? `${p.durationMinutes} min` : 'Servicio') : `Disponibles: ${p.stock}`}</p>
-                                        <div className="mt-auto pt-3 flex gap-2 w-full">
+                                        <div className="mt-auto pt-2 flex flex-wrap gap-2 w-full">
                                             {companyProfile?.allowCustomization !== false && (
                                                 <Button size="sm" variant="secondary" className="flex-1"
                                                     onClick={() => setCustomizingItem({ product: p, variants: productVariants })}
@@ -669,15 +672,15 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                                 <span>Añadir</span>
                                             </Button>
                                         </div>
-                                    </div>
+                                    </article>
                                 );
                             })}
                         </div>
-                    </div>
+                    </section>
                 </div>
 
-                <div className="lg:col-span-1">
-                    <div className="card p-6 sticky top-8">
+                <div className="min-w-0">
+                    <div className="card p-4 sm:p-5 lg:sticky lg:top-0">
                         <h3 className="text-lg font-semibold text-ink border-b border-line pb-4 mb-4">Resumen del Pedido</h3>
 
                         <div className="mb-4">

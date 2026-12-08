@@ -393,10 +393,8 @@ button, a, [role="button"] {
   font-weight: 650;
 }
 .dashboard-action:hover { background: #fbfff31f; }
-.dashboard-action-primary,
-.pos-charge.ui-button { background: #d6f28e; color: #172b22; border-color: transparent; }
-.dashboard-action-primary:hover,
-.pos-charge.ui-button:hover:not(:disabled) { background: #c4e877; }
+.dashboard-action-primary { background: #d6f28e; color: #172b22; border-color: transparent; }
+.dashboard-action-primary:hover { background: #c4e877; }
 .dashboard-action:focus-visible { outline-color: #d6f28e; }
 .dashboard-key-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 .dashboard-secondary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
@@ -409,31 +407,22 @@ button, a, [role="button"] {
   .dashboard-welcome > div:first-child { flex-direction: column; }
 }
 
-/* Caja: catálogo a la izquierda, cobro y datos fiscales en el lateral. */
-.pos-page-heading { margin-bottom: 1.25rem; padding-block: .35rem; }
-.pos-workbench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(17rem, 30%); align-items: start; gap: clamp(.9rem, 2vw, 1.5rem); }
-.pos-catalog { display: grid; gap: .9rem; }
-.pos-catalog-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; flex-wrap: wrap; }
-.pos-catalog-heading h3, .pos-checkout-heading h3, .pos-lines-title { font-size: 1.125rem; color: rgb(var(--ink)); }
-.pos-catalog-heading span, .pos-checkout-heading span { font-size: .75rem; color: rgb(var(--ink-muted)); }
-.pos-lines-title { margin-top: 1.35rem; }
-.pos-product-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-@media (min-width: 42rem) { .pos-product-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.25rem), 1fr)); } }
-.pos-product {
-  min-width: 0;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  gap: .55rem;
-  padding: .55rem;
-  text-align: left;
-  border: 1px solid rgb(var(--line));
-  border-radius: .85rem;
-  background: rgb(var(--surface));
-  color: rgb(var(--ink));
-  transition: border-color .15s, box-shadow .15s;
+/* Distribuidor conserva su mesa de trabajo tabular. */
+.pos-desktop {
+  height: max(32rem, calc(100vh - 9.25rem));
+  height: max(32rem, calc(100dvh - 9.25rem));
 }
-.pos-product:hover { border-color: #739b75; box-shadow: 0 3px 12px #1e352213; }
-.pos-product-art {
+
+/* Catálogo visual de Tienda Craft. */
+.craft-workbench { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(1rem, 2.2vw, 1.65rem); }
+@media (min-width: 64rem) {
+  .craft-workbench { grid-template-columns: minmax(0, 1fr) minmax(17rem, 30%); align-items: start; }
+}
+.craft-product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: .75rem; }
+@media (min-width: 48rem) { .craft-product-grid { grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); } }
+.craft-product { display: flex; min-width: 0; flex-direction: column; gap: .4rem; padding: .65rem; border: 1px solid rgb(var(--line)); border-radius: .85rem; background: rgb(var(--surface)); transition: border-color .15s; }
+.craft-product:hover, .craft-product:focus-within { border-color: #739b75; }
+.craft-product-art {
   display: grid;
   place-items: center;
   aspect-ratio: 7 / 4;
@@ -442,32 +431,11 @@ button, a, [role="button"] {
   color: #3c6249;
   background: repeating-radial-gradient(ellipse at 60% 75%, #fff0 0 15px, #274b2d0d 16px 17px, #fff0 18px 25px), #e7eee0;
 }
-.pos-product:nth-child(4n + 2) .pos-product-art { background-color: #f0e8d6; color: #72552d; }
-.pos-product:nth-child(4n + 3) .pos-product-art { background-color: #e2edf0; color: #365d65; }
-.pos-product:nth-child(4n + 4) .pos-product-art { background-color: #ece8f2; color: #5b496e; }
-.pos-product-art img { width: 100%; height: 100%; object-fit: cover; }
-.pos-product-label { display: grid; gap: .2rem; padding-inline: .15rem; overflow-wrap: anywhere; }
-.pos-product-label strong { font-size: .875rem; line-height: 1.25; }
-.pos-product-label small { font-size: .75rem; }
-.pos-product-price { display: flex; align-items: center; justify-content: space-between; gap: .3rem; font-size: .8125rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.pos-product-plus { display: grid; place-items: center; width: 2rem; height: 2rem; flex: none; border-radius: .45rem; background: rgb(var(--surface-muted)); color: rgb(var(--ink)); }
-.pos-checkout { position: sticky; top: 0; padding: 1rem; }
-.pos-checkout-heading { display: flex; align-items: center; gap: .55rem; color: rgb(var(--ink)); padding-bottom: .85rem; border-bottom: 1px solid rgb(var(--line)); }
-.pos-checkout-heading span { margin-left: auto; white-space: nowrap; }
-.pos-total { background: rgb(var(--surface-muted)); color: rgb(var(--ink)); border: 1px solid rgb(var(--line)); }
-.pos-fiscal { border-block: 1px solid rgb(var(--line)); padding-block: .6rem; }
-.pos-fiscal summary { display: flex; gap: .35rem; align-items: center; cursor: pointer; font-size: .8125rem; font-weight: 600; color: rgb(var(--ink-soft)); }
-.pos-fiscal[open] summary svg { transform: rotate(180deg); }
-.pos-fiscal-content { margin-top: .75rem; }
-.pos-fiscal-content > .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.pos-mobile-body { padding-bottom: 6rem; }
-.pos-mobile-total {
-  position: fixed;
-  inset-inline: 0;
-  bottom: calc(4rem + env(safe-area-inset-bottom));
-  padding: .8rem 1rem;
-  box-shadow: 0 -4px 16px #14251f12;
-}
+.craft-product:nth-child(4n + 2) .craft-product-art { background-color: #f0e8d6; color: #72552d; }
+.craft-product:nth-child(4n + 3) .craft-product-art { background-color: #e2edf0; color: #365d65; }
+.craft-product:nth-child(4n + 4) .craft-product-art { background-color: #ece8f2; color: #5b496e; }
+.craft-product-art img { width: 100%; height: 100%; object-fit: cover; }
+.craft-product-name { overflow-wrap: anywhere; }
 
 /* El acceso usa la misma identidad visual que el resumen. */
 .login-layout { display: grid; overflow: hidden; width: min(100%, 53rem); }
