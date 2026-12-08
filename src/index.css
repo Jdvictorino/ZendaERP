@@ -1,4 +1,10 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/inter-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
 
 @tailwind base;
 @tailwind components;
@@ -86,8 +92,7 @@ body {
 
   /* Encabezado de página único para todas las vistas */
   .page-title {
-    font-family: Georgia, 'Times New Roman', serif;
-    @apply text-[clamp(1.85rem,3vw,2.75rem)] font-normal tracking-tight text-ink leading-tight;
+    @apply font-sans text-[clamp(1.75rem,1.4rem+1.3vw,2.5rem)] font-semibold tracking-tight text-ink leading-tight;
   }
 
   .page-subtitle {
@@ -349,7 +354,7 @@ button, a, [role="button"] {
 /* Navegación y superficies de trabajo. */
 .workspace-brand,
 .dashboard-welcome h2,
-.login-identity h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; letter-spacing: -.045em; }
+.login-identity h1 { @apply font-sans font-bold tracking-tight; }
 .workspace-brand { font-size: 1.5rem; white-space: nowrap; color: rgb(var(--ink)); }
 .workspace-rail { background: rgb(var(--surface)); color: rgb(var(--ink)); border-inline-end: 1px solid rgb(var(--line)); }
 .workspace-rail [data-module="users"] { margin-top: 1rem; }
@@ -391,7 +396,7 @@ button, a, [role="button"] {
   pointer-events: none;
 }
 .dashboard-welcome::after { opacity: .48; background: repeating-radial-gradient(ellipse, transparent 0 17px, rgb(var(--ink) / .11) 18px 19px, transparent 20px 24px); }
-.dashboard-welcome h2 { font-size: clamp(2.5rem, 4.8vw, 4.1rem); line-height: .98; color: rgb(var(--ink)); }
+.dashboard-welcome h2 { font-size: clamp(2.1rem, 1.45rem + 2.6vw, 3.5rem); line-height: 1.06; text-wrap: balance; color: rgb(var(--ink)); }
 .dashboard-welcome p { margin-top: .65rem; color: rgb(var(--ink-muted)); }
 .dashboard-actions { min-width: 0; }
 .dashboard-action {
@@ -462,7 +467,7 @@ button, a, [role="button"] {
 /* El acceso usa la misma identidad visual que el resumen. */
 .login-layout { display: grid; overflow: hidden; width: min(100%, 53rem); }
 .login-identity { display: grid; align-content: center; padding: clamp(1.5rem, 5vw, 3.5rem); }
-.login-identity h1 { font-size: clamp(2.35rem, 4.6vw, 3.5rem); line-height: 1; color: #f7fcf4; }
+.login-identity h1 { font-size: clamp(2.35rem, 4.6vw, 3.5rem); line-height: 1.1; color: #f7fcf4; }
 .login-identity p { color: #e0ecd9; }
 .login-form-panel { padding: clamp(1.35rem, 4vw, 2.5rem); }
 @media (min-width: 48rem) { .login-layout { grid-template-columns: 1fr 1.12fr; min-height: 31rem; } }
