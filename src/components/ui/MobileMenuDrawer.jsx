@@ -28,7 +28,7 @@ const MobileMenuDrawer = ({ isOpen, onClose, navItems, currentView, onNavigate }
       size="full"
       className="!max-h-[85vh]"
     >
-      <div className="space-y-6 pb-safe">
+      <div className="space-y-2 pb-safe">
         {navItems.map((item) => {
           const hasChildren = Array.isArray(item.children) && item.children.length > 0;
           const isExpanded = openGroups[item.id] || false;
@@ -46,18 +46,18 @@ const MobileMenuDrawer = ({ isOpen, onClose, navItems, currentView, onNavigate }
                     handleToggleGroup(item.id);
                   }
                 }}
-                className={`flex items-center gap-4 p-4 rounded-2xl w-full transition-all active:scale-[0.97] ${
+                className={`flex min-h-14 items-center gap-3 p-2.5 rounded-lg w-full transition-colors ${
                   isActive 
-                    ? 'bg-brand-50 dark:bg-brand-900/20 border border-brand-200/50 dark:border-brand-800/30 shadow-sm' 
-                    : 'bg-surface dark:bg-gray-800/50 border border-line dark:border-gray-800 hover:bg-surface-muted dark:hover:bg-gray-800'
+                    ? 'bg-brand-50 dark:bg-brand-900/55 border border-brand-200 dark:border-brand-800'
+                    : 'bg-surface border border-line hover:bg-surface-muted'
                 }`}
               >
-                <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
                   isActive 
-                    ? 'bg-brand-500 shadow-lg shadow-brand-500/20' 
-                    : 'bg-gray-100 dark:bg-gray-700'
+                    ? 'bg-[#d6f28e]'
+                    : 'bg-surface-muted'
                 }`}>
-                  <item.icon size={20} className={isActive ? 'text-white' : 'text-gray-500 dark:text-gray-400'} />
+                  <item.icon size={20} className={isActive ? 'text-[#20392a]' : 'text-ink-muted'} />
                 </div>
                 <div className="flex-1 text-left">
                   <span className={`text-sm font-bold tracking-tight ${

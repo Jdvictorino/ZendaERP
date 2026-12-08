@@ -20,24 +20,26 @@ const LoginScreen = ({ onLogin, error, onOpenRegister, onOpenForgot }) => {
 
     return (
         <div className="login-background flex items-center justify-center min-h-screen p-4 sm:p-8">
-            <div className="card w-full max-w-[28rem] px-5 py-7 sm:p-9 shadow-soft">
+            <div className="login-layout card shadow-soft">
                 {/* Branding */}
-                <div className="text-center mb-7">
-                    <div className="inline-flex items-center justify-center w-full mb-4">
+                <div className="login-identity">
+                    <div className="mb-4">
                         <img
                             src={`${import.meta.env.BASE_URL}icon.svg`}
                             alt="Zenda ERP"
                             className="h-14 w-auto rounded-xl"
                         />
                     </div>
-                    <h1 className="text-3xl font-extrabold text-ink dark:text-white tracking-tight">
+                    <h1>
                         Zenda ERP
                     </h1>
-                    <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+                    <p className="mt-3 text-sm leading-relaxed">
                         El mejor amigo de tus finanzas
                     </p>
                 </div>
 
+                <div className="login-form-panel">
+                <h2 className="mb-5 text-xl font-semibold text-ink">Iniciar sesión</h2>
                 {/* Form */}
                 <form onSubmit={handleSubmit}>
                     {/* Email */}
@@ -132,6 +134,7 @@ const LoginScreen = ({ onLogin, error, onOpenRegister, onOpenForgot }) => {
                 <p className="mt-7 border-t border-line pt-5 text-center text-xs font-medium text-ink-muted">
                     By Batey Creativo Studio
                 </p>
+                </div>
             </div>
         </div>
     );

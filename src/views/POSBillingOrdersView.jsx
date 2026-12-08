@@ -3,7 +3,7 @@ import api from '../api/client.js';
 import { useApiCrud } from '../hooks/useApi.js';
 import { useWarehouses, canPickWarehouse } from '../hooks/useWarehouses.js';
 import {
-  Search, Plus, Minus, Trash2, Receipt, ChevronDown, Check, ShoppingCart, Smartphone, XCircle, UserPlus
+  Search, Plus, Minus, Trash2, Receipt, ChevronDown, Check, ShoppingCart, Smartphone, XCircle, UserPlus, Package
 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import Button from '../components/ui/Button.jsx';
@@ -74,10 +74,10 @@ export function ExemptionNote({ customer, today }) {
 
 function TopBar({ children, badge }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-4 h-14 border-b border-line bg-surface">
-      <div className="flex items-center gap-2 min-w-0">
-        <Receipt size={18} className="text-brand-600 dark:text-brand-400 shrink-0" />
-        <h2 className="text-base font-semibold text-ink truncate">Punto de venta</h2>
+    <div className="pos-page-heading flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-3 min-w-0">
+        <Receipt size={23} className="hidden text-brand-600 dark:text-brand-400 shrink-0 sm:block" />
+        <h2 className="page-title">Punto de venta</h2>
         {badge && <span className={badgeClass('brand', 'sm')}>{badge}</span>}
       </div>
       {children && <div className="flex items-center gap-2 shrink-0">{children}</div>}
@@ -175,7 +175,8 @@ function SearchBar({ productRef, onAdd, catalog = [], barcodeScan, setBarcodeSca
   };
 
   return (
-    <div className="relative mt-2 flex flex-col sm:flex-row gap-2" ref={dropdownRef}>
+    <section className="pos-catalog">
+    <div className="relative flex flex-col sm:flex-row gap-2" ref={dropdownRef}>
       <div className="flex gap-2 flex-1 relative">
         <div className="relative flex-1">
           <div className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"><Search size={18} /></div>
@@ -227,6 +228,32 @@ function SearchBar({ productRef, onAdd, catalog = [], barcodeScan, setBarcodeSca
          )}
       </div>
     </div>
+    <div className="pos-catalog-heading">
+      <h3>Productos</h3>
+      <span>{catalog.length} en catálogo · busca por nombre o código</span>
+    </div>
+    {!open && (
+      <div className="pos-product-grid">
+        {(query.trim().length >= 2 ? results : catalog).slice(0, 8).map(p => (
+          <button type="button" key={p.id} onClick={() => pick(p)} className="pos-product" aria-label={`Agregar ${p.name}`}>
+            <span className="pos-product-art" aria-hidden="true">
+              {p.imageUrl || p.photoUrl || p.image || p.photoURL ? (
+                <img src={p.imageUrl || p.photoUrl || p.image || p.photoURL} alt="" loading="lazy" decoding="async" />
+              ) : p.isService ? <Receipt size={28} /> : <Package size={28} />}
+            </span>
+            <span className="pos-product-label">
+              <strong>{p.name}</strong>
+              <small>{p.isService ? (p.durationMinutes ? `${p.durationMinutes} min` : "Servicio") : `${formatQty(p.stock ?? 0, p.unitAbbr)} disponibles`}</small>
+            </span>
+            <span className="pos-product-price">
+              <span>{fmt(p.salePrice || p.price)}</span>
+              <span className="pos-product-plus" aria-hidden="true"><Plus size={17} /></span>
+            </span>
+          </button>
+        ))}
+      </div>
+    )}
+    </section>
   );
 }
 
@@ -384,11 +411,11 @@ function Totals({ rows, globalDisc, exempt, onSubmit, isSubmitting, submitLabel,
       <TotalRow label="Subtotal" value={fmt(t.gross)} />
       {t.discAmt > 0 && <TotalRow label={`Descuento general (${globalDisc}%)`} value={`−${fmt(t.discAmt)}`} valueClass="text-danger-700 dark:text-danger-400" />}
       <TotalRow label={exempt ? 'ITBIS (exento)' : 'ITBIS'} value={fmt(t.tax)} />
-      <div className="flex flex-wrap justify-between items-baseline gap-x-3 mt-3 px-4 py-3 bg-brand-950 ring-1 ring-inset ring-brand-500/35 rounded-lg">
-        <span className="text-sm font-semibold text-brand-200">Total</span>
-        <span className="ml-auto text-[1.75rem] leading-tight font-bold tracking-tight text-white tabular-nums">{fmt(t.total)}</span>
+      <div className="pos-total flex flex-wrap justify-between items-baseline gap-x-3 mt-3 px-4 py-3 rounded-lg">
+        <span className="text-sm font-semibold">Total a cobrar</span>
+        <span className="ml-auto text-[1.75rem] leading-tight font-bold tracking-tight tabular-nums">{fmt(t.total)}</span>
       </div>
-      <Button size="lg" className="mt-3 w-full" onClick={onSubmit} disabled={rows.length === 0 || isSubmitting}>
+      <Button size="lg" className="pos-charge mt-3 w-full" onClick={onSubmit} disabled={rows.length === 0 || isSubmitting}>
         {isSubmitting ? 'Procesando…' : submitLabel}
       </Button>
       {rows.length === 0
@@ -409,7 +436,7 @@ function TotalRow({ label, value, valueClass = "" }) {
 
 function StatusBar({ rows, payMethod, condicion, isCredit, comprobanteLabel, userLabel }) {
   return (
-    <div className="hidden lg:flex items-center justify-between px-5 h-10 bg-surface-muted border-t border-line">
+    <div className="hidden lg:flex flex-wrap items-center justify-between gap-2 px-3 py-2 mt-4 text-ink-muted">
       <div className="flex gap-2">
         <span className={badgeClass('neutral', 'sm')}>{rows.length} artículo{rows.length !== 1 ? 's' : ''}</span>
         <span className={badgeClass('brand', 'sm')}>{comprobanteLabel}</span>
@@ -872,7 +899,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
 
       {/* Shell — Desktop: 2-panel grid | Mobile: single scroll */}
       {/* Desktop Layout */}
-      <div className="pos-desktop hidden lg:grid grid-rows-[auto_1fr_auto] card min-w-0 overflow-hidden text-ink">
+      <div className="hidden lg:block min-w-0 text-ink">
         <TopBar badge={isDistributor ? 'Distribuidor' : null}>
             {isDistributor && (
                 <>
@@ -883,20 +910,14 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
             )}
         </TopBar>
 
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(19rem,31%)] overflow-hidden">
-          <div className="flex min-w-0 flex-col p-4 pb-0 bg-surface-muted overflow-hidden">
-            <HeaderFields idPrefix="pos-d" comprobante={selectedComprobante.value} setComprobante={setComprobante} options={comprobanteOptions} ncfPreview={selectedComprobante.preview} condicion={condicion} setCondicion={setCondicion} terms={terms} deliveryType={deliveryType} setDeliveryType={setDeliveryType} />
-            {voucherWarning && <p role="alert" className="mt-2 text-xs text-warning-700 dark:text-warning-400">{voucherWarning}</p>}
-            {comprobanteOptions.length === 1 && (
-              <p className="mt-2 text-xs text-ink-muted">
-                Solo puedes emitir ventas sin valor fiscal: no hay talonarios NCF ni secuencias e-CF activas.{' '}
-                <button type="button" className="font-medium text-brand-600 dark:text-brand-400 hover:underline" onClick={() => setView?.('settings')}>Configurar comprobantes</button>
-              </p>
-            )}
+        <div className="pos-workbench">
+          <div className="min-w-0">
             <SearchBar productRef={productRefDesktop} onAdd={addProduct} catalog={catalog} barcodeScan={barcodeScan} setBarcodeScan={setBarcodeScan} handleBarcodeScan={handleBarcodeScan} isConnected={isConnected} linkedDeviceName={linkedDeviceName} disconnectDevice={disconnectDevice} initSession={initSession} setShowScannerModal={setShowScannerModal} />
+            <h3 className="pos-lines-title">Artículos de la venta</h3>
             <DataGrid rows={rows} exempt={exempt} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} onDisc={onDisc} onPrice={onPrice} onDelete={onDelete} onDesc={onDesc} onAddEmpty={() => addProduct(null)} />
           </div>
-          <div className="flex flex-col gap-4 p-4 xl:p-5 bg-surface border-l border-line overflow-y-auto custom-scrollbar">
+          <div className="card pos-checkout flex min-w-0 flex-col gap-4">
+            <div className="pos-checkout-heading"><Receipt size={21} aria-hidden="true" /><h3>Venta actual</h3><span>{rows.length} artículo{rows.length !== 1 ? "s" : ""}</span></div>
             {/* Cliente */}
             <div className="relative">
               <div className="flex justify-between items-center mb-2">
@@ -930,6 +951,19 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
                 </div>
               </div>
             </div>
+            <details className="pos-fiscal group">
+              <summary><ChevronDown size={15} /> Datos fiscales · {selectedComprobante.label}</summary>
+              <div className="pos-fiscal-content">
+            <HeaderFields idPrefix="pos-d" comprobante={selectedComprobante.value} setComprobante={setComprobante} options={comprobanteOptions} ncfPreview={selectedComprobante.preview} condicion={condicion} setCondicion={setCondicion} terms={terms} deliveryType={deliveryType} setDeliveryType={setDeliveryType} />
+            {voucherWarning && <p role="alert" className="mt-2 text-xs text-warning-700 dark:text-warning-400">{voucherWarning}</p>}
+            {comprobanteOptions.length === 1 && (
+              <p className="mt-2 text-xs text-ink-muted">
+                Solo puedes emitir ventas sin valor fiscal: no hay talonarios NCF ni secuencias e-CF activas.{' '}
+                <button type="button" className="font-medium text-brand-600 dark:text-brand-400 hover:underline" onClick={() => setView?.('settings')}>Configurar comprobantes</button>
+              </p>
+            )}
+              </div>
+            </details>
             <Totals rows={rows} globalDisc={globalDisc} exempt={exempt} onSubmit={handleProcessOrder} isSubmitting={isSubmitting} hasCustomer={!!selectedCustomer} submitLabel={isCredit ? 'Registrar venta a crédito' : 'Cobrar y facturar'} />
           </div>
         </div>
@@ -937,7 +971,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
       </div>
 
       {/* Mobile Layout — single scrollable column */}
-      <div className="lg:hidden flex flex-col h-full bg-surface text-ink -mx-4 -mt-5 md:-mx-6 md:-mt-6">
+      <div className="lg:hidden flex flex-col text-ink">
         {/* Mobile TopBar */}
         <TopBar>
           {isDistributor && (
@@ -946,19 +980,20 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
         </TopBar>
 
         {/* Scrollable content */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar pb-44">
+        <div className="pos-mobile-body flex-1 custom-scrollbar">
           {/* Search */}
-          <div className="p-3">
+          <div>
             <SearchBar productRef={productRefMobile} onAdd={addProduct} catalog={catalog} barcodeScan={barcodeScan} setBarcodeScan={setBarcodeScan} handleBarcodeScan={handleBarcodeScan} isConnected={isConnected} linkedDeviceName={linkedDeviceName} disconnectDevice={disconnectDevice} initSession={initSession} setShowScannerModal={setShowScannerModal} />
           </div>
 
           {/* Product cards */}
-          <div className="px-3">
+          <div>
+            <h3 className="pos-lines-title">Artículos de la venta</h3>
             <DataGrid rows={rows} exempt={exempt} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} onDisc={onDisc} onPrice={onPrice} onDelete={onDelete} onDesc={onDesc} onAddEmpty={() => addProduct(null)} />
           </div>
 
           {/* Compact options row */}
-          <div className="px-3 mt-3 space-y-3">
+          <div className="card p-4 mt-4 space-y-4">
             {/* Cliente inline */}
             <div className="relative">
               <div className="flex justify-between items-center mb-1.5">
@@ -1008,14 +1043,14 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
         </div>
 
         {/* Sticky bottom total bar */}
-        <div className="sticky bottom-0 left-0 right-0 bg-surface border-t border-line p-3 pb-safe z-30">
+        <div className="pos-mobile-total bg-surface border-t border-line z-30">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-3 text-sm">
               <span className="text-ink-muted">{rows.length} artículo{rows.length !== 1 ? 's' : ''}</span>
               <span className="text-2xl font-bold tracking-tight text-ink tabular-nums">{fmt(computeTotals(rows, globalDisc, { exempt }).total)}</span>
             </div>
           </div>
-          <Button size="lg" className="w-full" onClick={handleProcessOrder} disabled={rows.length === 0 || isSubmitting}>
+          <Button size="lg" className="pos-charge w-full" onClick={handleProcessOrder} disabled={rows.length === 0 || isSubmitting}>
             {isSubmitting ? 'Procesando…' : (isCredit ? 'Registrar venta a crédito' : 'Cobrar y facturar')}
           </Button>
         </div>

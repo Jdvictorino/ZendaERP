@@ -186,14 +186,41 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
     }
 
     return (
-        <div>
-            <div className="flex flex-wrap justify-between items-center gap-4 mb-6 rounded-xl border border-line border-l-4 border-l-brand-600 bg-surface px-4 py-4 sm:px-5">
+        <div className="dashboard-workspace">
+            <section className="dashboard-welcome" aria-labelledby="dashboard-title">
+            <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                    <h2 className="page-title">Dashboard</h2>
-                    <p className="page-subtitle">Un resumen de la actividad reciente de tu negocio.</p>
+                    <h2 id="dashboard-title">Tu negocio, al día.</h2>
+                    <p>Consulta tus ventas, existencias y movimientos.</p>
                 </div>
                 <BranchFilter value={branchId} onChange={setBranchId} />
             </div>
+                <div className="dashboard-actions">
+                    <div className="flex flex-wrap gap-2" aria-label="Acciones rápidas">
+                        <button
+                            onClick={() => setView('orders')}
+                            className="dashboard-action dashboard-action-primary"
+                        >
+                            <ShoppingCart size={17} />
+                            <span className="text-xs font-bold">Nueva venta</span>
+                        </button>
+                        {!limited && <button
+                            onClick={() => setView('finance-expenses')}
+                            className="dashboard-action"
+                        >
+                            <CreditCard size={17} />
+                            <span className="text-xs font-bold">Gasto</span>
+                        </button>}
+                        <button
+                            onClick={() => setView('finance-sales-reports')}
+                            className="dashboard-action"
+                        >
+                            <BarChartIcon size={17} />
+                            <span className="text-xs font-bold">Reporte</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
             {expiry && (expiry.expired > 0 || expiry.expiringSoon > 0) && (
                 <div role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800 dark:border-warning-900 dark:bg-warning-950/40 dark:text-warning-300">
                     <AlertTriangle size={16} aria-hidden="true" />
@@ -201,7 +228,13 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
                     <button type="button" onClick={() => setView('expiry')} className="ml-auto min-h-[44px] font-semibold underline">Ver vencimientos</button>
                 </div>
             )}
-            <div className="kpi-grid">
+            <div className="dashboard-key-metrics kpi-grid" aria-label="Indicadores principales">
+                <StatCard
+                    title="Ventas Hoy"
+                    value={formatCurrency(todayRevenue, currency)}
+                    icon={Sun}
+                    tone="warning"
+                />
                 <StatCard 
                     title="Ingresos Brutos" 
                     value={formatCurrency(totalRevenue, currency)} 
@@ -228,85 +261,20 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
                 />
             </div>
 
-            <div className="kpi-grid mt-4 xl:grid-cols-3">
-                <StatCard 
-                    title="Ventas Hoy" 
-                    value={formatCurrency(todayRevenue, currency)} 
-                    icon={Sun}
-                    tone="warning"
-                />
-                <StatCard 
-                    title="Ventas 7 días" 
-                    value={formatCurrency(weeklyRevenue, currency)} 
-                    icon={CalendarDays}
-                    tone="info"
-                />
-                <StatCard 
-                    title="Pedidos Activos" 
-                    value={pendingOrders} 
-                    icon={ShoppingCart}
-                    tone="info"
-                    onClick={() => setView('invoices')}
-                />
-                <StatCard 
-                    title="Productos con Bajo Stock" 
-                    value={lowStockCount} 
-                    icon={AlertTriangle}
-                    tone="warning"
-                    onClick={() => setView('products')}
-                />
-                <StatCard 
-                    title="Clientes Nuevos (30 días)" 
-                    value={newCustomers30} 
-                    icon={UserPlus}
-                    tone="success"
-                    onClick={() => setView('customers')}
-                />
-                <div className="card p-6">
-                    <h3 className="font-bold text-sm mb-4 text-ink dark:text-gray-100 flex items-center gap-2">
-                        <TrendingUp size={18} className="text-brand-600" />
-                        Acciones Rápidas
-                    </h3>
-                    <div className="grid grid-cols-3 gap-3">
-                        <button 
-                            onClick={() => setView('orders')} 
-                            className="flex flex-col items-center gap-1.5 p-2.5 rounded-lg bg-brand-50 dark:bg-brand-900/20 text-brand-700 dark:text-brand-400 active:brightness-90 transition-colors"
-                        >
-                            <ShoppingCart size={20} />
-                            <span className="text-xs font-bold">Venta</span>
-                        </button>
-                        {!limited && <button 
-                            onClick={() => setView('finance-expenses')} 
-                            className="flex flex-col items-center gap-1.5 p-2.5 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 active:brightness-90 transition-colors"
-                        >
-                            <CreditCard size={20} />
-                            <span className="text-xs font-bold">Gasto</span>
-                        </button>}
-                        <button 
-                            onClick={() => setView('finance-sales-reports')} 
-                            className="flex flex-col items-center gap-1.5 p-2.5 rounded-lg bg-success-50 dark:bg-success-900/20 text-success-700 dark:text-success-400 active:brightness-90 transition-colors"
-                        >
-                            <BarChartIcon size={20} />
-                            <span className="text-xs font-bold">Reporte</span>
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4 pb-8">
-                <div className="card p-6">
+            <div className="dashboard-details">
+                <div className="card dashboard-panel">
                     <div className="flex items-center gap-3 mb-6">
                         <div className="p-2.5 rounded-xl bg-brand-50 dark:bg-brand-900/30">
                             <ShoppingCart className="text-brand-600 dark:text-brand-400" size={20} />
                         </div>
-                        <h3 className="font-bold text-lg text-ink dark:text-gray-100">Top Productos</h3>
+                        <h3 className="dashboard-panel-title">Productos más vendidos</h3>
                     </div>
-                    <ul className="space-y-3">
+                    <ul className="divide-y divide-line">
                         {topProducts.length === 0 && <p className="text-sm text-ink-muted dark:text-gray-400 text-center py-4 italic">Sin ventas recientes.</p>}
                         {topProducts.map((product, idx) => (
-                            <li key={product.name} className="flex items-center justify-between min-w-0 gap-2 p-3 rounded-lg bg-surface-muted hover:bg-brand-50 dark:hover:bg-brand-400/10 transition-colors group">
+                            <li key={product.name} className="flex items-center justify-between min-w-0 gap-3 py-3 hover:bg-brand-50 dark:hover:bg-brand-400/10 transition-colors">
                                 <div className="flex min-w-0 items-center gap-3 flex-1">
-                                    <span className="font-bold text-xs w-5 h-5 rounded-full bg-brand-600 text-white flex items-center justify-center shadow-sm shadow-brand-500/30">{idx + 1}</span>
+                                    <span className="shrink-0 font-semibold text-xs w-8 h-8 rounded-lg bg-brand-100 text-brand-800 flex items-center justify-center">{idx + 1}</span>
                                     <div>
                                         <p className="font-bold text-sm text-ink dark:text-gray-200">{product.name}</p>
                                         <p className="text-xs font-medium text-ink-muted dark:text-gray-400">{product.quantity} unidades vendidas</p>
@@ -317,18 +285,18 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
                         ))}
                     </ul>
                 </div>
-                <div className="card p-6">
+                <div className="card dashboard-panel">
                     <div className="flex items-center gap-3 mb-6">
                         <div className="p-2.5 rounded-xl bg-success-50 dark:bg-success-900/30">
                             <TrendingUp className="text-success-600 dark:text-success-400" size={20} />
                         </div>
-                        <h3 className="font-bold text-lg text-ink dark:text-gray-100">Últimos Movimientos</h3>
+                        <h3 className="dashboard-panel-title">Últimos movimientos</h3>
                     </div>
-                    <ul className="space-y-3">
+                    <ul className="divide-y divide-line">
                         {recentMovements.length === 0 && <p className="text-sm text-ink-muted dark:text-gray-400 text-center py-4 italic">Sin movimientos recientes.</p>}
                         {recentMovements.map(mov => (
                             <li key={`${mov.type}-${mov.id || mov.label}`}
-                                className="flex justify-between items-center min-w-0 gap-2 p-3 rounded-lg bg-surface-muted hover:bg-brand-50 dark:hover:bg-brand-400/10 transition-colors group">
+                                className="flex justify-between items-center min-w-0 gap-3 py-3 hover:bg-brand-50 dark:hover:bg-brand-400/10 transition-colors">
                                 <div className="flex-1">
                                     <p className="font-bold text-sm text-ink dark:text-gray-200">{mov.label}</p>
                                     <p className="text-xs font-medium text-ink-muted">{mov.date.toLocaleDateString()} • {mov.date.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}</p>
@@ -343,6 +311,40 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
                     </ul>
                 </div>
             </div>
+            <section aria-label="Actividad del negocio">
+                <h3 className="dashboard-panel-title mb-3">Actividad del negocio</h3>
+            <div className="kpi-grid dashboard-secondary">
+                <StatCard
+                    title="Ventas 7 días"
+                    value={formatCurrency(weeklyRevenue, currency)}
+                    icon={CalendarDays}
+                    tone="info"
+                />
+                <StatCard
+                    title="Pedidos Activos"
+                    value={pendingOrders}
+                    icon={ShoppingCart}
+                    tone="info"
+                    onClick={() => setView('invoices')}
+                />
+                <StatCard
+                    title="Productos con Bajo Stock"
+                    value={lowStockCount}
+                    icon={AlertTriangle}
+                    tone="warning"
+                    onClick={() => setView('products')}
+                />
+                <StatCard
+                    title="Clientes Nuevos (30 días)"
+                    value={newCustomers30}
+                    icon={UserPlus}
+                    tone="success"
+                    onClick={() => setView('customers')}
+                />
+
+            </div>
+
+            </section>
         </div>
     );
 };

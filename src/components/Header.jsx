@@ -10,8 +10,13 @@ const Header = ({ user, isMasterUser, companyProfile, onLogout, onProfileUpdate,
 
     return (
         <>
-            <header data-tour="header" className="sticky top-0 z-40 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 sm:px-4 md:px-6 xl:px-8 pt-safe">
-                <div className="min-w-0 flex items-center gap-3">
+            <header data-tour="header" className="workspace-header relative z-40 flex h-[4.5rem] shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 sm:px-4 md:px-6 pt-safe">
+                <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+                    <div className="flex shrink-0 items-center gap-2" aria-label="Zenda ERP">
+                        <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-9 w-9 rounded-lg" />
+                        <span className="workspace-brand hidden sm:inline" aria-hidden="true">Zenda ERP</span>
+                    </div>
+                    <span className="hidden h-6 w-px shrink-0 bg-line sm:block" aria-hidden="true" />
                     <button 
                         data-tour="header-logo" 
                         onClick={() => onNavigate?.('company-profile')}
@@ -23,7 +28,7 @@ const Header = ({ user, isMasterUser, companyProfile, onLogout, onProfileUpdate,
                                 <img src={companyProfile.logo} alt="Logo" className="w-full h-full object-contain"/>
                             </div>
                         ) : (
-                            <div className="h-9 w-9 shrink-0 rounded-lg bg-brand-50 dark:bg-brand-900/30 flex items-center justify-center hover:ring-2 hover:ring-brand-500 transition-all cursor-pointer shadow-sm">
+                            <div className="hidden h-8 w-8 shrink-0 rounded-lg bg-brand-50 sm:flex dark:bg-brand-900/30 items-center justify-center hover:ring-2 hover:ring-brand-500 transition-all cursor-pointer shadow-sm">
                                 <Building size={20} className="text-brand-600 dark:text-brand-400" />
                             </div>
                         )}
@@ -61,7 +66,7 @@ const Header = ({ user, isMasterUser, companyProfile, onLogout, onProfileUpdate,
                                     <div className="hidden sm:flex flex-col text-sm text-ink-soft dark:text-gray-300">
                                         <span className="font-bold text-ink dark:text-gray-100 leading-tight">{displayName || user?.email}</span>
                                         <span className="text-xs">
-                                            <span className={`${isMasterUser ? 'inline-flex items-center gap-1 bg-success-100/80 text-success-800 dark:bg-success-900/30 dark:text-success-400 px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider' : 'inline-flex items-center gap-1 bg-brand-100/80 text-brand-800 dark:bg-brand-900/30 dark:text-brand-400 px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider'}`}>
+                                            <span className={`${isMasterUser ? 'inline-flex items-center gap-1 bg-success-100/80 text-success-800 dark:bg-success-900/30 dark:text-success-400 px-2 py-0.5 rounded-full text-xs font-semibold' : 'inline-flex items-center gap-1 bg-brand-100/80 text-brand-800 dark:bg-brand-900/30 dark:text-brand-400 px-2 py-0.5 rounded-full text-xs font-semibold'}`}>
                                                 <ShieldCheck size={10} />
                                                 {roleLabel}
                                             </span>

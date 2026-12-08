@@ -572,10 +572,8 @@ export default function App() {
     if (user.role === 'barber') return <BarberDesktopNotice onLogout={handleLogout} />;
 
     return (
-        <div className="workspace-layout flex h-screen bg-surface-muted font-sans overflow-hidden">
-            <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} />
-            <main className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
-                <Header 
+        <div className="workspace-layout flex h-screen flex-col overflow-hidden bg-surface-muted font-sans">
+            <Header
                     user={user} 
                     isMasterUser={isMasterUser} 
                     companyProfile={companyProfile} 
@@ -586,8 +584,11 @@ export default function App() {
                     onEditCurrentUser={handleOpenCurrentUserProfile}
                     currentView={view}
                     onNavigate={setViewWithGuard}
-                />
-                <div className="flex-1 overflow-x-hidden overflow-y-auto bg-surface-muted px-4 pt-5 pb-24 md:px-6 md:pt-6 lg:pb-6 xl:px-8 custom-scrollbar">
+            />
+            <div className="flex min-h-0 flex-1">
+                <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} />
+                <main id="workspace-content" className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+                <div className="flex-1 overflow-x-hidden overflow-y-auto bg-surface-muted px-4 pt-5 pb-24 md:px-7 md:pt-7 lg:pb-8 xl:px-9 custom-scrollbar">
                     <div key={view} className="view-enter mx-auto w-full max-w-[100rem]">
                         {renderView()}
                     </div>
@@ -607,7 +608,8 @@ export default function App() {
                     currentView={view}
                     onNavigate={setViewWithGuard}
                 />
-            </main>
+                </main>
+            </div>
         </div>
     );
 }

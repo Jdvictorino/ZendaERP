@@ -7,7 +7,7 @@ import { Search, X } from 'lucide-react';
  */
 export default function FilterBar({ children, count, total, noun = 'registros', active = false, onClear, className = '' }) {
   return (
-    <section aria-label="Filtros" className={`card p-3 sm:p-4 flex flex-wrap items-end gap-3 ${className}`}>
+    <section aria-label="Filtros" className={`card p-3 sm:p-4 flex flex-wrap items-end gap-x-4 gap-y-3 ${className}`}>
       {children}
       {(count !== undefined || (active && onClear)) && (
         <div className="ml-auto min-h-10 flex flex-wrap items-center justify-end gap-3">
@@ -17,7 +17,7 @@ export default function FilterBar({ children, count, total, noun = 'registros', 
             </button>
           )}
           {count !== undefined && (
-            <p className="text-sm text-ink-muted tabular-nums whitespace-nowrap" aria-live="polite">
+            <p className="rounded-full bg-surface-muted px-3 py-1 text-xs font-semibold text-ink-muted tabular-nums whitespace-nowrap" aria-live="polite">
               {total !== undefined && total !== count ? `${count} de ${total}` : count} {noun}
             </p>
           )}

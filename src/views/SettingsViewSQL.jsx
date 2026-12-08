@@ -72,7 +72,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(12rem,15rem)_minmax(0,1fr)] xl:gap-6">
+            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(12rem,14.5rem)_minmax(0,1fr)] xl:gap-7">
                 {/* Móvil: selector en lugar de la barra lateral */}
                 <select
                     aria-label="Sección de configuración"
@@ -87,7 +87,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     ))}
                 </select>
 
-                <nav aria-label="Secciones de configuración" className="card hidden flex-col gap-3 p-2 lg:flex">
+                <nav aria-label="Secciones de configuración" className="card hidden flex-col gap-4 p-3 lg:flex">
                     {groups.map((g) => (
                         <div key={g.title} className="flex flex-col gap-1">
                             <h3 className="px-3 pt-2 text-xs font-semibold text-ink-muted">{g.title}</h3>
@@ -118,7 +118,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     ))}
                 </nav>
 
-                <div className="min-w-0 space-y-6">
+                <div className="min-w-0 space-y-5">
                     {!canEdit && !OWN_PERMISSIONS.includes(activeTab) && (
                         <p role="note" className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300">
                             {activeTab === 'impresora' ? 'Solo un administrador puede cambiar la impresora de la empresa' : 'Solo un administrador puede cambiar estas opciones'}
