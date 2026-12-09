@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * SuppliersView - Versión migrada a PostgreSQL API
  */
@@ -205,16 +206,14 @@ const SuppliersViewSQL = ({ companyProfile }) => {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center gap-3">
-                <h2 className="page-title">
-                    Gestión de Proveedores
-                </h2>
+            <PageBanner title="Gestión de Proveedores"
+            >
                 <div className="flex flex-wrap items-center gap-2">
                     <Button variant="secondary" onClick={() => setShowInactive(!showInactive)}>{showInactive ? 'Ver Activos' : 'Ver Inactivos'}</Button>
                     <Button variant="secondary" onClick={exportCSV}><Download size={16} className="mr-2"/> Exportar CSV</Button>
                     <Button variant="primary" onClick={() => setEditingSupplier({})}><PlusCircle size={16} className="mr-2"/> Añadir Proveedor</Button>
                 </div>
-            </div>
+            </PageBanner>
 
             <div className="kpi-grid">
                 <KpiCard label="Proveedores activos" value={`${supplierAnalytics.activeSuppliers} / ${supplierAnalytics.totalSuppliers}`} icon={Activity} tone="brand" hint={`${supplierAnalytics.inactiveSuppliers} inactivos`} />

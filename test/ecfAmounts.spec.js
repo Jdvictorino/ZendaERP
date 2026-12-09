@@ -1,6 +1,6 @@
 // @vitest-environment node
 // El XML declara los mismos montos que la factura (redondeo por línea)
-import { buildEcfFromInvoice, buildEcfFromNote } from '../backend/src/services/ecfXmlBuilder.js';
+import { buildEcfFromInvoice, buildEcfFromNote, ecfToXml } from '../backend/src/services/ecfXmlBuilder.js';
 import { invoiceTotals } from '../backend/src/services/tax.js';
 
 const company = { rnc: '131000000', name: 'Empresa Prueba' };
@@ -17,10 +17,21 @@ describe('montos e-CF', () => {
     const { ECF } = buildEcfFromInvoice({ ...base, pricesIncludeTax: false, items, total: 0 }, company, 'E31', 'E310000000001', sequence);
     const T = ECF.Encabezado.Totales;
     expect(T.MontoGravadoTotal).toBe('149.99');
+    expect(T.MontoGravadoI2).toBe('50.00');
+    expect(T.TotalITBIS2).toBe('8.00');
+    expect(ECF.DetallesItems.Item.map(item => item.IndicadorFacturacion)).toEqual(['1', '2', '4']);
     expect(T.TotalITBIS).toBe('26.00');
     expect(T.MontoExento).toBe('25.00');
     expect(T.MontoTotal).toBe('200.99');
     expect(Number(T.MontoTotal)).toBe(invoiceTotals(items).total);
+  });
+
+  it('envía solo los campos del 16% en una factura de tasa reducida y en el orden DGII', () => {
+    const items = [{ productName: 'Café', quantity: 1, unitPrice: 100, taxRate: 16 }];
+    const ecf = buildEcfFromInvoice({ ...base, pricesIncludeTax: false, items }, company, 'E32', 'E320000000001', sequence);
+    const xml = ecfToXml(ecf);
+    expect(xml).not.toContain('<ITBIS1>');
+    expect(xml).toMatch(/<MontoGravadoI2>100\.00<\/MontoGravadoI2>[\s\S]*<ITBIS2>16<\/ITBIS2>[\s\S]*<TotalITBIS2>16\.00<\/TotalITBIS2>[\s\S]*<MontoTotal>116\.00<\/MontoTotal>/);
   });
 
   it('factura vieja (ITBIS incluido): declara la base guardada', () => {

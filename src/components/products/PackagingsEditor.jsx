@@ -10,13 +10,16 @@ const PackagingsEditor = ({ value = [], onChange, baseUnitAbbr = 'ud.', basePric
     const setRow = (i, patch) => onChange(value.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
     return (
-        <div className="space-y-3">
+        <div className="space-y-4">
+            <Button type="button" variant="secondary" size="sm" onClick={() => onChange([...value, { name: '', factor: 1, unitCode: 6 }])}>
+                <Plus size={16} /> Agregar empaque
+            </Button>
             {value.map((row, i) => {
                 const suggestion = money(roundQty((Number(basePrice) || 0) * (Number(row.factor) || 0)));
                 const n = i + 1;
                 return (
-                    <div key={row.id ?? `new-${i}`} className="p-3 border border-line rounded-lg bg-surface-muted space-y-2">
-                        <div className="grid grid-cols-2 gap-2">
+                    <div key={row.id ?? `new-${i}`} className="p-4 border border-line rounded-lg bg-surface-muted space-y-3">
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-3">
                             <div>
                                 <label htmlFor={`pk-name-${i}`} className="block text-sm text-ink-soft mb-1">Nombre</label>
                                 <input id={`pk-name-${i}`} className="input-base" value={row.name} placeholder="Ej: Caja de 24"
@@ -52,9 +55,6 @@ const PackagingsEditor = ({ value = [], onChange, baseUnitAbbr = 'ud.', basePric
                     </div>
                 );
             })}
-            <Button type="button" variant="secondary" size="sm" onClick={() => onChange([...value, { name: '', factor: 1, unitCode: 6 }])}>
-                <Plus size={16} /> Agregar empaque
-            </Button>
         </div>
     );
 };

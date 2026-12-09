@@ -1,123 +1,86 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { ArrowUpRight, ChevronDown, Search } from 'lucide-react';
 import Modal from './Modal.jsx';
-import { ChevronRight, ChevronDown } from 'lucide-react';
+import Input from './Input.jsx';
+
+const searchable = (text) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
 const MobileMenuDrawer = ({ isOpen, onClose, navItems, currentView, onNavigate }) => {
   const [openGroups, setOpenGroups] = useState({});
+  const [query, setQuery] = useState('');
+  const fieldId = useId();
+  const fieldRef = useRef(null);
 
   useEffect(() => {
-    if (isOpen) {
-      navItems.forEach(item => {
-        if (item.children?.some(child => child.id === currentView)) {
-          setOpenGroups(prev => ({ ...prev, [item.id]: true }));
-        }
-      });
-    }
+    if (isOpen) setOpenGroups(Object.fromEntries(navItems.filter((item) => item.children?.some((child) => child.id === currentView)).map((item) => [item.id, true])));
+    else setQuery('');
   }, [isOpen, currentView, navItems]);
 
-  const handleToggleGroup = (id) => {
-    setOpenGroups(prev => ({ ...prev, [id]: !prev[id] }));
+  const words = searchable(query).trim().split(/\s+/).filter(Boolean);
+  const matches = (label) => words.every((word) => searchable(label).includes(word));
+  const filtered = navItems.flatMap((item) => {
+    if (!item.children?.length) return matches(item.label) ? [item] : [];
+    const children = item.children.filter((child) => matches(item.label + ' ' + child.label));
+    return children.length ? [{ ...item, children }] : [];
+  });
+
+  const openView = (id) => {
+    onClose();
+    onNavigate(id);
   };
 
+  const link = (item) => (
+    <button type="button" key={item.id} aria-current={currentView === item.id ? 'page' : undefined}
+      className="module-menu-link" onClick={() => openView(item.id)}>
+      <item.icon size={18} aria-hidden="true" />
+      <span>{item.label}</span>
+      <ArrowUpRight size={15} aria-hidden="true" className="ml-auto opacity-50" />
+    </button>
+  );
+
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title="Menú"
-      subtitle="Todos los módulos"
-      size="full"
-      className="!max-h-[85vh]"
-    >
-      <div className="space-y-2 pb-safe">
-        {navItems.map((item) => {
-          const hasChildren = Array.isArray(item.children) && item.children.length > 0;
-          const isExpanded = openGroups[item.id] || false;
-          const isActive = currentView === item.id || (hasChildren && item.children.some(c => c.id === currentView));
-          
-          return (
-            <div key={item.id} className="space-y-2">
-              {/* Module tile */}
-              <button
-                onClick={() => {
-                  if (!hasChildren) {
-                    onNavigate(item.id);
-                    onClose();
-                  } else {
-                    handleToggleGroup(item.id);
-                  }
-                }}
-                className={`flex min-h-14 items-center gap-3 p-2.5 rounded-lg w-full transition-colors ${
-                  isActive 
-                    ? 'bg-brand-50 dark:bg-brand-900/55 border border-brand-200 dark:border-brand-800'
-                    : 'bg-surface border border-line hover:bg-surface-muted'
-                }`}
-              >
-                <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                  isActive 
-                    ? 'bg-[#d6f28e]'
-                    : 'bg-surface-muted'
-                }`}>
-                  <item.icon size={20} className={isActive ? 'text-[#20392a]' : 'text-ink-muted'} />
-                </div>
-                <div className="flex-1 text-left">
-                  <span className={`text-sm font-bold tracking-tight ${
-                    isActive ? 'text-brand-700 dark:text-brand-400' : 'text-ink dark:text-gray-100'
-                  }`}>
-                    {item.label}
-                  </span>
-                  {hasChildren && (
-                    <p className="text-xs font-medium text-gray-400 dark:text-gray-500 mt-0.5">
-                      {item.children.length} sub-módulos
-                    </p>
-                  )}
-                </div>
-                {hasChildren ? (
-                  isExpanded ? (
-                    <ChevronDown size={16} className="text-ink-muted dark:text-gray-400" />
-                  ) : (
-                    <ChevronRight size={16} className="text-gray-300 dark:text-gray-600" />
-                  )
+    <Modal isOpen={isOpen} onClose={onClose} title="Ir a un módulo" size="md" className="!max-h-[min(85dvh,42rem)]" initialFocusRef={fieldRef}>
+      <div className="pb-safe">
+        <label htmlFor={fieldId} className="sr-only">Buscar módulos</label>
+        <Input id={fieldId} ref={fieldRef} type="search" value={query} placeholder="Buscar módulos"
+          leftIcon={<Search size={18} aria-hidden="true" />} onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            const destinations = filtered.flatMap((item) => item.children || [item]);
+            if (!event.nativeEvent.isComposing && event.key === 'Enter' && words.length && destinations.length === 1) {
+              event.preventDefault();
+              openView(destinations[0].id);
+            }
+          }} />
+        <nav aria-label="Destinos disponibles" className="mt-3 space-y-0.5">
+          {filtered.map((item) => {
+            if (!item.children?.length) return link(item);
+            const expanded = words.length > 0 || Boolean(openGroups[item.id]);
+            return (
+              <div key={item.id}>
+                {words.length > 0 ? (
+                  <p className="px-3 pb-1 pt-3 text-xs font-semibold text-ink-muted">{item.label}</p>
                 ) : (
-                  <ChevronRight size={16} className="text-gray-300 dark:text-gray-600" />
+                  <button type="button" aria-expanded={expanded} aria-controls={fieldId + '-' + item.id} className="module-menu-link"
+                    onClick={() => setOpenGroups((groups) => ({ ...groups, [item.id]: !groups[item.id] }))}>
+                    <item.icon size={18} aria-hidden="true" />
+                    <span>{item.label}</span>
+                    <ChevronDown size={16} aria-hidden="true" className={'ml-auto opacity-60 ' + (expanded ? 'rotate-180' : '')} />
+                  </button>
                 )}
-              </button>
-              
-              {/* Sub-items */}
-              {hasChildren && isExpanded && (
-                <div className="ml-6 pl-4 border-l-2 border-line dark:border-gray-800 space-y-1 animate-fadeIn">
-                  {item.children.map(child => {
-                    const childActive = currentView === child.id;
-                    return (
-                      <button
-                        key={child.id}
-                        onClick={() => {
-                          onNavigate(child.id);
-                          onClose();
-                        }}
-                        className={`flex items-center gap-3 w-full px-4 py-2.5 rounded-xl text-sm transition-all active:scale-[0.97] ${
-                          childActive
-                            ? 'bg-brand-50 dark:bg-brand-900/10 text-brand-700 dark:text-brand-400 font-bold'
-                            : 'text-ink-soft dark:text-gray-400 hover:bg-surface-muted dark:hover:bg-gray-800/30'
-                        }`}
-                      >
-                        {childActive && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-brand-500 flex-shrink-0" />
-                        )}
-                        <child.icon size={14} className={childActive ? 'text-brand-500' : 'text-gray-400 dark:text-gray-500'} />
-                        <span className="truncate tracking-tight">{child.label}</span>
-                      </button>
-                    );
-                  })}
+                <div id={fieldId + '-' + item.id} hidden={!expanded} className="ml-5 border-l border-line pl-2">
+                  {item.children.map(link)}
                 </div>
-              )}
-            </div>
-          );
-        })}
+              </div>
+            );
+          })}
+        </nav>
+        <p role="status" className={filtered.length ? 'sr-only' : 'px-3 py-5 text-sm text-ink-muted'}>
+          {filtered.length ? '' : 'No hay módulos que coincidan con la búsqueda.'}
+        </p>
       </div>
     </Modal>
   );
 };
 
 export default MobileMenuDrawer;
-
 

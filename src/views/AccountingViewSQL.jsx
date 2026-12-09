@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 // Versión migrada a PostgreSQL - AccountingView con pestañas del ciclo contable
 import React, { useEffect, useMemo, useState } from 'react';
 import { formatCurrency } from '../utils/formatCurrency.js';
@@ -183,14 +184,11 @@ const AccountingViewSQL = ({ companyProfile }) => {
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="page-title">Contabilidad</h2>
-          <p className="page-subtitle">Ciclo contable, reportes y conciliación por período.</p>
-        </div>
-        <PeriodSelector startDate={periodStart} endDate={periodEnd}
-          onChange={(s, e) => { setPeriodStart(s); setPeriodEnd(e); }} />
-      </div>
+      <PageBanner title="Contabilidad" subtitle="Ciclo contable, reportes y conciliación por período."
+      >
+          <PeriodSelector startDate={periodStart} endDate={periodEnd}
+            onChange={(s, e) => { setPeriodStart(s); setPeriodEnd(e); }} />
+      </PageBanner>
 
       {/* Tabs */}
       <div className="border-b border-line overflow-x-auto">

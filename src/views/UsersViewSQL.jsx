@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * UsersView - Versión migrada a PostgreSQL API
  */
@@ -120,14 +121,12 @@ const UsersViewSQL = ({ companyProfile, isMasterUser, adminUser, onCurrentUserUp
 
     return (
         <div>
-            <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-6 gap-2">
-                <h2 className="page-title">
-                    Gestionar Equipo
-                </h2>
+            <PageBanner className="mb-6" title="Gestionar Equipo"
+            >
                 <button onClick={openCreateModal} className="bg-brand-600 text-white py-2 px-4 rounded-lg hover:bg-brand-700 flex items-center gap-2">
                     <UserPlus size={20}/> Añadir Nuevo Empleado
                 </button>
-            </div>
+            </PageBanner>
             <div className="bg-brand-50 border border-brand-100 text-brand-800 dark:bg-brand-950/40 dark:border-brand-900 dark:text-brand-200 rounded-lg p-4 mb-6">
                 <p className="text-sm">
                     Define los permisos de cada usuario seleccionando un rol. Los empleados sin un rol asignado solo verán el panel principal.

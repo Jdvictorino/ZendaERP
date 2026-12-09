@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 // Configuración: contenedor. Decide qué pestañas se ven; cada pestaña guarda solo sus campos.
 import React, { useState } from 'react';
 import {
@@ -65,12 +66,8 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <h2 className="page-title">Configuración</h2>
-                    <p className="page-subtitle">Administra preferencias globales, terminales de caja, secuencias de comprobantes y conexión DGII.</p>
-                </div>
-            </div>
+            <PageBanner title="Configuración" subtitle="Administra preferencias globales, terminales de caja, secuencias de comprobantes y conexión DGII."
+            />
 
             <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(12rem,14.5rem)_minmax(0,1fr)] xl:gap-7">
                 {/* Móvil: selector en lugar de la barra lateral */}

@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 ﻿// Versión migrada a PostgreSQL - AccountsPayableView
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import toast from 'react-hot-toast';
@@ -470,12 +471,8 @@ const AccountsPayableViewSQL = ({ companyProfile = {} }) => {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <h2 className="page-title">Cuentas por Pagar</h2>
-                    <p className="page-subtitle">Controla tus obligaciones con proveedores y registra pagos realizados.</p>
-                </div>
-            </div>
+            <PageBanner title="Cuentas por Pagar" subtitle="Controla tus obligaciones con proveedores y registra pagos realizados."
+            />
 
             <div className="kpi-grid">
                 <KpiCard label="Balance Pendiente" value={formatCurrency(summary.totalBalance, currency)} icon={Wallet} tone="brand" />

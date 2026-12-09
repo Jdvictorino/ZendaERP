@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useState, useMemo } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Download, DollarSign, Percent, ShoppingCart, Receipt } from 'lucide-react';
@@ -453,14 +454,17 @@ const ReportsViewSQL = ({ companyProfile }) => {
 
     return (
         <div>
-            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-6">
-                <div>
-                    <h2 className="page-title">Reportes</h2>
-                    <p className="page-subtitle first-letter:uppercase">{period.label}</p>
-                </div>
+            <PageBanner className="mb-6"
+                heading={(
+                    <>
+                        <h2 className="page-title">Reportes</h2>
+                        <p className="page-subtitle first-letter:uppercase">{period.label}</p>
+                    </>
+                )}
+            >
                 <BranchFilter value={branchId} onChange={setBranchId} />
                 <Button variant="secondary" onClick={handleExportFiltered}><Download size={16} className="mr-2" /> Exportar a Excel</Button>
-            </div>
+            </PageBanner>
 
             <FilterBar
                 active={!!(fromDate || toDate || filterCustomer || filterCustomerCategory || filterProduct || statusFilter || minPrice || maxPrice) || reportScope !== 'sales'}

@@ -1,3 +1,5 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
+import { productRate } from '../utils/productRate.js';
 /**
  * Vista de Pedidos - Versión SQL
  * Migrada de Firebase a PostgreSQL API
@@ -70,7 +72,7 @@ const formatCustomerLabel = (customer) => {
 };
 
 // Tasa de ITBIS de la línea (la que se envía): 0 si el producto es exento o el cliente tiene exención vigente
-const itemRate = (item, exempt) => (exempt || item.isTaxable === false ? 0 : (Number.isFinite(parseFloat(item.taxRate)) ? parseFloat(item.taxRate) : 18));
+const itemRate = (item, exempt) => exempt ? 0 : productRate(item);
 
 const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     const { withApproval, approvalModal } = useApproval();
@@ -125,13 +127,8 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     const customers = Array.isArray(customersData) ? customersData : (customersData?.data || []);
     const safeCustomers = customers || [];
     
-    // Transformar productos para agregar taxStatus basado en taxRate/isTaxable
-    const products = rawProducts.map(withKitStock).map(p => ({
-        ...p,
-        taxStatus: p.taxStatus || (p.isTaxable || p.taxRate > 0 ? `Gravado (${p.taxRate || 18}%)` : 'Exento'),
-    }));
-    const safeProducts = products || [];
-    
+    const safeProducts = rawProducts.map(withKitStock);
+
     const normalizedRole = (currentUserProfile?.role || '').toLowerCase();
     const canEditManualDiscount = normalizedRole === 'admin' || normalizedRole === 'manager';
 
@@ -209,7 +206,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     };
 
     const handleAddToCart = (customizedItem) => {
-        const { product, variant } = customizedItem.source;
+        const { product } = customizedItem.source;
         const requestedQuantity = customizedItem.quantity || 1;
         if (kitUnavailable(product)) { toast.error(kitUnavailable(product)); return; }
         
@@ -221,12 +218,10 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
         }
 
         const finalPrice = customizedItem.price;
-        const taxStatus = variant?.taxStatus || product.taxStatus;
-        const taxRate = variant?.taxRate ?? product.taxRate ?? 18;
-        const isTaxable = variant?.isTaxable ?? product.isTaxable ?? (taxStatus && taxStatus.includes('Gravado'));
+        const taxRate = productRate(product);
         const categoryId = customizedItem.categoryId || product.categoryId || product.category || null;
 
-        const itemToAdd = { ...customizedItem, taxStatus, taxRate, isTaxable, categoryId, cartId: Date.now() };
+        const itemToAdd = { ...customizedItem, taxRate, isTaxable: taxRate > 0, categoryId, cartId: Date.now() };
         setCart(currentCart => [...currentCart, itemToAdd]);
         setCustomizingItem(null);
     };
@@ -269,18 +264,15 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                 // Si no está, agregarlo nuevo
                 toast.success(`Agregado: ${found.name}`);
                 const finalPrice = found.salePrice || 0;
-                const taxRate = found.taxRate ?? 18;
-                const taxStatus = found.taxStatus || 'Exento';
-                const isTaxable = found.isTaxable ?? (taxStatus && taxStatus.includes('Gravado'));
+                const taxRate = productRate(found);
 
                 const newItem = {
                     name: found.name,
                     productId: found.id,
                     imageUrl: found.imageUrl,
                     price: finalPrice,
-                    taxStatus,
                     taxRate,
-                    isTaxable,
+                    isTaxable: taxRate > 0,
                     quantity: 1,
                     categoryId: found.categoryId || found.category || null,
                     source: { product: found, variant: null },
@@ -544,19 +536,19 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
 
     return (
         <>
+            <PageBanner className="mb-4" title="Crear Nuevo Pedido"
+            >
+                {canPickWarehouse(currentUserProfile?.role) && warehouses.length > 0 && (
+                    <div className="flex items-center gap-2">
+                        <label htmlFor="orders-warehouse" className="text-xs font-medium text-ink-muted">Almacén</label>
+                        <select id="orders-warehouse" className="input-base w-auto" value={warehouseId} onChange={(e) => { setWhPick(e.target.value); setCart([]); }}>
+                            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                        </select>
+                    </div>
+                )}
+            </PageBanner>
             <div className="craft-workbench">
                 <div className="min-w-0">
-                    <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-4 gap-2">
-                        <h2 className="page-title">Crear Nuevo Pedido</h2>
-                        {canPickWarehouse(currentUserProfile?.role) && warehouses.length > 0 && (
-                            <div className="flex items-center gap-2">
-                                <label htmlFor="orders-warehouse" className="text-xs font-medium text-ink-muted">Almacén</label>
-                                <select id="orders-warehouse" className="input-base w-auto" value={warehouseId} onChange={(e) => { setWhPick(e.target.value); setCart([]); }}>
-                                    {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-                                </select>
-                            </div>
-                        )}
-                    </div>
                     <div className="order-search-tools mb-4">
                         <input aria-label="Buscar productos" 
                             type="text" 
@@ -864,7 +856,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                     </div>
                                     <div className="text-right flex flex-col items-end">
                                         <p className="font-semibold tabular-nums">{formatCurrency(item.price * item.quantity, companyProfile?.currency)}</p>
-                                        <p className="text-xs text-ink-muted tabular-nums">{itemRate(item, exempt) > 0 ? `ITBIS ${formatCurrency(lineAmounts({ quantity: item.quantity, unitPrice: Number(item.price) || 0, taxRate: itemRate(item, exempt) }).itbis, companyProfile?.currency)}` : 'Exento'}</p>
+                                        <p className="text-xs text-ink-muted tabular-nums">{itemRate(item, exempt) > 0 ? `ITBIS ${itemRate(item, exempt)}%: ${formatCurrency(lineAmounts({ quantity: item.quantity, unitPrice: Number(item.price) || 0, taxRate: itemRate(item, exempt) }).itbis, companyProfile?.currency)}` : 'Exento'}</p>
                                         <div className="flex gap-2 mt-1 items-center">
                                             {companyProfile?.allowCustomization !== false && (
                                                 <button onClick={() => setEditingCartItem(item)} className="text-brand-600 hover:underline text-sm">Editar</button>

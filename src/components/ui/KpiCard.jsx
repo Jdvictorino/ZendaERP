@@ -25,11 +25,11 @@ export default function KpiCard({ label, value, icon: Icon, tone = 'brand', hint
         <div className="min-w-0">
           <p className="text-sm font-semibold text-ink-muted line-clamp-2">{label}</p>
           {/* Un monto nunca se trunca ni se parte; .kpi-grid garantiza el ancho mínimo */}
-          <p className="mt-2 text-[1.375rem] font-semibold leading-tight tracking-tight text-ink tabular-nums whitespace-nowrap">{value}</p>
+          <p className="mt-2 text-[1.375rem] font-semibold leading-tight tracking-tight text-ink tabular-nums whitespace-nowrap kpi-value">{value}</p>
         </div>
         {Icon && (
-          <div className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center ${tones[tone] || tones.brand}`}>
-            <Icon size={20} />
+          <div className={`kpi-icon w-9 h-9 shrink-0 rounded-lg flex items-center justify-center ${tones[tone] || tones.brand}`}>
+            <Icon size={20} aria-hidden="true" />
           </div>
         )}
       </div>

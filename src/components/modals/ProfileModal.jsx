@@ -1,5 +1,5 @@
+import { FormPageHeader } from '../ui/PageBanner.jsx';
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, X } from 'lucide-react';
 import { playSuccessSound, playErrorSound } from '../../utils/soundPlayer.js';
 import ProfilePicture from '../common/ProfilePicture.jsx';
 import toast from 'react-hot-toast';
@@ -86,17 +86,7 @@ const ProfileModal = ({ profile, onClose, onSave, isMasterUser, fullPage = false
     return (
         <div className={fullPage ? 'w-full' : 'fixed inset-0 modal-backdrop flex items-center justify-center z-50 p-4'}>
             <div className={fullPage ? 'modal-panel p-6 w-full' : 'modal-panel p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto'}>
-                <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-4 gap-2">
-                    <div className="flex items-center gap-2">
-                        {fullPage && (
-                            <button type="button" onClick={onClose} className="modal-close" aria-label="Salir">
-                                <ArrowLeft size={22} strokeWidth={2.5} />
-                            </button>
-                        )}
-                        <h3 className="text-lg font-semibold text-ink">Perfil de la Empresa</h3>
-                    </div>
-                    {!fullPage && <button onClick={onClose}  aria-label="Cerrar" className="modal-close"><X size={18} /></button>}
-                </div>
+                <FormPageHeader fullPage={fullPage} title="Perfil de la Empresa" onClose={onClose} />
                 <form onSubmit={handleSubmit} className="space-y-6">
                     {/* Top: logo left + general info right (like UserModal) */}
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-6">

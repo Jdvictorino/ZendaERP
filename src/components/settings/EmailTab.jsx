@@ -116,7 +116,7 @@ const EmailTab = ({ profile, canEdit, onSaved, setDirty }) => {
                         <label className="block text-slate-700 text-sm font-semibold mb-2 dark:text-slate-300">Puerto SMTP</label>
                         <input aria-label="Puerto SMTP"
                             type="number"
-                            className="input-base"
+                            className="input-base max-w-28"
                             placeholder="587"
                             value={formData.smtp?.port || ''}
                             onChange={(e) => isMasterUser && setPort(e.target.value)}

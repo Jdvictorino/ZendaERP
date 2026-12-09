@@ -25,6 +25,7 @@ export async function withEcfPrintData(docData) {
                 sequenceExpiresAt: doc.fechaVencimientoSecuencia,
                 modifiedNcf: doc.ncfModificado || null,
                 modificationCode: doc.codigoModificacion || null,
+                ...(/^E3[34]/.test(doc.eNcf) && { signedNoteXml: doc.xmlSigned }),
             },
         };
     } catch {

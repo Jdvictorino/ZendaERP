@@ -1,12 +1,11 @@
 import React from 'react';
-import { Building, LogOut, ShieldCheck, Sun, Moon } from 'lucide-react';
-import Button from './ui/Button.jsx';
+import { Building, LogOut, ShieldCheck, Sun, Moon, Search } from 'lucide-react';
 import { toggleTheme } from '../utils/theme.js';
 import { AlertCenter } from './AlertCenter.jsx';
 import './Header.css';
 
 // --- CAMBIO 1: Recibe 'onProfileUpdate' como prop ---
-const Header = ({ user, isMasterUser, companyProfile, onLogout, onProfileUpdate, currentUserProfile, onEmployeeProfileUpdate, onNavigate, currentView, onEditCurrentUser }) => {
+const Header = ({ user, isMasterUser, companyProfile, onLogout, onProfileUpdate, currentUserProfile, onEmployeeProfileUpdate, onNavigate, onOpenModules, onEditCurrentUser }) => {
 
     return (
         <>
@@ -37,6 +36,10 @@ const Header = ({ user, isMasterUser, companyProfile, onLogout, onProfileUpdate,
                         </span>
                     </button>
                 </div>
+                <button type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" onClick={onOpenModules}
+                    className="hidden lg:flex min-h-10 items-center gap-2 rounded-lg border border-line bg-surface-muted px-3 text-sm font-semibold text-ink-soft hover:border-brand-500 hover:text-ink">
+                    <Search size={17} aria-hidden="true" /> Buscar módulos
+                </button>
                 <div className="flex shrink-0 items-center gap-1 sm:gap-2">
                     {/* Avatar + user info */}
                     <div className="flex items-center gap-3">

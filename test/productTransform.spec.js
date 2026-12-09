@@ -9,6 +9,18 @@ describe('transformProductData', () => {
     expect('costPrice' in r && r.costPrice !== undefined).toBe(false);
     expect(r.minStock).toBeUndefined();
   });
+  it('guarda el ITBIS reducido junto con la clasificación del ISC de compra', () => {
+    expect(transformProductData({ taxRate: 16, iscIncluded: true }, true)).toMatchObject({
+      taxRate: 16, isTaxable: true, iscIncluded: true,
+    });
+    expect(transformProductData({ taxStatus: 'Gravado (16%)' })).toEqual({ taxRate: 16, isTaxable: true });
+    expect(transformProductData({ taxStatus: 'Exento (0%)' })).toEqual({ taxRate: 0, isTaxable: false });
+  });
+  it('una edición parcial conserva los impuestos y una tasa desconocida falla', () => {
+    expect(transformProductData({ name: 'Café' })).toEqual({ name: 'Café' });
+    expect(() => transformProductData({ taxRate: 10 })).toThrow(/Impuesto inválido/);
+    expect(() => transformProductData({ taxStatus: 'Selectivo (10%)' })).toThrow(/Impuesto inválido/);
+  });
   it('purchasePrice sigue valiendo como costPrice', () => {
     expect(transformProductData({ purchasePrice: 6.1235 }).costPrice).toBe(6.1235);
   });

@@ -13,7 +13,7 @@ export default function Select({
   return (
     <div className={`min-w-0 max-w-full ${className}`}>
       {label && (
-        <label className="block text-sm font-medium text-ink-soft dark:text-gray-300 mb-1">
+        <label htmlFor={props.id} className="block text-sm font-medium text-ink-soft dark:text-gray-300 mb-1">
           {label}
         </label>
       )}

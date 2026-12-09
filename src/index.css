@@ -158,10 +158,10 @@ body {
   textarea.input-base { @apply h-auto min-h-20 resize-y; }
 
   .filter-field { min-inline-size: 0; max-inline-size: 100%; }
-  .filter-choice { flex: 0 1 min(100%, 12rem); }
+  .filter-choice { flex: 0 1 auto; inline-size: max-content; min-inline-size: min(100%, 8rem); max-inline-size: min(100%, 14rem); }
   .filter-search { flex: 1 1 min(100%, 17rem); min-inline-size: min(100%, 15rem); max-inline-size: min(100%, 34rem); }
   .filter-dates { display: grid; flex: 0 1 min(100%, 20rem); grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .75rem; }
-  .form-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+  .form-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 21rem)); }
 
   @media (max-width: 639px) {
     .filter-choice, .filter-search, .filter-dates { flex-basis: 100%; max-inline-size: 100%; }
@@ -353,7 +353,7 @@ button, a, [role="button"] {
 
 /* Navegación y superficies de trabajo. */
 .workspace-brand,
-.dashboard-welcome h2,
+.page-banner .page-title,
 .login-identity h1 { @apply font-sans font-bold tracking-tight; }
 .workspace-brand { font-size: 1.5rem; white-space: nowrap; color: rgb(var(--ink)); }
 .workspace-rail { background: rgb(var(--surface)); color: rgb(var(--ink)); border-inline-end: 1px solid rgb(var(--line)); }
@@ -363,7 +363,55 @@ button, a, [role="button"] {
 
 /* Resumen: acciones y cifras primero, detalle de actividad debajo. */
 .dashboard-workspace { display: grid; gap: 1.15rem; }
-.dashboard-welcome,
+.page-banner {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .85rem 1.5rem;
+  padding: clamp(1rem, 2vw, 1.65rem);
+  border: 1px solid rgb(var(--line));
+  border-radius: 1rem;
+  background: rgb(var(--surface));
+  background-image: linear-gradient(108deg, transparent 48%, theme('colors.brand.100 / 55%'));
+}
+.dark .page-banner {
+  background-image: linear-gradient(108deg, transparent 48%, theme('colors.brand.900 / 50%'));
+}
+.page-banner::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  color: theme('colors.brand.600');
+  background: repeating-radial-gradient(ellipse 15rem 8rem at 86% 18%, transparent 0 18px, currentColor 19px 20px, transparent 21px 26px) right / min(26rem, 100%) 100% no-repeat;
+  mask-image: linear-gradient(to left, #000, #000 10%, transparent 52%);
+  opacity: .16;
+  pointer-events: none;
+}
+.dark .page-banner::after { color: theme('colors.brand.300'); opacity: .13; }
+.page-banner-heading { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+.page-banner .page-title { font-size: clamp(1.65rem, 1.2rem + 1.4vw, 2.75rem); text-wrap: balance; }
+.page-banner-actions { display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.page-banner-actions:empty { display: none; }
+.page-banner-actions > * { min-width: 0; max-width: 100%; }
+.page-banner-actions select { min-width: 0; max-width: 100%; }
+.filter-bar.page-results { padding: 0; border: 0; background: transparent; box-shadow: none; }
+@media (min-width: 40rem) {
+  .page-banner-actions { margin-inline-start: auto; justify-content: flex-end; }
+}
+.dashboard-primary-metric { border-inline-start: 3px solid theme('colors.brand.500'); }
+.module-menu-link {
+  @apply flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-semibold text-ink-soft hover:bg-surface-muted hover:text-ink;
+}
+.module-menu-link svg { flex-shrink: 0; }
+.module-menu-link[aria-current='page'] {
+  @apply bg-brand-50 text-brand-800 dark:bg-brand-900/50 dark:text-brand-200;
+  border-inline-start: 3px solid theme('colors.brand.500');
+}
 .login-identity {
   position: relative;
   isolation: isolate;
@@ -371,18 +419,6 @@ button, a, [role="button"] {
   background: linear-gradient(105deg, #1d3329, #315242);
   color: #f7fcf4;
 }
-.dashboard-welcome {
-  background: rgb(var(--surface));
-  color: rgb(var(--ink));
-  border: 1px solid rgb(var(--line));
-  display: grid;
-  align-content: space-between;
-  gap: 1.5rem;
-  min-height: 12rem;
-  padding: clamp(1.2rem, 3vw, 2rem);
-  border-radius: 1.15rem;
-}
-.dashboard-welcome::after,
 .login-identity::after {
   content: "";
   position: absolute;
@@ -395,10 +431,6 @@ button, a, [role="button"] {
   border-radius: 50%;
   pointer-events: none;
 }
-.dashboard-welcome::after { opacity: .48; background: repeating-radial-gradient(ellipse, transparent 0 17px, rgb(var(--ink) / .11) 18px 19px, transparent 20px 24px); }
-.dashboard-welcome h2 { font-size: clamp(2.1rem, 1.45rem + 2.6vw, 3.5rem); line-height: 1.06; text-wrap: balance; color: rgb(var(--ink)); }
-.dashboard-welcome p { margin-top: .65rem; color: rgb(var(--ink-muted)); }
-.dashboard-actions { min-width: 0; }
 .dashboard-action {
   display: inline-flex;
   align-items: center;
@@ -420,16 +452,35 @@ button, a, [role="button"] {
 .dashboard-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .dashboard-panel { min-width: 0; padding: clamp(1rem, 2.5vw, 1.4rem); }
 .dashboard-panel-title { color: rgb(var(--ink)); font-size: 1.125rem; }
+@media (min-width: 22.5rem) and (max-width: 39.99rem) {
+  .dashboard-key-metrics,
+  .dashboard-secondary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .65rem;
+  }
+  .dashboard-key-metrics .card,
+  .dashboard-secondary .card {
+    min-height: 5.65rem;
+    padding: .8rem;
+  }
+  .dashboard-key-metrics .dashboard-primary-metric { grid-column: 1 / -1; }
+  .dashboard-key-metrics .card:not(.dashboard-primary-metric) .kpi-icon,
+  .dashboard-secondary .kpi-icon { display: none; }
+  .dashboard-key-metrics .card:not(.dashboard-primary-metric) .kpi-value,
+  .dashboard-secondary .kpi-value {
+    font-size: 1.075rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 @media (min-width: 75rem) {
   .dashboard-details { grid-template-columns: minmax(0, 3fr) minmax(0, 4fr); }
-  .dashboard-welcome { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-  .dashboard-welcome > div:first-child { flex-direction: column; }
 }
 
 /* Distribuidor conserva su mesa de trabajo tabular. */
-.pos-desktop {
-  height: max(32rem, calc(100vh - 9.25rem));
-  height: max(32rem, calc(100dvh - 9.25rem));
+@media (min-width: 64rem) {
+  .pos-workspace { height: calc(100dvh - 8rem); min-height: 40rem; }
+  .pos-workspace > .page-banner { flex-shrink: 0; }
 }
 
 /* El ancho disponible cambia con el panel de cobro, incluso en escritorio. */

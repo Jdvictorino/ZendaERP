@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * Vista de Facturas y Pedidos - Versión SQL
  * Migrada de Firebase a PostgreSQL API
@@ -308,10 +309,10 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
         <div>
             {!selectedInvoice && (
             <>
-            <header className="mb-6">
-                <h2 className="page-title">Pedidos y facturas</h2>
-                <p className="page-subtitle">Factura los pedidos, sigue su estado y envía los documentos al cliente.</p>
-            </header>
+            <PageBanner className="mb-6" title="Pedidos y facturas" subtitle="Factura los pedidos, sigue su estado y envía los documentos al cliente."
+            >
+                <BranchFilter value={branchId} onChange={setBranchId} />
+            </PageBanner>
             <FilterBar
                 className="mb-4"
                 count={filteredInvoices.length}
@@ -320,7 +321,6 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
                 active={!!(q || fromDate || toDate || branchId) || Object.values(columnFilters).some(v => (Array.isArray(v) ? v.length : v))}
                 onClear={() => { setQ(''); setFromDate(''); setToDate(''); setBranchId(''); setColumnFilters(prev => Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, Array.isArray(v) ? [] : '']))); }}
             >
-                <BranchFilter value={branchId} onChange={setBranchId} />
                 <SearchField value={q} onChange={setQ} placeholder="Número de pedido o cliente" />
                 <FilterField label="Facturación" className="w-full sm:w-40">
                     <select

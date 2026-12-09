@@ -270,6 +270,7 @@ model Product {
   allowFractions Boolean  @default(false)
   taxRate        Decimal  @default(18.00) @db.Decimal(5, 2)
   isTaxable      Boolean  @default(true)
+  iscIncluded    Boolean  @default(false)
   status         String   @default("active")
   imageUrl       String?
   isKit          Boolean  @default(false)

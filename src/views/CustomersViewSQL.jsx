@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * CustomersView - Versión migrada a PostgreSQL API
  */
@@ -291,10 +292,8 @@ const CustomersViewSQL = ({ companyProfile }) => {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center gap-3">
-                <h2 className="page-title">
-                    Cartera de Clientes
-                </h2>
+            <PageBanner title="Cartera de Clientes"
+            >
                 <div className="flex flex-wrap items-center gap-2">
                     <Button variant="secondary" onClick={() => setShowInactive(!showInactive)}>
                         {showInactive ? 'Ver Activos' : 'Ver Inactivos'}
@@ -302,7 +301,7 @@ const CustomersViewSQL = ({ companyProfile }) => {
                     <Button variant="secondary" onClick={exportCSV}><Download size={16} className="mr-2"/> Exportar CSV</Button>
                     <Button variant="primary" onClick={() => setEditingCustomer({})}><PlusCircle size={16} className="mr-2"/> Añadir Cliente</Button>
                 </div>
-            </div>
+            </PageBanner>
 
             <div className="kpi-grid">
                 <KpiCard label="Clientes activos" value={`${customerAnalytics.activeCustomers} / ${customerAnalytics.totalCustomers}`} icon={Users} tone="brand" hint={`${customerAnalytics.inactiveCustomers} inactivos`} />
