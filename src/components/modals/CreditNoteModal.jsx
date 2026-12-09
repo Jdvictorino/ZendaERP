@@ -81,13 +81,14 @@ const CreditNoteModal = ({ invoice, onClose, onSuccess, companyProfile, customer
             const customerDetails = (customers || []).find(c => c.id === invoice.customerId);
             const creditNoteData = {
                 ...creditNote,
+                originalInvoice: invoice,
                 creditNoteNumber: creditNote.id,
                 originalInvoiceNumber: invoice.invoiceNumber || invoice.orderNumber,
                 originalNcf: invoice.ncfNumber,
                 customerName: invoice.customerName,
                 noteType,
                 lateNote: lateNoteInfo(creditNote, invoice),
-                date: new Date()
+                date: creditNote.createdAt || new Date()
             };
             generatePDF(creditNoteData, 'credit-note', companyProfile, customerDetails, invoice.emitterInfo, 'view');
         });

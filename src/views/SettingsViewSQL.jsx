@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 // Configuración: contenedor. Decide qué pestañas se ven; cada pestaña guarda solo sus campos.
 import React, { useState } from 'react';
 import {
@@ -65,14 +66,10 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <h2 className="page-title">Configuración</h2>
-                    <p className="page-subtitle">Administra preferencias globales, terminales de caja, secuencias de comprobantes y conexión DGII.</p>
-                </div>
-            </div>
+            <PageBanner title="Configuración" subtitle="Administra preferencias globales, terminales de caja, secuencias de comprobantes y conexión DGII."
+            />
 
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-4 items-start">
+            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(12rem,14.5rem)_minmax(0,1fr)] xl:gap-7">
                 {/* Móvil: selector en lugar de la barra lateral */}
                 <select
                     aria-label="Sección de configuración"
@@ -87,10 +84,10 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     ))}
                 </select>
 
-                <nav aria-label="Secciones de configuración" className="card hidden flex-col gap-4 p-2 lg:flex">
+                <nav aria-label="Secciones de configuración" className="card hidden flex-col gap-4 p-3 lg:flex">
                     {groups.map((g) => (
                         <div key={g.title} className="flex flex-col gap-1">
-                            <h3 className="px-4 pt-2 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">{g.title}</h3>
+                            <h3 className="px-3 pt-2 text-xs font-semibold text-ink-muted">{g.title}</h3>
                             {g.tabs.map((tab) => {
                                 const Icon = tab.icon;
                                 const active = activeTab === tab.id;
@@ -118,7 +115,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     ))}
                 </nav>
 
-                <div className="lg:col-span-3 space-y-6">
+                <div className="min-w-0 space-y-5">
                     {!canEdit && !OWN_PERMISSIONS.includes(activeTab) && (
                         <p role="note" className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300">
                             {activeTab === 'impresora' ? 'Solo un administrador puede cambiar la impresora de la empresa' : 'Solo un administrador puede cambiar estas opciones'}

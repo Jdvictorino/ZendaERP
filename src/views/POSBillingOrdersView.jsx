@@ -1,9 +1,11 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
+import { productRate } from '../utils/productRate.js';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import api from '../api/client.js';
 import { useApiCrud } from '../hooks/useApi.js';
 import { useWarehouses, canPickWarehouse } from '../hooks/useWarehouses.js';
 import {
-  Search, Plus, Minus, Trash2, Receipt, ChevronDown, Check, ShoppingCart, Smartphone, XCircle, UserPlus
+  Search, Plus, Minus, Trash2, ChevronDown, Check, ShoppingCart, Smartphone, XCircle, UserPlus
 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import Button from '../components/ui/Button.jsx';
@@ -72,23 +74,10 @@ export function ExemptionNote({ customer, today }) {
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function TopBar({ children, badge }) {
-  return (
-    <div className="flex items-center justify-between gap-3 px-4 h-14 border-b border-line bg-surface">
-      <div className="flex items-center gap-2 min-w-0">
-        <Receipt size={18} className="text-brand-600 dark:text-brand-400 shrink-0" />
-        <h2 className="text-base font-semibold text-ink truncate">Punto de venta</h2>
-        {badge && <span className={badgeClass('brand', 'sm')}>{badge}</span>}
-      </div>
-      {children && <div className="flex items-center gap-2 shrink-0">{children}</div>}
-    </div>
-  );
-}
-
 function HeaderFields({ idPrefix, comprobante, setComprobante, options, ncfPreview, condicion, setCondicion, terms, deliveryType, setDeliveryType }) {
   const today = new Date().toLocaleDateString('es-DO', { day: '2-digit', month: '2-digit', year: 'numeric' });
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+    <div className="pos-fields gap-3">
       {/* la fecha la asigna el servidor al guardar la venta; aquí solo se informa */}
       <Field label="Fecha">
         <div className="input-base flex items-center bg-surface-muted text-ink-soft tabular-nums">{today}</div>
@@ -119,7 +108,7 @@ function HeaderFields({ idPrefix, comprobante, setComprobante, options, ncfPrevi
 function Field({ label, htmlFor, children }) {
   const Label = htmlFor ? 'label' : 'span';
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1.5">
       <Label htmlFor={htmlFor} className="text-xs font-medium text-ink-muted">{label}</Label>
       {children}
     </div>
@@ -175,9 +164,9 @@ function SearchBar({ productRef, onAdd, catalog = [], barcodeScan, setBarcodeSca
   };
 
   return (
-    <div className="relative mt-2 flex flex-col sm:flex-row gap-2" ref={dropdownRef}>
-      <div className="flex gap-2 flex-1 relative">
-        <div className="relative flex-1">
+    <div className="pos-search-tools relative mt-2 flex flex-wrap gap-2" ref={dropdownRef}>
+      <div className="pos-search-primary flex min-w-0 gap-2 relative">
+        <div className="relative min-w-0 flex-1">
           <div className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"><Search size={18} /></div>
           <input aria-label="Buscar producto"
             ref={productRef}
@@ -215,8 +204,8 @@ function SearchBar({ productRef, onAdd, catalog = [], barcodeScan, setBarcodeSca
           </div>
         )}
       </div>
-      <div className="hidden lg:flex gap-2">
-         <input aria-label="Escanear código" type="text" placeholder="Escanear código..." value={barcodeScan || ''} onChange={e => setBarcodeScan(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') handleBarcodeScan(barcodeScan.trim()); }} className="input-base w-48" />
+      <div className="hidden max-w-full lg:flex gap-2">
+         <input aria-label="Escanear código" type="text" placeholder="Escanear código..." value={barcodeScan || ''} onChange={e => setBarcodeScan(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') handleBarcodeScan(barcodeScan.trim()); }} className="input-base w-40" />
          {isConnected ? (
              <div className="flex items-center bg-success-100 text-success-800 dark:bg-success-900/30 dark:text-success-400 rounded-xl overflow-hidden shadow-sm shrink-0 border border-success-200 dark:border-success-800/50">
                  <button onClick={() => setShowScannerModal(true)} className="flex items-center gap-1.5 px-3 py-2.5 hover:bg-success-200 dark:hover:bg-success-800/50 transition-colors text-sm" title="Escáner remoto activo"><Smartphone size={16} /><span className="font-semibold hidden xl:inline">{linkedDeviceName || 'Conectado'}</span></button>
@@ -286,6 +275,7 @@ function MobileGridCard({ row, exempt, onQty, onQtySet, onUnit, onPrice, onDelet
       </div>
       <div className="flex flex-col items-end gap-1 flex-shrink-0">
         <span className="text-base font-semibold text-ink tabular-nums">{fmt(total)}</span>
+        <span className="text-xs text-ink-muted">{!exempt && rateOf(row) > 0 ? 'ITBIS ' + (row.taxRate ?? 18) + '%' : 'Exento'}</span>
         <button aria-label="Quitar línea" className="p-1.5 text-gray-400 hover:text-danger-600 rounded-lg" onClick={() => onDelete(row.id)}><Trash2 size={16} /></button>
       </div>
     </div>
@@ -308,7 +298,7 @@ function GridRow({ row, index, exempt, onQty, onQtySet, onUnit, onDisc, onPrice,
       </td>
       <td className="px-3 py-2"><input aria-label="Descuento de la línea (%)" className={`${cellInput} w-14`} type="number" min="0" max="100" value={row.disc} onChange={e => onDisc(row.id, e.target.value)} /></td>
       <td className="px-3 py-2 text-right"><input aria-label="Precio unitario" className={`${cellInput} w-[5.5rem]`} type="number" min="0" step="0.01" value={row.price} onChange={e => onPrice(row.id, e.target.value)} /></td>
-      <td className="px-3 py-2 text-right text-xs text-ink-muted tabular-nums">{!exempt && rateOf(row) > 0 ? fmt(itbis) : 'Exento'}</td>
+      <td className="px-3 py-2 text-right text-xs text-ink-muted tabular-nums">{!exempt && rateOf(row) > 0 ? <><span className="block">{fmt(itbis)}</span><span>{row.taxRate ?? 18}%</span></> : 'Exento'}</td>
       <td className="px-3 py-2 text-right text-sm font-semibold text-ink tabular-nums">{fmt(total)}</td>
       <td className="px-3 py-2 text-center"><button aria-label="Quitar línea" className="p-1.5 text-gray-400 hover:text-danger-600 hover:bg-danger-50 dark:hover:bg-danger-950/40 rounded-md transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => onDelete(row.id)}><Trash2 size={16} /></button></td>
     </tr>
@@ -384,9 +374,9 @@ function Totals({ rows, globalDisc, exempt, onSubmit, isSubmitting, submitLabel,
       <TotalRow label="Subtotal" value={fmt(t.gross)} />
       {t.discAmt > 0 && <TotalRow label={`Descuento general (${globalDisc}%)`} value={`−${fmt(t.discAmt)}`} valueClass="text-danger-700 dark:text-danger-400" />}
       <TotalRow label={exempt ? 'ITBIS (exento)' : 'ITBIS'} value={fmt(t.tax)} />
-      <div className="flex justify-between items-baseline mt-3 px-4 py-3 bg-night-900 dark:bg-black/40 dark:ring-1 dark:ring-inset dark:ring-line rounded-xl">
-        <span className="text-sm font-medium text-gray-300">Total</span>
-        <span className="text-2xl font-semibold text-white tabular-nums">{fmt(t.total)}</span>
+      <div className="flex flex-wrap justify-between items-baseline gap-x-3 mt-3 px-4 py-3 bg-brand-950 ring-1 ring-inset ring-brand-500/35 rounded-lg">
+        <span className="text-sm font-semibold text-brand-200">Total</span>
+        <span className="ml-auto text-[1.75rem] leading-tight font-bold tracking-tight text-white tabular-nums">{fmt(t.total)}</span>
       </div>
       <Button size="lg" className="mt-3 w-full" onClick={onSubmit} disabled={rows.length === 0 || isSubmitting}>
         {isSubmitting ? 'Procesando…' : submitLabel}
@@ -688,8 +678,8 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
           categoryPrices: p.categoryPrices || [],
           qty: 1,
           disc: 0,
-          taxable: p.isTaxable !== false && Number(p.taxRate ?? 18) > 0,
-          taxRate: Number(p.taxRate ?? 18),
+          taxable: productRate(p) > 0,
+          taxRate: productRate(p),
         })];
       });
     }
@@ -860,31 +850,36 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   };
 
   return (
-    <div className="pb-4 h-full">
-      {canPickWarehouse(currentUserProfile?.role) && warehouses.length > 0 && (
-        <div className="flex items-center gap-2 mb-2">
-          <label htmlFor="pos-warehouse" className="text-xs font-medium text-ink-muted">Almacén</label>
-          <select id="pos-warehouse" className="input-base w-auto" value={warehouseId} onChange={(e) => { setWhPick(e.target.value); setRows([]); }}>
-            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-          </select>
-        </div>
-      )}
+    <div className="pos-workspace flex min-w-0 flex-col gap-4 pb-4">
+      <PageBanner
+        heading={
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="page-title">Punto de venta</h2>
+            {isDistributor && <span className={badgeClass('brand', 'sm')}>Distribuidor</span>}
+          </div>
+        }
+      >
+        {canPickWarehouse(currentUserProfile?.role) && warehouses.length > 0 && (
+          <label htmlFor="pos-warehouse" className="inline-flex items-center gap-2 text-sm text-ink-soft">
+            Almacén
+            <select id="pos-warehouse" className="input-base w-auto" value={warehouseId} onChange={(e) => { setWhPick(e.target.value); setRows([]); }}>
+              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </label>
+        )}
+        {isDistributor && (
+          <>
+            <span className={badgeClass(openShift ? 'success' : 'neutral', 'sm')}>{openShift ? 'Turno abierto' : 'Sin turno abierto'}</span>
+            <Button size="sm" variant="secondary" onClick={() => (openShift ? setShowCloseShift(true) : setShowOpenShift(true))}>{openShift ? 'Cerrar turno' : 'Abrir turno'}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setShowCierreReports(true)}>Reportes de caja</Button>
+          </>
+        )}
+      </PageBanner>
 
-      {/* Shell — Desktop: 2-panel grid | Mobile: single scroll */}
-      {/* Desktop Layout */}
-      <div className="hidden lg:grid grid-rows-[auto_1fr_auto] h-[calc(100vh-8.5rem)] card overflow-hidden text-ink">
-        <TopBar badge={isDistributor ? 'Distribuidor' : null}>
-            {isDistributor && (
-                <>
-                    <span className={badgeClass(openShift ? 'success' : 'neutral', 'sm')}>{openShift ? 'Turno abierto' : 'Sin turno abierto'}</span>
-                    <Button size="sm" variant="secondary" onClick={() => (openShift ? setShowCloseShift(true) : setShowOpenShift(true))}>{openShift ? 'Cerrar turno' : 'Abrir turno'}</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setShowCierreReports(true)}>Reportes de caja</Button>
-                </>
-            )}
-        </TopBar>
+      <div className="pos-desktop hidden min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)_auto] overflow-hidden text-ink lg:grid card">
 
-        <div className="grid grid-cols-[1fr_320px] overflow-hidden">
-          <div className="flex flex-col p-4 pb-0 bg-surface-muted overflow-hidden">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(19rem,31%)] overflow-hidden">
+          <div className="flex min-w-0 flex-col p-4 pb-0 bg-surface-muted overflow-hidden">
             <HeaderFields idPrefix="pos-d" comprobante={selectedComprobante.value} setComprobante={setComprobante} options={comprobanteOptions} ncfPreview={selectedComprobante.preview} condicion={condicion} setCondicion={setCondicion} terms={terms} deliveryType={deliveryType} setDeliveryType={setDeliveryType} />
             {voucherWarning && <p role="alert" className="mt-2 text-xs text-warning-700 dark:text-warning-400">{voucherWarning}</p>}
             {comprobanteOptions.length === 1 && (
@@ -896,7 +891,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
             <SearchBar productRef={productRefDesktop} onAdd={addProduct} catalog={catalog} barcodeScan={barcodeScan} setBarcodeScan={setBarcodeScan} handleBarcodeScan={handleBarcodeScan} isConnected={isConnected} linkedDeviceName={linkedDeviceName} disconnectDevice={disconnectDevice} initSession={initSession} setShowScannerModal={setShowScannerModal} />
             <DataGrid rows={rows} exempt={exempt} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} onDisc={onDisc} onPrice={onPrice} onDelete={onDelete} onDesc={onDesc} onAddEmpty={() => addProduct(null)} />
           </div>
-          <div className="flex flex-col gap-5 p-5 bg-surface border-l border-line overflow-y-auto custom-scrollbar">
+          <div className="flex flex-col gap-4 p-4 xl:p-5 bg-surface border-l border-line overflow-y-auto custom-scrollbar">
             {/* Cliente */}
             <div className="relative">
               <div className="flex justify-between items-center mb-2">
@@ -936,15 +931,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
         <StatusBar rows={rows} payMethod={payMethod} condicion={term?.name} isCredit={isCredit} comprobanteLabel={selectedComprobante.label} userLabel={[currentUserProfile?.name, currentUserProfile?.role].filter(Boolean).join(' · ')} />
       </div>
 
-      {/* Mobile Layout — single scrollable column */}
-      <div className="lg:hidden flex flex-col h-full bg-surface text-ink -mx-4 -mt-4">
-        {/* Mobile TopBar */}
-        <TopBar>
-          {isDistributor && (
-            <Button size="sm" variant="secondary" onClick={() => (openShift ? setShowCloseShift(true) : setShowOpenShift(true))}>{openShift ? 'Cerrar turno' : 'Abrir turno'}</Button>
-          )}
-        </TopBar>
-
+      <div className="flex min-w-0 flex-col bg-surface text-ink lg:hidden">
         {/* Scrollable content */}
         <div className="flex-1 overflow-y-auto custom-scrollbar pb-44">
           {/* Search */}
@@ -1008,11 +995,11 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
         </div>
 
         {/* Sticky bottom total bar */}
-        <div className="sticky bottom-0 left-0 right-0 glass border-t border-line p-3 pb-safe z-30">
+        <div className="sticky bottom-0 left-0 right-0 bg-surface border-t border-line p-3 pb-safe z-30">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-3 text-sm">
               <span className="text-ink-muted">{rows.length} artículo{rows.length !== 1 ? 's' : ''}</span>
-              <span className="text-xl font-semibold text-ink tabular-nums">{fmt(computeTotals(rows, globalDisc, { exempt }).total)}</span>
+              <span className="text-2xl font-bold tracking-tight text-ink tabular-nums">{fmt(computeTotals(rows, globalDisc, { exempt }).total)}</span>
             </div>
           </div>
           <Button size="lg" className="w-full" onClick={handleProcessOrder} disabled={rows.length === 0 || isSubmitting}>

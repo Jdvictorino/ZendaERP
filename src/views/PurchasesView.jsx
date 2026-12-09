@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ShoppingBag, Plus, FileDown, Send, PackageCheck, Receipt, XCircle, Pencil } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -13,6 +14,9 @@ import Badge from '../components/ui/Badge.jsx';
 import Card from '../components/ui/Card.jsx';
 import Select from '../components/ui/Select.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
+import FilterBar, { FilterField } from '../components/ui/FilterBar.jsx';
+import { Table, TableHeader, TableRow, TableCell } from '../components/ui/Table.jsx';
+import Spinner from '../components/ui/Spinner.jsx';
 import PurchaseOrderForm from '../components/purchases/PurchaseOrderForm.jsx';
 import ReceiveModal from '../components/purchases/ReceiveModal.jsx';
 import SupplierInvoiceModal from '../components/purchases/SupplierInvoiceModal.jsx';
@@ -40,9 +44,9 @@ const SuggestionGroup = ({ title, lines: initial, needsSupplier, suppliers, onCr
         <Card className="p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-semibold text-ink">{title}</h3>
-                <div className="flex items-end gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     {needsSupplier && (
-                        <Select aria-label={`Suplidor para ${title}`} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+                        <Select className="w-48" aria-label={`Suplidor para ${title}`} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
                             <option value="">Suplidor…</option>
                             {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                         </Select>
@@ -137,52 +141,82 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
     };
 
     const supplierName = useMemo(() => Object.fromEntries(suppliers.map((s) => [s.id, s.name])), [suppliers]);
+    const hasFilters = Boolean(statusFilter || supplierFilter || branchId);
+    const clearFilters = () => {
+        setStatusFilter('');
+        setSupplierFilter('');
+        setBranchId('');
+    };
 
     return (
-        <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="text-xl font-semibold text-ink flex items-center gap-2"><ShoppingBag size={22} /> Compras</h1>
-                <BranchFilter value={branchId} onChange={setBranchId} />
-                {canWrite && <Button onClick={() => setModal({ type: 'form' })}><Plus size={16} className="mr-1" /> Nueva orden</Button>}
-            </div>
+        <div className="space-y-6">
+            <PageBanner title="Compras" subtitle="Gestiona las órdenes de compra y la reposición de inventario."
+            >
+                {tab === 'orders' && <BranchFilter value={branchId} onChange={setBranchId} />}
+                {canWrite && (
+                    <Button onClick={() => setModal({ type: 'form' })} className="w-full gap-2 sm:w-auto">
+                        <Plus size={16} aria-hidden="true" /> Nueva orden
+                    </Button>
+                )}
+            </PageBanner>
 
-            <div role="tablist" className="flex gap-2">
-                <Button role="tab" aria-selected={tab === 'orders'} variant={tab === 'orders' ? 'primary' : 'secondary'} size="sm" onClick={() => setTab('orders')}>Órdenes</Button>
-                {canWrite && <Button role="tab" aria-selected={tab === 'suggestions'} variant={tab === 'suggestions' ? 'primary' : 'secondary'} size="sm" onClick={() => setTab('suggestions')}>Sugerencias</Button>}
-            </div>
+            {canWrite && (
+                <div role="group" aria-label="Secciones de compras" className="flex flex-wrap gap-2">
+                    <Button aria-pressed={tab === 'orders'} variant={tab === 'orders' ? 'primary' : 'secondary'} onClick={() => setTab('orders')}>Órdenes</Button>
+                    <Button aria-pressed={tab === 'suggestions'} variant={tab === 'suggestions' ? 'primary' : 'secondary'} onClick={() => setTab('suggestions')}>Sugerencias</Button>
+                </div>
+            )}
 
             {tab === 'orders' && (
                 <>
-                    <div className="flex flex-wrap gap-3">
-                        <Select aria-label="Filtrar por estado" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-                            <option value="">Todos los estados</option>
-                            {Object.entries(STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
-                        </Select>
-                        <Select aria-label="Filtrar por suplidor" value={supplierFilter} onChange={(e) => setSupplierFilter(e.target.value)}>
-                            <option value="">Todos los suplidores</option>
-                            {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                        </Select>
-                    </div>
-                    {!loading && !orders.length ? (
-                        <EmptyState icon={ShoppingBag} title="Sin órdenes de compra" description="Crea una orden o revisa las sugerencias de reposición." />
-                    ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-sm">
-                                <thead><tr className="text-left text-ink-muted"><th className="py-2">Número</th><th>Suplidor</th><th>Llega a</th><th>Estado</th><th>Líneas</th><th className="text-right">Total</th><th /></tr></thead>
+                    <FilterBar count={loading ? undefined : orders.length} noun={orders.length === 1 ? 'orden' : 'órdenes'} active={hasFilters} onClear={clearFilters}>
+                        <FilterField label="Estado">
+                            <select className="input-base" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                                <option value="">Todos los estados</option>
+                                {Object.entries(STATUS).map(([value, [label]]) => <option key={value} value={value}>{label}</option>)}
+                            </select>
+                        </FilterField>
+                        <FilterField label="Suplidor">
+                            <select className="input-base" value={supplierFilter} onChange={(e) => setSupplierFilter(e.target.value)}>
+                                <option value="">Todos los suplidores</option>
+                                {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                            </select>
+                        </FilterField>
+                    </FilterBar>
+
+                    <Card className="overflow-hidden">
+                        {loading ? <div className="p-6"><Spinner text="Cargando órdenes de compra" /></div> : !orders.length ? (
+                            <EmptyState icon={ShoppingBag}
+                                title={hasFilters ? 'No hay órdenes con esos filtros' : 'Sin órdenes de compra'}
+                                description={!hasFilters && canWrite ? 'Crea una orden o revisa las sugerencias de reposición.' : undefined}
+                                action={hasFilters ? <Button variant="secondary" onClick={clearFilters}>Limpiar filtros</Button> : undefined} />
+                        ) : (
+                            <Table scrollLabel="Órdenes de compra">
+                                <TableHeader>
+                                    <TableRow hover={false}>
+                                        <TableCell as="th" scope="col">Número</TableCell>
+                                        <TableCell as="th" scope="col">Suplidor</TableCell>
+                                        <TableCell as="th" scope="col" className="whitespace-nowrap">Llega a</TableCell>
+                                        <TableCell as="th" scope="col">Estado</TableCell>
+                                        <TableCell as="th" scope="col">Líneas</TableCell>
+                                        <TableCell as="th" scope="col" className="text-right">Total</TableCell>
+                                        <TableCell as="th" scope="col" className="text-right">Acciones</TableCell>
+                                    </TableRow>
+                                </TableHeader>
                                 <tbody>
                                     {orders.map((o) => {
                                         const [label, tone] = STATUS[o.status] || [o.status, 'neutral'];
                                         // la lista no trae lo facturado: el modal muestra lo pendiente y el servidor valida
                                         const openInvoice = o.status === 'parcial' || o.status === 'recibida';
                                         return (
-                                            <tr key={o.id} className="border-t border-line">
-                                                <td className="py-2 font-medium">{o.number}</td>
-                                                <td>{o.supplier?.name || supplierName[o.supplierId] || ''}</td>
-                                                <td>{o.warehouse?.name || ''}</td>
-                                                <td><Badge variant={tone}>{label}</Badge></td>
-                                                <td>{o.lineCount ?? o._count?.items ?? ''}</td>
-                                                <td className="text-right">{formatCurrency(Number(o.total))}</td>
-                                                <td className="py-1">
+                                            <TableRow key={o.id}>
+                                                <TableCell className="font-semibold whitespace-nowrap">{o.number}</TableCell>
+                                                <TableCell className="min-w-32">{o.supplier?.name || supplierName[o.supplierId] || '—'}</TableCell>
+                                                <TableCell>{o.warehouse?.name || '—'}</TableCell>
+                                                <TableCell><Badge variant={tone}>{label}</Badge></TableCell>
+                                                <TableCell>{o.lineCount ?? o._count?.items ?? '—'}</TableCell>
+                                                <TableCell className="text-right font-semibold whitespace-nowrap">{formatCurrency(Number(o.total))}</TableCell>
+                                                <TableCell className="whitespace-nowrap">
                                                     <div className="flex justify-end gap-1">
                                                         {canWrite && o.status === 'borrador' && <Button size="sm" variant="ghost" aria-label={`Editar ${o.number}`} onClick={() => openWithDetail('form', o)}><Pencil size={15} /></Button>}
                                                         {canWrite && o.status === 'borrador' && <Button size="sm" variant="ghost" aria-label={`Enviar ${o.number}`} onClick={() => send(o)}><Send size={15} /></Button>}
@@ -191,22 +225,22 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
                                                         {canInvoice && openInvoice && <Button size="sm" variant="ghost" aria-label={`Registrar factura de ${o.number}`} onClick={() => openWithDetail('invoice', o)}><Receipt size={15} /></Button>}
                                                         {canWrite && ['borrador', 'enviada'].includes(o.status) && <Button size="sm" variant="ghost" aria-label={`Cancelar ${o.number}`} onClick={() => cancel(o)}><XCircle size={15} /></Button>}
                                                     </div>
-                                                </td>
-                                            </tr>
+                                                </TableCell>
+                                            </TableRow>
                                         );
                                     })}
                                 </tbody>
-                            </table>
-                        </div>
-                    )}
+                            </Table>
+                        )}
+                    </Card>
                 </>
             )}
 
             {tab === 'suggestions' && canWrite && (
                 <div className="space-y-3">
-                    {!suggestions && <p className="text-sm text-ink-muted">Calculando sugerencias…</p>}
+                    {!suggestions && <Card className="p-6"><Spinner text="Calculando sugerencias" /></Card>}
                     {suggestions && !Object.keys(suggestions.bySupplier || {}).length && !suggestions.noSupplier?.length && !suggestions.reviewByHand?.length && (
-                        <EmptyState icon={ShoppingBag} title="Nada por reponer" description="Ningún producto está por debajo de su mínimo." />
+                        <Card><EmptyState icon={ShoppingBag} title="Nada por reponer" description="Ningún producto está por debajo de su mínimo." /></Card>
                     )}
                     {suggestions && Object.entries(suggestions.bySupplier || {}).map(([sid, lines]) => (
                         <SuggestionGroup key={sid} title={suggestions.suppliers?.[sid] || supplierName[sid] || 'Suplidor'} lines={lines} suppliers={suppliers}

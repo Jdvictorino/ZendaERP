@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import Modal from '../ui/Modal.jsx';
+import Card from '../ui/Card.jsx';
+import { Table, TableHeader, TableRow, TableCell } from '../ui/Table.jsx';
 import Button from '../ui/Button.jsx';
 import { roundQty } from '../../utils/units.js';
 import { CHARGE_KEYS, previewUnitCosts } from '../../utils/receiptCost.js';
@@ -48,22 +50,32 @@ const ReceiveModal = ({ isOpen, onClose, order, onSubmit }) => {
 
     return (
         <Modal isOpen={isOpen} onClose={onClose} title={`Recibir mercancía — ${order.number}`} size="lg">
-            <div className="p-6 space-y-4 overflow-y-auto">
+            <div className="space-y-5">
                 {order.warehouse?.name && <p className="text-sm text-ink-muted">Llega a: <strong>{order.warehouse.name}</strong></p>}
-                <table className="w-full text-sm">
-                    <thead><tr className="text-left text-ink-muted"><th>Producto</th><th>Pedido</th><th>Pendiente</th><th>Recibir</th><th>Costo unitario final</th></tr></thead>
-                    <tbody>
-                        {order.items.map((i, k) => (
-                            <tr key={i.id} className="border-t border-line">
-                                <td className="py-2">{i.product?.name}{i.packagingName ? ` — ${i.packagingName}` : ''}</td>
-                                <td>{i.quantity}</td>
-                                <td>{pending(i)}</td>
-                                <td><input aria-label={`Cantidad a recibir ${k + 1}`} type="number" min="0" step="any" className="input-base w-28" value={qty[i.id]} onChange={(e) => setQty({ ...qty, [i.id]: e.target.value })} /></td>
-                                <td data-testid={`rc-cost-${i.id}`} className="tabular-nums">{preview[i.id].toFixed(4)}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
+                <Card className="overflow-hidden">
+                    <Table scrollLabel="Productos por recibir">
+                        <TableHeader>
+                            <TableRow hover={false}>
+                                <TableCell as="th" scope="col">Producto</TableCell>
+                                <TableCell as="th" scope="col">Pedido</TableCell>
+                                <TableCell as="th" scope="col">Pendiente</TableCell>
+                                <TableCell as="th" scope="col">Recibir</TableCell>
+                                <TableCell as="th" scope="col">Costo unitario final</TableCell>
+                            </TableRow>
+                        </TableHeader>
+                        <tbody>
+                            {order.items.map((i, k) => (
+                                <TableRow key={i.id}>
+                                    <TableCell className="min-w-28">{i.product?.name}{i.packagingName ? ` — ${i.packagingName}` : ''}</TableCell>
+                                    <TableCell>{i.quantity}</TableCell>
+                                    <TableCell>{pending(i)}</TableCell>
+                                    <TableCell><input aria-label={`Cantidad a recibir ${k + 1}`} type="number" min="0" step="any" className="input-base w-28" value={qty[i.id]} onChange={(e) => setQty({ ...qty, [i.id]: e.target.value })} /></TableCell>
+                                    <TableCell data-testid={`rc-cost-${i.id}`} className="tabular-nums">{preview[i.id].toFixed(4)}</TableCell>
+                                </TableRow>
+                            ))}
+                        </tbody>
+                    </Table>
+                </Card>
                 {order.items.map((i, k) => tracked(i) && baseTotal(i) > 0 && (
                     <fieldset key={i.id} className="rounded-lg border border-line p-3 space-y-2">
                         <legend className="px-1 text-sm font-medium text-ink-soft">Lotes de {i.product?.name}</legend>
@@ -90,7 +102,7 @@ const ReceiveModal = ({ isOpen, onClose, order, onSubmit }) => {
                 ))}
                 <details className="group">
                     <summary className="text-sm font-medium text-ink-soft cursor-pointer select-none">Gastos de importación</summary>
-                    <div className="mt-2 grid grid-cols-2 gap-3">
+                    <div className="mt-2 grid max-w-sm grid-cols-2 gap-3">
                         {CHARGE_KEYS.map((k) => (
                             <div key={k}>
                                 <label htmlFor={`rc-${k}`} className="block text-sm text-ink-soft mb-1">{CHARGE_FIELDS[k]}</label>
@@ -105,7 +117,7 @@ const ReceiveModal = ({ isOpen, onClose, order, onSubmit }) => {
                     <label htmlFor="rc-notes" className="block text-sm font-medium text-ink-soft mb-1">Notas</label>
                     <textarea id="rc-notes" rows={2} className="input-base" value={notes} onChange={(e) => setNotes(e.target.value)} />
                 </div>
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
                     <Button variant="secondary" onClick={onClose}>Cancelar</Button>
                     <Button onClick={submit} disabled={saving || !!lotProblem}>{saving ? 'Registrando…' : 'Registrar recepción'}</Button>
                 </div>

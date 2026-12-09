@@ -1,0 +1,1 @@
+ALTER TABLE "products" ADD COLUMN "iscIncluded" BOOLEAN NOT NULL DEFAULT false;

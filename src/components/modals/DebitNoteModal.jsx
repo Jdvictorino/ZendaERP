@@ -30,11 +30,12 @@ const DebitNoteModal = ({ invoice, onClose, onSuccess, companyProfile, customers
             const customerDetails = (customers || []).find(c => c.id === invoice.customerId);
             const debitNoteData = {
                 ...debitNote,
+                originalInvoice: invoice,
                 debitNoteNumber: debitNote.id,
                 originalInvoiceNumber: invoice.invoiceNumber || invoice.orderNumber,
                 originalNcf: invoice.ncfNumber,
                 customerName: invoice.customerName,
-                date: new Date()
+                date: debitNote.createdAt || new Date()
             };
             generatePDF(debitNoteData, 'debit-note', companyProfile, customerDetails, invoice.emitterInfo, 'view');
         });

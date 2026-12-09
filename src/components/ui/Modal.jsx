@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useFocusTrap } from '../../hooks/useFocusTrap.js';
@@ -16,12 +16,15 @@ export default function Modal({
   showClose = true,
   closeOnBackdrop = true,
   closeOnEscape = true,
-  className = ''
+  className = '',
+  initialFocusRef
 }) {
   const modalRef = useRef(null);
+  const titleId = useId();
+  const subtitleId = useId();
   
   // Focus trap para accesibilidad
-  useFocusTrap(modalRef, isOpen);
+  useFocusTrap(modalRef, isOpen, initialFocusRef);
 
   // Bloquear scroll del body cuando el modal está abierto
   useEffect(() => {
@@ -72,8 +75,8 @@ export default function Modal({
         ref={modalRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={title ? "modal-title" : undefined}
-        aria-describedby={subtitle ? "modal-subtitle" : undefined}
+        aria-labelledby={title ? titleId : undefined}
+        aria-describedby={subtitle ? subtitleId : undefined}
         className={`bg-surface rounded-t-3xl sm:rounded-3xl shadow-2xl w-full ${sizes[size]} max-h-[95vh] sm:max-h-[90vh] overflow-hidden flex flex-col animate-slideUp border border-white/20 dark:border-gray-800 ${className}`}
       >
         {/* Mobile Handle */}
@@ -87,7 +90,7 @@ export default function Modal({
             <div className="flex-1">
               {title && (
                 <h2 
-                  id="modal-title" 
+                  id={titleId}
                   className="text-2xl font-bold text-ink dark:text-gray-100 tracking-tight"
                 >
                   {title}
@@ -95,7 +98,7 @@ export default function Modal({
               )}
               {subtitle && (
                 <p 
-                  id="modal-subtitle" 
+                  id={subtitleId}
                   className="mt-1 text-sm font-medium text-ink-muted dark:text-gray-400"
                 >
                   {subtitle}

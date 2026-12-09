@@ -50,7 +50,7 @@ export default function RegistrationFlow({ onCancel, onFinalize, isProcessing = 
   return (
     <div className="fixed inset-0 flex bg-surface-muted z-50">
       {/* ─── Left panel ─── */}
-      <aside className="hidden lg:flex flex-col justify-between w-80 xl:w-96 flex-shrink-0 bg-gradient-to-b from-brand-700 to-brand-900 text-white p-10">
+      <aside className="hidden lg:flex flex-col justify-between w-72 xl:w-80 flex-shrink-0 border-r border-white/10 bg-night-950 text-white p-8">
         <div>
           {/* Logo */}
             <div className="flex items-center gap-3 text-2xl font-bold mb-12">
@@ -92,7 +92,7 @@ export default function RegistrationFlow({ onCancel, onFinalize, isProcessing = 
       </aside>
 
       {/* ─── Right panel ─── */}
-      <main className="flex-1 flex flex-col overflow-hidden">
+      <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {/* Top bar */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-line bg-surface">
           <div className="flex items-center gap-2 lg:hidden text-brand-700 font-bold whitespace-nowrap">
@@ -113,8 +113,8 @@ export default function RegistrationFlow({ onCancel, onFinalize, isProcessing = 
         </div>
 
         {/* Form content */}
-        <div className="flex-1 overflow-y-auto px-6 py-8 md:px-12 md:py-10">
-          <div className="max-w-4xl">
+        <div className="flex-1 overflow-y-auto px-4 py-6 md:px-10 md:py-10">
+          <div className="mx-auto max-w-4xl">
           {step === 1 && (
             <StepAdminForm key="step1" initialData={adminData} companyName={companyData.name || ''}
               onNext={handleAdminNext} animClass={animClass} />
@@ -133,8 +133,8 @@ export default function RegistrationFlow({ onCancel, onFinalize, isProcessing = 
         </div>
 
         {/* Footer */}
-        <footer className="px-6 py-4 md:px-12 border-t border-line bg-surface">
-          <div className="max-w-4xl flex items-center justify-between gap-4">
+        <footer className="px-4 py-4 md:px-10 border-t border-line bg-surface pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <div className="mx-auto max-w-4xl flex items-center justify-between gap-4">
           {step > 1 ? (
             <button type="button" onClick={() => goTo(step - 1)} disabled={isProcessing}
               className="flex items-center gap-2 text-sm font-medium text-ink-soft hover:text-gray-900 disabled:opacity-40 transition-colors">

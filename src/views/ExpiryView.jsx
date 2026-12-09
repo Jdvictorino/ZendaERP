@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useCallback, useEffect, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -55,13 +56,10 @@ export default function ExpiryView({ currentUserProfile }) {
 
     return (
         <div className="space-y-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <h2 className="page-title">Vencimientos</h2>
-                    <p className="page-subtitle">Lotes con existencia, del que vence primero al que vence después.</p>
-                </div>
+            <PageBanner title="Vencimientos" subtitle="Lotes con existencia, del que vence primero al que vence después."
+            >
                 <BranchFilter value={branchId} onChange={setBranchId} user={currentUserProfile} />
-            </div>
+            </PageBanner>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar lotes">
                 {FILTERS.map(([id, label]) => (
                     <Button key={id} size="sm" variant={status === id ? 'primary' : 'secondary'} aria-pressed={status === id} className="min-h-[44px]" onClick={() => setStatus(id)}>{label}</Button>

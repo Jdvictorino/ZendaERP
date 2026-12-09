@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowLeft, X } from 'lucide-react';
+import { FormPageHeader } from '../ui/PageBanner.jsx';
+import React, { useState, useEffect, useId } from 'react';
 import Button from '../ui/Button.jsx';
 import toast from 'react-hot-toast';
 import { createCoupon, updateCoupon } from '../../utils/offers.js';
@@ -20,6 +20,7 @@ const emptyModel = {
 };
 
 const CouponModal = ({ show, onClose, editing = null, fullPage = false }) => {
+  const formId = useId();
   const [form, setForm] = useState(emptyModel);
   const [saving, setSaving] = useState(false);
   const [products, setProducts] = useState([]);
@@ -103,42 +104,32 @@ const CouponModal = ({ show, onClose, editing = null, fullPage = false }) => {
 
   return (
     <div className={fullPage ? 'w-full' : 'fixed inset-0 modal-backdrop flex items-center justify-center z-50 p-4'}>
-      <div className={fullPage ? 'modal-panel p-6 w-full' : 'modal-panel p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto'}>
-        <div className="flex justify-between items-center mb-4">
-          <div className="flex items-center gap-2">
-            {fullPage && (
-              <button type="button" onClick={() => onClose(false)} className="modal-close" aria-label="Salir">
-                <ArrowLeft size={22} strokeWidth={2.5} />
-              </button>
-            )}
-            <h3 className="text-lg font-semibold">{editing ? 'Editar Cupón' : 'Nuevo Cupón'}</h3>
-          </div>
-          {!fullPage && <button  onClick={onClose} aria-label="Cerrar" className="modal-close"><X size={18} /></button>}
-        </div>
+      <div className={fullPage ? 'modal-panel w-full p-4 sm:p-6' : 'modal-panel w-full max-w-2xl max-h-[90vh] overflow-y-auto p-4 sm:p-6'}>
+        <FormPageHeader fullPage={fullPage} title={editing ? 'Editar Cupón' : 'Nuevo Cupón'} onClose={onClose} onBack={() => onClose(false)} />
 
-        <form onSubmit={handleSave} className="space-y-3">
+        <form onSubmit={handleSave} className="space-y-4">
           <div>
-            <label className="block text-sm text-ink-soft">Código</label>
-            <input name="code" value={form.code} onChange={handleChange} className="input-base" placeholder="EJ: PROMO10" required />
+            <label htmlFor={formId + '-code'} className="mb-1 block text-sm text-ink-soft">Código</label>
+            <input id={formId + '-code'} name="code" value={form.code} onChange={handleChange} className="input-base max-w-60" placeholder="EJ: PROMO10" required />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm text-ink-soft">Tipo</label>
-              <select name="type" value={form.type} onChange={handleChange} className="input-base">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-0 max-w-full">
+              <label htmlFor={formId + '-type'} className="mb-1 block text-sm text-ink-soft">Tipo</label>
+              <select id={formId + '-type'} name="type" value={form.type} onChange={handleChange} className="input-base w-44">
                 <option value="percentage">Porcentaje</option>
                 <option value="fixed">Importe fijo</option>
               </select>
             </div>
-            <div>
-              <label className="block text-sm text-ink-soft">Valor</label>
-              <input name="value" type="number" value={form.value} onChange={handleChange} className="input-base" min="0" step="0.01" />
+            <div className="min-w-0 max-w-full">
+              <label htmlFor={formId + '-value'} className="mb-1 block text-sm text-ink-soft">Valor</label>
+              <input id={formId + '-value'} name="value" type="number" value={form.value} onChange={handleChange} className="input-base w-28" min="0" step="0.01" />
             </div>
           </div>
 
           <div>
-            <label className="block text-sm text-ink-soft">Aplica a</label>
-            <select name="appliesTo" value={form.appliesTo} onChange={handleChange} className="input-base">
+            <label htmlFor={formId + '-appliesTo'} className="mb-1 block text-sm text-ink-soft">Aplica a</label>
+            <select id={formId + '-appliesTo'} name="appliesTo" value={form.appliesTo} onChange={handleChange} className="input-base max-w-64">
               <option value="all">Todo el carrito</option>
               <option value="product">Productos específicos</option>
               <option value="category">Categorías específicas</option>
@@ -147,52 +138,52 @@ const CouponModal = ({ show, onClose, editing = null, fullPage = false }) => {
           </div>
 
           <div>
-            <label className="block text-sm text-ink-soft">Productos (selección múltiple)</label>
+            <label htmlFor={formId + '-productIds'} className="mb-1 block text-sm text-ink-soft">Productos (selección múltiple)</label>
             {products && products.length > 0 ? (
-              <select name="productIds" multiple value={form.productIds} onChange={handleChange} className="input-base h-32">
+              <select id={formId + '-productIds'} name="productIds" multiple value={form.productIds} onChange={handleChange} className="input-base h-32 max-w-md">
                 {products.map(p => (
                   <option key={p.id} value={p.id}>{p.name || p.sku || p.code || p.id}</option>
                 ))}
               </select>
             ) : (
-              <input name="productIds" value={Array.isArray(form.productIds) ? form.productIds.join(',') : form.productIds} onChange={handleChange} className="input-base" />
+              <input id={formId + '-productIds'} name="productIds" value={Array.isArray(form.productIds) ? form.productIds.join(',') : form.productIds} onChange={handleChange} className="input-base max-w-md" />
             )}
             <p className="text-xs text-ink-muted mt-1">También puedes pegar IDs separados por comas si lo prefieres.</p>
           </div>
 
           <div>
-            <label className="block text-sm text-ink-soft">Categorías (selección múltiple)</label>
+            <label htmlFor={formId + '-categoryIds'} className="mb-1 block text-sm text-ink-soft">Categorías (selección múltiple)</label>
             {categories && categories.length > 0 ? (
-              <select name="categoryIds" multiple value={form.categoryIds} onChange={handleChange} className="input-base h-32">
+              <select id={formId + '-categoryIds'} name="categoryIds" multiple value={form.categoryIds} onChange={handleChange} className="input-base h-32 max-w-md">
                 {categories.map(c => (
                   <option key={c.id} value={c.id}>{c.name || c.id}</option>
                 ))}
               </select>
             ) : (
-              <input name="categoryIds" value={Array.isArray(form.categoryIds) ? form.categoryIds.join(',') : form.categoryIds} onChange={handleChange} className="input-base" />
+              <input id={formId + '-categoryIds'} name="categoryIds" value={Array.isArray(form.categoryIds) ? form.categoryIds.join(',') : form.categoryIds} onChange={handleChange} className="input-base max-w-md" />
             )}
             <p className="text-xs text-ink-muted mt-1">También puedes pegar IDs separados por comas si lo prefieres.</p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm text-ink-soft">Inicio</label>
-              <input name="startAt" value={form.startAt} onChange={handleChange} type="datetime-local" className="input-base" />
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-0 max-w-full">
+              <label htmlFor={formId + '-startAt'} className="mb-1 block text-sm text-ink-soft">Inicio</label>
+              <input id={formId + '-startAt'} name="startAt" value={form.startAt} onChange={handleChange} type="datetime-local" className="input-base w-60" />
             </div>
-            <div>
-              <label className="block text-sm text-ink-soft">Fin</label>
-              <input name="endAt" value={form.endAt} onChange={handleChange} type="datetime-local" className="input-base" />
+            <div className="min-w-0 max-w-full">
+              <label htmlFor={formId + '-endAt'} className="mb-1 block text-sm text-ink-soft">Fin</label>
+              <input id={formId + '-endAt'} name="endAt" value={form.endAt} onChange={handleChange} type="datetime-local" className="input-base w-60" />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm text-ink-soft">Límite de usos (total)</label>
-              <input name="usageLimit" value={form.usageLimit} onChange={handleChange} type="number" className="input-base" />
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-0 max-w-full">
+              <label htmlFor={formId + '-usageLimit'} className="mb-1 block text-sm text-ink-soft">Límite de usos (total)</label>
+              <input id={formId + '-usageLimit'} name="usageLimit" value={form.usageLimit} onChange={handleChange} type="number" className="input-base w-32" />
             </div>
-            <div>
-              <label className="block text-sm text-ink-soft">Límite por usuario</label>
-              <input name="perUserLimit" value={form.perUserLimit} onChange={handleChange} type="number" className="input-base" />
+            <div className="min-w-0 max-w-full">
+              <label htmlFor={formId + '-perUserLimit'} className="mb-1 block text-sm text-ink-soft">Límite por usuario</label>
+              <input id={formId + '-perUserLimit'} name="perUserLimit" value={form.perUserLimit} onChange={handleChange} type="number" className="input-base w-32" />
             </div>
           </div>
 
@@ -204,8 +195,8 @@ const CouponModal = ({ show, onClose, editing = null, fullPage = false }) => {
           </div>
 
           <div className="flex justify-end gap-2 pt-4">
-            <Button variant="secondary" onClick={onClose}>Cancelar</Button>
-            <Button type="submit" onClick={handleSave} disabled={saving}>{saving ? 'Guardando...' : 'Guardar'}</Button>
+            <Button type="button" variant="secondary" onClick={() => onClose(false)}>Cancelar</Button>
+            <Button type="submit" disabled={saving}>{saving ? 'Guardando...' : 'Guardar'}</Button>
           </div>
         </form>
       </div>

@@ -18,7 +18,7 @@ const sizes = {
 export default function Button({ variant = 'primary', size = 'md', className = '', children, ...props }) {
   const cls = `${base} ${variants[variant] || variants.primary} ${sizes[size] || sizes.md} ${className}`;
   return (
-    <button className={cls} {...props}>
+    <button className={`ui-button ${cls}`} {...props}>
       {children}
     </button>
   );

@@ -59,7 +59,7 @@ const PrinterTab = ({ profile, canEdit, onSaved, setDirty }) => {
                     <p className="text-sm text-slate-500 dark:text-slate-400">Configura la impresión térmica de los tickets de venta.</p>
                 </div>
 
-                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                <div className="form-columns gap-6">
                     <div>
                         <label className="block text-slate-700 text-sm font-medium mb-1 dark:text-slate-300">Modo de impresión</label>
                         <select aria-label="Modo de impresión"
@@ -68,8 +68,8 @@ const PrinterTab = ({ profile, canEdit, onSaved, setDirty }) => {
                             onChange={(e) => isMasterUser && setPrinting({ ...printing, mode: e.target.value })}
                             disabled={!isMasterUser}
                         >
-                            <option value="html">HTML (estándar del navegador)</option>
-                            <option value="escpos">ESC/POS (impresión térmica directa)</option>
+                            <option value="html">HTML (navegador)</option>
+                            <option value="escpos">ESC/POS (térmica directa)</option>
                         </select>
                     </div>
 

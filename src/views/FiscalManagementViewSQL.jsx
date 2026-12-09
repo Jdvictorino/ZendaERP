@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 // Versión migrada a PostgreSQL - FiscalManagementView
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -194,11 +195,8 @@ const FiscalManagementViewSQL = ({ companyProfile = {}, onProfileUpdate }) => {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <h2 className="page-title">Gestión Fiscal</h2>
-                    <p className="page-subtitle">Genera reportes DGII y monitorea documentos fiscales electrónicos (e-CF).</p>
-                </div>
+            <PageBanner title="Gestión Fiscal" subtitle="Genera reportes DGII y monitorea documentos fiscales electrónicos (e-CF)."
+            >
                 <div className="flex gap-2 rounded-lg bg-slate-100 p-1 dark:bg-slate-800 flex-wrap">
                     <button
                         type="button"
@@ -216,7 +214,7 @@ const FiscalManagementViewSQL = ({ companyProfile = {}, onProfileUpdate }) => {
                         className={`rounded-md px-3 py-1 text-sm font-medium flex items-center gap-1 ${activeTab === 'ecf-documentos' ? 'bg-surface shadow-sm dark:bg-slate-700' : 'text-ink-soft dark:text-slate-400'}`}
                     ><FileText size={14} />Documentos</button>
                 </div>
-            </div>
+            </PageBanner>
 
             {activeTab === 'reportes' && (
                 <>

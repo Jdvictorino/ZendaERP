@@ -193,9 +193,10 @@ const productSchemaBase = z.object({
   initialLot: z.object({ code: z.any(), expiresAt: z.any() }).optional().nullable(),
   components: z.array(z.object({ componentId: z.string().uuid(), quantity: z.coerce.number() })).optional(),
   categoryPrices: z.array(categoryPriceSchema).optional(),
-  taxRate: z.preprocess(toNumber, z.number().min(0).max(100).default(18)),
-  taxStatus: z.string().optional(), // Frontend envía taxStatus
-  isTaxable: z.preprocess((val) => val === true || val === 'true', z.boolean().default(true)),
+  taxRate: z.preprocess(value => value === '' || value == null ? undefined : value, z.coerce.number().min(0).max(100).optional()),
+  taxStatus: z.string().optional(), // compatibilidad con clientes e importaciones anteriores
+  isTaxable: z.union([z.boolean(), z.enum(['true', 'false']).transform(value => value === 'true')]).optional(),
+  iscIncluded: z.boolean().optional(),
   status: z.enum(['active', 'inactive']).default('active'),
   imageUrl: z.preprocess(emptyToNull, z.string().optional().nullable())
 });
@@ -224,6 +225,24 @@ export const dropStockForKit = (existing, data) => {
   return rest;
 };
 
+function productItbis({ taxRate, taxStatus, isTaxable }, create) {
+  const status = taxStatus?.trim().toLowerCase();
+  if (status) {
+    if (status.startsWith('exent')) taxRate = 0;
+    else if (status === 'gravado') taxRate = 18;
+    else {
+      const match = /^(?:gravado\s*\(|itbis\s*)?(0|16|18)\s*%?\)?$/.exec(status);
+      taxRate = match ? Number(match[1]) : NaN;
+    }
+  } else if (isTaxable === false) taxRate = 0;
+  else if (create && taxRate == null) taxRate = 18;
+  if (taxRate == null) return {};
+  if (![0, 16, 18].includes(taxRate)) {
+    throw Object.assign(new Error('Impuesto inválido: indica ITBIS 18%, ITBIS 16% o Exento.'), { status: 400 });
+  }
+  return { taxRate, isTaxable: taxRate > 0 };
+}
+
 export const transformProductData = (data, create = false) => {
   const result = { ...data };
   
@@ -241,21 +260,16 @@ export const transformProductData = (data, create = false) => {
   if (create) result.minStock = result.minStock ?? 0;
   delete result.stockThreshold;
   
-  // taxRate: derivar de taxStatus si viene del frontend
-  if (result.taxStatus) {
-    result.isTaxable = result.taxStatus.includes('18');
-    result.taxRate = result.taxStatus.includes('18') ? 18 : 0;
-    delete result.taxStatus;
-  }
-  
-  return result;
+  const itbis = productItbis(result, create);
+  delete result.taxStatus;
+  return { ...result, ...itbis };
 };
 
 // Schema completo para crear productos
 const productSchema = productSchemaBase.transform((d) => transformProductData(d, true));
 
 // Schema parcial para actualizar productos (partial ANTES de transform)
-const updateProductSchema = productSchemaBase.partial().transform(transformProductData);
+const updateProductSchema = productSchemaBase.partial().transform((data) => transformProductData(data));
 
 // Helper para mapear campos del modelo a lo que espera el frontend
 const mapProductForFrontend = (product) => {
@@ -265,7 +279,7 @@ const mapProductForFrontend = (product) => {
     // Agregar aliases que el frontend espera
     purchasePrice: product.costPrice,
     stockThreshold: product.minStock,
-    taxStatus: product.isTaxable ? 'Gravado (18%)' : 'Exento (0%)',
+    taxStatus: product.isTaxable ? 'Gravado (' + Number(product.taxRate) + '%)' : 'Exento (0%)',
   };
 };
 
@@ -677,9 +691,9 @@ const bulkProductSchema = z.object({
   stock: z.number().int().default(0),
   stockThreshold: z.number().int().optional().default(5),
   minStock: z.number().int().optional().default(0),
-  taxStatus: z.string().optional().default('Gravado (18%)'),
-  taxRate: z.number().min(0).max(100).optional().default(18),
-  isTaxable: z.boolean().optional().default(true),
+  taxStatus: z.string().optional(),
+  taxRate: z.number().min(0).max(100).optional(),
+  isTaxable: z.boolean().optional(),
   status: z.enum(['active', 'inactive']).default('active')
 });
 
@@ -770,14 +784,6 @@ router.post('/bulk-import', authorize(...rolesFor('import-products')), async (re
         }
         existingSkus.add(sku);
 
-        // Determinar taxRate desde taxStatus
-        let taxRate = validated.taxRate;
-        if (validated.taxStatus) {
-          if (validated.taxStatus.includes('18')) taxRate = 18;
-          else if (validated.taxStatus.includes('16')) taxRate = 16;
-          else if (validated.taxStatus.toLowerCase().includes('exento')) taxRate = 0;
-        }
-
         validProducts.push({
           name: validated.name,
           description: validated.description || '',
@@ -791,8 +797,7 @@ router.post('/bulk-import', authorize(...rolesFor('import-products')), async (re
           stock: 0,
           initialStock: validated.stock,
           minStock: validated.minStock,
-          taxRate: taxRate,
-          isTaxable: taxRate > 0,
+          ...productItbis(validated, true),
           status: 'active',
           companyId: req.companyId
         });

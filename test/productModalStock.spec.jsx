@@ -21,6 +21,18 @@ const save = async (product, edit) => {
     return onSave.mock.calls[0][0];
 };
 
+describe('ProductModal: impuestos', () => {
+    it('conserva 16% al editar y permite marcar el ISC incluido sin cambiar el ITBIS', async () => {
+        const onSave = vi.fn();
+        render(<ProductModal product={{ id: 'cafe', name: 'Café', taxRate: '16', isTaxable: true, salePrice: 100, variants: [{ id: 'v1' }] }}
+            onClose={() => {}} onSave={onSave} suppliers={[]} categories={[]} />);
+        expect(screen.getByLabelText('ITBIS').value).toBe('16');
+        fireEvent.click(screen.getByLabelText('ISC incluido en el costo'));
+        fireEvent.click(screen.getByText('Guardar'));
+        await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ taxRate: 16, iscIncluded: true })));
+    });
+});
+
 describe('ProductModal: existencia', () => {
     it('editar nunca manda stock', async () => {
         const sent = await save(existing, () => fireEvent.change(document.querySelector('input[name="name"]'), { target: { name: 'name', value: 'Pan nuevo' } }));

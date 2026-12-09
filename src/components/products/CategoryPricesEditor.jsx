@@ -14,13 +14,17 @@ const CategoryPricesEditor = ({ value = [], onChange, categories = [], packaging
     const hasUnsaved = packagings.some((p) => !p.id);
 
     return (
-        <div className="space-y-3">
+        <div className="space-y-4">
+            <Button type="button" variant="secondary" size="sm"
+                onClick={() => onChange([...value, { category: categories[0] ?? '', packagingId: null, minQuantity: 1, price: '' }])}>
+                <Plus size={16} /> Agregar precio
+            </Button>
             {value.map((row, i) => {
                 const n = i + 1;
                 const incomplete = !isCompletePriceRow(row, packagings);
                 return (
-                    <div key={row.id ?? `new-${i}`} className={`p-3 border rounded-lg bg-surface-muted space-y-2 ${incomplete ? 'border-red-400' : 'border-line'}`}>
-                        <div className="grid grid-cols-2 gap-2">
+                    <div key={row.id ?? `new-${i}`} className={`p-4 border rounded-lg bg-surface-muted space-y-3 ${incomplete ? 'border-red-400' : 'border-line'}`}>
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-3">
                             <div>
                                 <label htmlFor={`cp-cat-${i}`} className="block text-sm text-ink-soft mb-1">Categoría</label>
                                 <select id={`cp-cat-${i}`} aria-label={`Categoría ${n}`} className="input-base" value={row.category}
@@ -58,10 +62,6 @@ const CategoryPricesEditor = ({ value = [], onChange, categories = [], packaging
                 );
             })}
             {hasUnsaved && <p className="text-xs text-ink-muted">Guarda el producto para usar un empaque nuevo</p>}
-            <Button type="button" variant="secondary" size="sm"
-                onClick={() => onChange([...value, { category: categories[0] ?? '', packagingId: null, minQuantity: 1, price: '' }])}>
-                <Plus size={16} /> Agregar precio
-            </Button>
         </div>
     );
 };

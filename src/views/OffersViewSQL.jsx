@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * Vista de Ofertas y Cupones - Versión SQL
  * Migrada de Firebase a PostgreSQL API
@@ -76,24 +77,27 @@ const OffersViewSQL = ({ companyProfile }) => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center gap-4 mb-2">
-        <div className="flex items-center gap-3">
-          <div>
-            <h2 className="page-title">
-              Ofertas y Cupones
-            </h2>
-            <p className="page-subtitle">
-              Administra los descuentos y promociones de la tienda
-            </p>
+      <PageBanner className="mb-2"
+          heading={(
+              <>
+                  <div>
+                    <h2 className="page-title">
+                      Ofertas y Cupones
+                    </h2>
+                    <p className="page-subtitle">
+                      Administra los descuentos y promociones de la tienda
+                    </p>
+                  </div>
+              </>
+          )}
+      >
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <Button onClick={handleCreate} className="w-full sm:w-auto justify-center shadow-lg shadow-brand-500/20">
+              <PlusCircle size={16} className="mr-2"/>
+              Nuevo Cupón
+            </Button>
           </div>
-        </div>
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Button onClick={handleCreate} className="w-full sm:w-auto justify-center shadow-lg shadow-brand-500/20">
-            <PlusCircle size={16} className="mr-2"/>
-            Nuevo Cupón
-          </Button>
-        </div>
-      </div>
+      </PageBanner>
 
       <Card>
         <CardBody className="p-0">

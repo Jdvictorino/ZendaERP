@@ -1,3 +1,5 @@
+import Button from '../components/ui/Button.jsx';
+import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * Vista del Dashboard - Versión SQL
  * Migrada de Firebase a PostgreSQL API
@@ -186,14 +188,30 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
     }
 
     return (
-        <div>
-            <div className="flex justify-between items-start mb-8">
-                <div>
-                    <h2 className="page-title">Dashboard</h2>
-                    <p className="page-subtitle">Un resumen de la actividad reciente de tu negocio.</p>
-                </div>
+        <div className="dashboard-workspace">
+            <PageBanner
+                heading={(
+                    <>
+                        <h2 className="page-title">Dashboard</h2>
+                        <p className="mt-1 text-sm text-ink-muted">
+                            {new Date().toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Santo_Domingo' })}
+                        </p>
+                    </>
+                )}
+            >
                 <BranchFilter value={branchId} onChange={setBranchId} />
-            </div>
+                <div role="group" className="flex flex-wrap gap-2" aria-label="Acciones rápidas">
+                    <Button type="button" onClick={() => setView('orders')} className="gap-2">
+                        <ShoppingCart size={17} aria-hidden="true" /> Nueva venta
+                    </Button>
+                    {!limited && <Button type="button" variant="secondary" onClick={() => setView('finance-expenses')} className="gap-2">
+                        <CreditCard size={17} aria-hidden="true" /> Gastos
+                    </Button>}
+                    <Button type="button" variant="secondary" onClick={() => setView('finance-sales-reports')} className="gap-2">
+                        <BarChartIcon size={17} aria-hidden="true" /> Reporte de ventas
+                    </Button>
+                </div>
+            </PageBanner>
             {expiry && (expiry.expired > 0 || expiry.expiringSoon > 0) && (
                 <div role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800 dark:border-warning-900 dark:bg-warning-950/40 dark:text-warning-300">
                     <AlertTriangle size={16} aria-hidden="true" />
@@ -201,135 +219,77 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
                     <button type="button" onClick={() => setView('expiry')} className="ml-auto min-h-[44px] font-semibold underline">Ver vencimientos</button>
                 </div>
             )}
-            <div className="kpi-grid">
+            <div className="dashboard-key-metrics kpi-grid" aria-label="Resumen financiero">
+                <StatCard
+                    title="Ventas hoy"
+                    className="dashboard-primary-metric"
+                    value={formatCurrency(todayRevenue, currency)}
+                    icon={Sun}
+                    tone="warning"
+                />
                 <StatCard 
-                    title="Ingresos Brutos" 
+                    title="Ingresos brutos"
                     value={formatCurrency(totalRevenue, currency)} 
                     icon={DollarSign}
                     tone="brand"
                 />
                 {!limited && <StatCard 
-                    title="Gastos y Reembolsos" 
+                    title="Gastos y reembolsos"
                     value={formatCurrency(totalExpenses + totalRefunds, currency)} 
                     icon={CreditCard}
                     tone="danger"
                 />}
                 {!limited && <StatCard 
-                    title="Ganancia Neta" 
+                    title="Ganancia neta"
                     value={formatCurrency(netProfit, currency)} 
                     icon={TrendingUp}
                     tone={netProfit >= 0 ? "success" : "danger"}
                 />}
                 <StatCard 
-                    title="Ticket Promedio" 
+                    title="Ticket promedio"
                     value={formatCurrency(averageTicket, currency)} 
                     icon={Target}
                     tone="brand"
                 />
             </div>
 
-            <div className="kpi-grid mt-4">
-                <StatCard 
-                    title="Ventas Hoy" 
-                    value={formatCurrency(todayRevenue, currency)} 
-                    icon={Sun}
-                    tone="warning"
-                />
-                <StatCard 
-                    title="Ventas 7 días" 
-                    value={formatCurrency(weeklyRevenue, currency)} 
-                    icon={CalendarDays}
-                    tone="info"
-                />
-                <StatCard 
-                    title="Pedidos Activos" 
-                    value={pendingOrders} 
-                    icon={ShoppingCart}
-                    tone="info"
-                    onClick={() => setView('invoices')}
-                />
-                <StatCard 
-                    title="Productos con Bajo Stock" 
-                    value={lowStockCount} 
-                    icon={AlertTriangle}
-                    tone="warning"
-                    onClick={() => setView('products')}
-                />
-                <StatCard 
-                    title="Clientes Nuevos (30 días)" 
-                    value={newCustomers30} 
-                    icon={UserPlus}
-                    tone="success"
-                    onClick={() => setView('customers')}
-                />
-                <div className="card p-6">
-                    <h3 className="font-bold text-sm mb-4 text-ink dark:text-gray-100 flex items-center gap-2">
-                        <TrendingUp size={18} className="text-brand-600" />
-                        Acciones Rápidas
-                    </h3>
-                    <div className="grid grid-cols-3 gap-3">
-                        <button 
-                            onClick={() => setView('orders')} 
-                            className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-brand-50 dark:bg-brand-900/20 text-brand-700 dark:text-brand-400 active:scale-90 transition-all"
-                        >
-                            <ShoppingCart size={20} />
-                            <span className="text-xs font-bold">Venta</span>
-                        </button>
-                        {!limited && <button 
-                            onClick={() => setView('finance-expenses')} 
-                            className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 active:scale-90 transition-all"
-                        >
-                            <CreditCard size={20} />
-                            <span className="text-xs font-bold">Gasto</span>
-                        </button>}
-                        <button 
-                            onClick={() => setView('finance-sales-reports')} 
-                            className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-success-50 dark:bg-success-900/20 text-success-700 dark:text-success-400 active:scale-90 transition-all"
-                        >
-                            <BarChartIcon size={20} />
-                            <span className="text-xs font-bold">Reporte</span>
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6 pb-24 lg:pb-8">
-                <div className="card p-6">
+            <div className="dashboard-details">
+                <div className="card dashboard-panel">
                     <div className="flex items-center gap-3 mb-6">
                         <div className="p-2.5 rounded-xl bg-brand-50 dark:bg-brand-900/30">
                             <ShoppingCart className="text-brand-600 dark:text-brand-400" size={20} />
                         </div>
-                        <h3 className="font-bold text-lg text-ink dark:text-gray-100">Top Productos</h3>
+                        <div><h3 className="dashboard-panel-title">Productos más vendidos</h3><p className="text-xs text-ink-muted">Últimos 30 días</p></div>
                     </div>
-                    <ul className="space-y-3">
-                        {topProducts.length === 0 && <p className="text-sm text-ink-muted dark:text-gray-400 text-center py-4 italic">Sin ventas recientes.</p>}
+                    {topProducts.length === 0 && <p className="py-4 text-sm text-ink-muted">Sin ventas recientes.</p>}
+                    <ul className="divide-y divide-line">
                         {topProducts.map((product, idx) => (
-                            <li key={product.name} className="flex items-center justify-between p-3 rounded-2xl bg-gray-50/50 dark:bg-gray-800/40 hover:bg-surface-muted dark:hover:bg-gray-800 transition-all group">
-                                <div className="flex items-center gap-3 flex-1">
-                                    <span className="font-bold text-xs w-5 h-5 rounded-full bg-brand-600 text-white flex items-center justify-center shadow-sm shadow-brand-500/30">{idx + 1}</span>
+                            <li key={product.name} className="flex items-center justify-between min-w-0 gap-3 py-3 hover:bg-brand-50 dark:hover:bg-brand-400/10 transition-colors">
+                                <div className="flex min-w-0 items-center gap-3 flex-1">
+                                    <span className="shrink-0 font-semibold text-xs w-8 h-8 rounded-lg bg-brand-100 text-brand-800 flex items-center justify-center">{idx + 1}</span>
                                     <div>
                                         <p className="font-bold text-sm text-ink dark:text-gray-200">{product.name}</p>
                                         <p className="text-xs font-medium text-ink-muted dark:text-gray-400">{product.quantity} unidades vendidas</p>
                                     </div>
                                 </div>
-                                <span className="font-bold text-brand-600 dark:text-brand-400 text-sm tracking-tight">{formatCurrency(product.revenue, currency)}</span>
+                                <span className="shrink-0 text-sm font-semibold tabular-nums text-ink">{formatCurrency(product.revenue, currency)}</span>
                             </li>
                         ))}
                     </ul>
                 </div>
-                <div className="card p-6">
+                <div className="card dashboard-panel">
                     <div className="flex items-center gap-3 mb-6">
                         <div className="p-2.5 rounded-xl bg-success-50 dark:bg-success-900/30">
                             <TrendingUp className="text-success-600 dark:text-success-400" size={20} />
                         </div>
-                        <h3 className="font-bold text-lg text-ink dark:text-gray-100">Últimos Movimientos</h3>
+                        <h3 className="dashboard-panel-title">Últimos movimientos</h3>
                     </div>
-                    <ul className="space-y-3">
-                        {recentMovements.length === 0 && <p className="text-sm text-ink-muted dark:text-gray-400 text-center py-4 italic">Sin movimientos recientes.</p>}
+                    {recentMovements.length === 0 && <p className="py-4 text-sm text-ink-muted">Sin movimientos recientes.</p>}
+                    <ul className="divide-y divide-line">
                         {recentMovements.map(mov => (
                             <li key={`${mov.type}-${mov.id || mov.label}`}
-                                className="flex justify-between items-center p-3 rounded-2xl bg-gray-50/50 dark:bg-gray-800/40 hover:bg-surface-muted dark:hover:bg-gray-800 transition-all group active:scale-[0.98]">
-                                <div className="flex-1">
+                                className="flex justify-between items-center min-w-0 gap-3 py-3 hover:bg-brand-50 dark:hover:bg-brand-400/10 transition-colors">
+                                <div className="min-w-0 flex-1 break-words">
                                     <p className="font-bold text-sm text-ink dark:text-gray-200">{mov.label}</p>
                                     <p className="text-xs font-medium text-ink-muted">{mov.date.toLocaleDateString()} • {mov.date.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}</p>
                                 </div>
@@ -343,6 +303,40 @@ const DashboardViewSQL = ({ setView, companyProfile, currentUserProfile }) => {
                     </ul>
                 </div>
             </div>
+            <section aria-label="Actividad del negocio">
+                <h3 className="dashboard-panel-title mb-3">Actividad del negocio</h3>
+            <div className="kpi-grid dashboard-secondary">
+                <StatCard
+                    title="Ventas 7 días"
+                    value={formatCurrency(weeklyRevenue, currency)}
+                    icon={CalendarDays}
+                    tone="info"
+                />
+                <StatCard
+                    title="Pedidos Activos"
+                    value={pendingOrders}
+                    icon={ShoppingCart}
+                    tone="info"
+                    onClick={() => setView('invoices')}
+                />
+                <StatCard
+                    title="Productos con Bajo Stock"
+                    value={lowStockCount}
+                    icon={AlertTriangle}
+                    tone="warning"
+                    onClick={() => setView('products')}
+                />
+                <StatCard
+                    title="Clientes Nuevos (30 días)"
+                    value={newCustomers30}
+                    icon={UserPlus}
+                    tone="success"
+                    onClick={() => setView('customers')}
+                />
+
+            </div>
+
+            </section>
         </div>
     );
 };

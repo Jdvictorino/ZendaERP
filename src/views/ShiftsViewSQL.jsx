@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * ShiftsView - Versión migrada a PostgreSQL API
  */
@@ -143,15 +144,13 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
 
   return (
     <div>
-      <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-6 gap-2">
-        <h2 className="page-title">
-          Turnos de Caja
-        </h2>
-        <div className="flex items-center gap-2">
-          <BranchFilter value={branchId} onChange={setBranchId} />
-          <Button variant="secondary" onClick={exportCSV}>Exportar CSV</Button>
-        </div>
-      </div>
+      <PageBanner className="mb-6" title="Turnos de Caja"
+      >
+          <div className="flex items-center gap-2">
+            <BranchFilter value={branchId} onChange={setBranchId} />
+            <Button variant="secondary" onClick={exportCSV}>Exportar CSV</Button>
+          </div>
+      </PageBanner>
       <FilterBar
         className="mb-4"
         count={filtered.length}

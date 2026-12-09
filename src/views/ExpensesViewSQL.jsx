@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * ExpensesView - Compras y gastos (606). El formulario se abre como página, igual que Proveedores y Clientes.
  */
@@ -141,23 +142,26 @@ const ExpensesViewSQL = ({ companyProfile }) => {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-6 gap-4">
-                <div className="flex items-center gap-3">
-                    <div>
-                        <h2 className="page-title">
-                            Registro de Compras y Gastos (606)
-                        </h2>
-                        <p className="page-subtitle">
-                            Reporte de compras de bienes y servicios para la DGII
-                        </p>
-                    </div>
-                </div>
+            <PageBanner className="mb-6"
+                heading={(
+                    <>
+                        <div>
+                            <h2 className="page-title">
+                                Registro de Compras y Gastos (606)
+                            </h2>
+                            <p className="page-subtitle">
+                                Reporte de compras de bienes y servicios para la DGII
+                            </p>
+                        </div>
+                    </>
+                )}
+            >
                 <div className="w-full sm:w-auto">
                     <Button onClick={() => setEditingExpense({})} className="w-full sm:w-auto justify-center">
                         <PlusCircle size={16} className="mr-2"/> Registrar Compra / Gasto
                     </Button>
                 </div>
-            </div>
+            </PageBanner>
 
             {/* Dashboard Analítico */}
             <div className="kpi-grid">

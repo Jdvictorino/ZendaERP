@@ -1,5 +1,6 @@
+import { FormPageHeader } from '../ui/PageBanner.jsx';
 import React, { useState, useEffect } from 'react';
-import { UserPlus, Save, ArrowLeft, X } from 'lucide-react';
+import { UserPlus, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { playSuccessSound, playErrorSound } from '../../utils/soundPlayer.js';
 import ProfilePicture from '../common/ProfilePicture.jsx';
@@ -204,20 +205,7 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
     return (
         <div className={fullPage ? 'w-full' : 'fixed inset-0 modal-backdrop flex items-center justify-center z-50 p-4'}>
             <div className={fullPage ? 'modal-panel p-6 w-full' : 'modal-panel p-6 w-full max-w-3xl max-h-[90vh] overflow-y-auto'}>
-                <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-4 gap-2">
-                    <div className="flex items-center gap-2">
-                        {fullPage && (
-                            <button type="button" onClick={onClose} className="modal-close" aria-label="Salir">
-                                <ArrowLeft size={22} strokeWidth={2.5} />
-                            </button>
-                        )}
-                        <h3 className="text-lg font-semibold text-ink flex items-center gap-2">
-                            {isEditing ? <Save /> : <UserPlus />}
-                            {isEditing ? (isAdminProfile ? 'Modificar Perfil de Administrador' : 'Modificar Empleado') : 'Crear Nuevo Empleado'}
-                        </h3>
-                    </div>
-                    {!fullPage && <button onClick={onClose}  aria-label="Cerrar" className="modal-close"><X size={18} /></button>}
-                </div>
+                <FormPageHeader fullPage={fullPage} title={isEditing ? (isAdminProfile ? 'Modificar Perfil de Administrador' : 'Modificar Empleado') : 'Crear Nuevo Empleado'} onClose={onClose} />
                 <form onSubmit={handleSubmit} className="space-y-6">
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
                         <div className="md:col-span-1">
