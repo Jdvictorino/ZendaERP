@@ -11,7 +11,7 @@ const MobileNavBar = ({ currentView, navItems, onNavigate, onOpenMenu, menuOpen 
   const inMore = !items.some((item) => item.id === currentView);
 
   return (
-    <nav aria-label="Accesos directos" className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-surface border-t border-line px-1 pb-safe shadow-[0_-4px_16px_#14251f12]">
+    <nav aria-label="Accesos directos" className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-surface border-t border-line px-1 pb-safe shadow-[0_-4px_16px_#30272014]">
       <div className="flex items-center justify-around h-16">
         {items.map((item) => {
           const isActive = currentView === item.id;
@@ -27,7 +27,7 @@ const MobileNavBar = ({ currentView, navItems, onNavigate, onOpenMenu, menuOpen 
                   : 'text-ink-muted hover:text-ink'
               }`}
             >
-              <div className={`relative px-3 py-1 rounded-lg transition-colors ${isActive ? 'bg-[#d6f28e] text-[#20392a]' : ''}`}>
+              <div className={`relative px-3 py-1 rounded-lg transition-colors ${isActive ? 'bg-brand-100 text-brand-800 dark:bg-brand-900 dark:text-brand-200' : ''}`}>
                 <item.icon size={22} strokeWidth={isActive ? 2.5 : 2} />
               </div>
               <span className={`text-[11px] font-semibold ${isActive ? 'text-ink' : ''}`}>{item.label}</span>

@@ -1,3 +1,61 @@
+import { PALETTES } from './palettes.js';
+
+const PALETTE_KEY = 'zenda-erp-palette';
+const BRAND_STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
+const SURFACE_TOKENS = ['surface', 'surface-muted', 'line', 'control-line', 'ink', 'ink-soft', 'ink-muted'];
+
+function rgbChannels(hex) {
+  return hex.slice(1).match(/../g).map((channel) => Number.parseInt(channel, 16)).join(' ');
+}
+
+export function getPalette() {
+  return document.documentElement.dataset.palette || PALETTES[0].id;
+}
+
+function applyPalette(id) {
+  const palette = PALETTES.find((option) => option.id === id) ?? PALETTES[0];
+  const { dataset, style } = document.documentElement;
+  const write = (token, hex) => style.setProperty(`--${token}`, rgbChannels(hex));
+
+  BRAND_STEPS.forEach((step, index) => {
+    write(`brand-${step}`, palette.brand[index]);
+    if (palette.neutral) {
+      write(`neutral-${step}`, palette.neutral[index]);
+    } else {
+      style.removeProperty(`--neutral-${step}`);
+    }
+  });
+  write('brand-mark', palette.mark ?? palette.brand[6]);
+  write('night-900', palette.night[0]);
+  write('night-950', palette.night[1]);
+  SURFACE_TOKENS.forEach((token, index) => {
+    write(`light-${token}`, palette.light[index]);
+    write(`dark-${token}`, palette.dark[index]);
+  });
+  document.querySelector('meta[name="theme-color"][media*="light"]')?.setAttribute('content', palette.light[1]);
+  document.querySelector('meta[name="theme-color"][media*="dark"]')?.setAttribute('content', palette.dark[1]);
+  dataset.palette = palette.id;
+  return palette.id;
+}
+
+function readSavedPalette() {
+  try {
+    return localStorage.getItem(PALETTE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setPalette(id) {
+  const selected = applyPalette(id);
+  try {
+    localStorage.setItem(PALETTE_KEY, selected);
+  } catch (error) {
+    console.error('Error guardando la paleta:', error);
+  }
+  return selected;
+}
+
 const THEME_KEY = 'zenda-erp-theme';
 
 /**
@@ -26,6 +84,7 @@ export function setTheme(theme) {
  * Debe llamarse al inicio de la aplicación
  */
 export function initTheme() {
+  applyPalette(readSavedPalette());
   try {
     // 1. Intentar obtener tema guardado
     const savedTheme = localStorage.getItem(THEME_KEY);

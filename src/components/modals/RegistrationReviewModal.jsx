@@ -175,7 +175,7 @@ export default function RegistrationReviewModal({ adminData = {}, companyData = 
                                 <button
                                     onClick={onConfirm}
                                     disabled={isProcessing}
-                                    className={`w-full rounded-lg px-5 py-3 text-sm font-semibold text-white transition-colors sm:w-auto ${isProcessing ? 'bg-brand-300 cursor-not-allowed' : 'bg-brand-600 hover:bg-brand-700'}`}
+                                    className={`w-full rounded-lg px-5 py-3 text-sm font-semibold text-white transition-colors sm:w-auto ${isProcessing ? 'bg-brand-600 opacity-60 cursor-not-allowed' : 'bg-brand-600 hover:bg-brand-700'}`}
                                 >
                                     {isProcessing ? 'Creando cuenta...' : 'Confirmar y crear cuenta'}
                                 </button>

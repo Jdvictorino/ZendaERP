@@ -1,3 +1,4 @@
+import BrandLogo from './ui/BrandLogo.jsx';
 import React from 'react';
 import { Building, LogOut, ShieldCheck, Sun, Moon, Search } from 'lucide-react';
 import { toggleTheme } from '../utils/theme.js';
@@ -12,7 +13,7 @@ const Header = ({ user, isMasterUser, companyProfile, onLogout, onProfileUpdate,
             <header data-tour="header" className="workspace-header relative z-40 flex h-[4.5rem] shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 sm:px-4 md:px-6 pt-safe">
                 <div className="flex min-w-0 items-center gap-2 sm:gap-4">
                     <div className="flex shrink-0 items-center gap-2" aria-label="Zenda ERP">
-                        <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-9 w-9 rounded-lg" />
+                        <BrandLogo alt="" className="h-9 w-9 rounded-lg" />
                         <span className="workspace-brand hidden sm:inline" aria-hidden="true">Zenda ERP</span>
                     </div>
                     <span className="hidden h-6 w-px shrink-0 bg-line sm:block" aria-hidden="true" />

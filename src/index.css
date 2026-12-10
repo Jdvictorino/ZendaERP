@@ -14,22 +14,26 @@
 :root {
   color-scheme: light;
   accent-color: theme('colors.brand.600');
-  --surface: 255 255 253;
-  --surface-muted: 245 246 242;
-  --line: 221 228 218;
-  --ink: 25 40 32;
-  --ink-soft: 57 77 65;
-  --ink-muted: 81 99 87;
+  --surface: var(--light-surface);
+  --surface-muted: var(--light-surface-muted);
+  --line: var(--light-line);
+  --control-line: var(--light-control-line);
+  --chart-accent: theme('colors.brand.600');
+  --ink: var(--light-ink);
+  --ink-soft: var(--light-ink-soft);
+  --ink-muted: var(--light-ink-muted);
 }
 .dark {
   color-scheme: dark;
   accent-color: theme('colors.brand.300');
-  --surface: 32 44 37;
-  --surface-muted: 21 32 26;
-  --line: 62 80 69;
-  --ink: 246 249 242;
-  --ink-soft: 213 227 216;
-  --ink-muted: 170 190 175;
+  --surface: var(--dark-surface);
+  --surface-muted: var(--dark-surface-muted);
+  --line: var(--dark-line);
+  --control-line: var(--dark-control-line);
+  --chart-accent: theme('colors.brand.300');
+  --ink: var(--dark-ink);
+  --ink-soft: var(--dark-ink-soft);
+  --ink-muted: var(--dark-ink-muted);
 }
 
 body {
@@ -123,7 +127,7 @@ body {
 /* Parches de oscuro que quedan: chips grises sin variante dark: (los neutros ya usan tokens surface/line/ink) */
 .dark .bg-gray-100 { @apply bg-gray-800; }
 .dark .bg-gray-200 { @apply bg-gray-700; }
-.dark .bg-gray-50\/60 { background-color: rgba(31, 41, 55, 0.60) !important; }
+.dark .bg-gray-50\/60 { background-color: rgb(var(--surface) / .6) !important; }
 
 /* Ajustes de enfoque en oscuro: offset acorde al fondo */
 .dark :focus { --tw-ring-offset-color: rgb(var(--surface-muted)); }
@@ -145,14 +149,14 @@ body {
 
 /* Scrollbars (WebKit) para mejor integración en oscuro */
 .dark ::-webkit-scrollbar { width: 10px; height: 10px; }
-.dark ::-webkit-scrollbar-track { background: #0b1220; }
-.dark ::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 8px; }
-.dark ::-webkit-scrollbar-thumb:hover { background: #374151; }
+.dark ::-webkit-scrollbar-track { background: rgb(var(--surface-muted)); }
+.dark ::-webkit-scrollbar-thumb { background: rgb(var(--line)); border-radius: 8px; }
+.dark ::-webkit-scrollbar-thumb:hover { background: rgb(var(--ink-muted) / .45); }
 
 /* En @layer para que un ancho puntual (input-base w-24) gane sobre w-full */
 @layer components {
   .input-base {
-    @apply block min-w-0 w-full max-w-full h-10 rounded-lg border border-[#84958a] bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted transition-colors focus:border-brand-600 focus:ring-2 focus:ring-brand-500/25 disabled:bg-surface-muted disabled:text-ink-muted disabled:cursor-not-allowed;
+    @apply block min-w-0 w-full max-w-full h-10 rounded-lg border border-[rgb(var(--control-line))] bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted transition-colors focus:border-brand-600 focus:ring-2 focus:ring-brand-500/25 disabled:bg-surface-muted disabled:text-ink-muted disabled:cursor-not-allowed;
   }
 
   textarea.input-base { @apply h-auto min-h-20 resize-y; }
@@ -169,7 +173,7 @@ body {
   }
 
   .dark .input-base {
-    @apply border-[#728a7a] bg-surface text-ink focus:border-brand-300 focus:ring-brand-300/25;
+    @apply border-[rgb(var(--control-line))] bg-surface text-ink focus:border-brand-300 focus:ring-brand-300/25;
   }
 
   /* Campo con error: se marca con aria-invalid="true" (lo anuncian los lectores de pantalla) */
@@ -416,8 +420,8 @@ button, a, [role="button"] {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background: linear-gradient(105deg, #1d3329, #315242);
-  color: #f7fcf4;
+  background: linear-gradient(105deg, theme('colors.night.950'), theme('colors.brand.900'));
+  color: white;
 }
 .login-identity::after {
   content: "";
@@ -427,7 +431,7 @@ button, a, [role="button"] {
   width: 30rem;
   height: 23rem;
   transform: rotate(-25deg);
-  background: repeating-radial-gradient(ellipse, transparent 0 17px, #d6f28e26 18px 19px, transparent 20px 24px);
+  background: repeating-radial-gradient(ellipse, transparent 0 17px, theme('colors.brand.300 / 24%') 18px 19px, transparent 20px 24px);
   border-radius: 50%;
   pointer-events: none;
 }
@@ -499,27 +503,27 @@ button, a, [role="button"] {
 .craft-product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: .75rem; }
 @media (min-width: 48rem) { .craft-product-grid { grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); } }
 .craft-product { display: flex; min-width: 0; flex-direction: column; gap: .4rem; padding: .65rem; border: 1px solid rgb(var(--line)); border-radius: .85rem; background: rgb(var(--surface)); transition: border-color .15s; }
-.craft-product:hover, .craft-product:focus-within { border-color: #739b75; }
+.craft-product:hover, .craft-product:focus-within { border-color: theme('colors.brand.500'); }
 .craft-product-art {
   display: grid;
   place-items: center;
   aspect-ratio: 7 / 4;
   border-radius: .5rem;
   overflow: hidden;
-  color: #3c6249;
-  background: repeating-radial-gradient(ellipse at 60% 75%, #fff0 0 15px, #274b2d0d 16px 17px, #fff0 18px 25px), #e7eee0;
+  color: theme('colors.brand.800');
+  background: repeating-radial-gradient(ellipse at 60% 75%, #fff0 0 15px, theme('colors.brand.700 / 10%') 16px 17px, #fff0 18px 25px), theme('colors.brand.100');
 }
-.craft-product:nth-child(4n + 2) .craft-product-art { background-color: #f0e8d6; color: #72552d; }
-.craft-product:nth-child(4n + 3) .craft-product-art { background-color: #e2edf0; color: #365d65; }
-.craft-product:nth-child(4n + 4) .craft-product-art { background-color: #ece8f2; color: #5b496e; }
+.craft-product:nth-child(4n + 2) .craft-product-art { background-color: white; color: #675f55; }
+.craft-product:nth-child(4n + 3) .craft-product-art { background-color: theme('colors.brand.100'); color: theme('colors.brand.900'); }
+.craft-product:nth-child(4n + 4) .craft-product-art { background-color: theme('colors.brand.200'); color: theme('colors.brand.800'); }
 .craft-product-art img { width: 100%; height: 100%; object-fit: cover; }
 .craft-product-name { overflow-wrap: anywhere; }
 
 /* El acceso usa la misma identidad visual que el resumen. */
 .login-layout { display: grid; overflow: hidden; width: min(100%, 53rem); }
 .login-identity { display: grid; align-content: center; padding: clamp(1.5rem, 5vw, 3.5rem); }
-.login-identity h1 { font-size: clamp(2.35rem, 4.6vw, 3.5rem); line-height: 1.1; color: #f7fcf4; }
-.login-identity p { color: #e0ecd9; }
+.login-identity h1 { font-size: clamp(2.35rem, 4.6vw, 3.5rem); line-height: 1.1; color: white; }
+.login-identity p { color: theme('colors.brand.100'); }
 .login-form-panel { padding: clamp(1.35rem, 4vw, 2.5rem); }
 @media (min-width: 48rem) { .login-layout { grid-template-columns: 1fr 1.12fr; min-height: 31rem; } }
 

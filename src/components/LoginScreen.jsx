@@ -1,3 +1,4 @@
+import BrandLogo from './ui/BrandLogo.jsx';
 import React, { useState } from 'react';
 import { Eye, EyeOff, Mail, Lock, ArrowRight } from 'lucide-react';
 
@@ -24,9 +25,7 @@ const LoginScreen = ({ onLogin, error, onOpenRegister, onOpenForgot }) => {
                 {/* Branding */}
                 <div className="login-identity">
                     <div className="mb-4">
-                        <img
-                            src={`${import.meta.env.BASE_URL}icon.svg`}
-                            alt="Zenda ERP"
+                        <BrandLogo alt="Zenda ERP"
                             className="h-14 w-auto rounded-xl"
                         />
                     </div>
@@ -99,7 +98,7 @@ const LoginScreen = ({ onLogin, error, onOpenRegister, onOpenForgot }) => {
                     <button
                         type="submit"
                         disabled={isLoading}
-                        className="mt-4 w-full h-12 flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white text-base font-semibold rounded-lg transition-colors disabled:opacity-60 disabled:pointer-events-none"
+                        className="mt-4 w-full h-12 flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-700 active:bg-brand-700 text-white text-base font-semibold rounded-lg transition-colors disabled:opacity-60 disabled:pointer-events-none"
                     >
                         {isLoading ? (
                             <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />

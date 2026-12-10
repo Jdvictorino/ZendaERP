@@ -1,3 +1,4 @@
+import BrandLogo from '../components/ui/BrandLogo.jsx';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast, { Toaster } from 'react-hot-toast';
 import { Activity, Building2, DownloadCloud, Layers, LayoutDashboard, Loader2, LogOut, Moon, RefreshCw, ShieldCheck, Sun, Terminal } from 'lucide-react';
@@ -132,7 +133,7 @@ export default function PlatformBillingControlView() {
 
       <aside className="workspace-rail hidden lg:flex w-56 xl:w-60 shrink-0 flex-col sticky top-0 h-screen">
         <div className="h-16 flex items-center gap-3 px-5 border-b border-line">
-          <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-8 w-8 rounded-lg" />
+          <BrandLogo alt="" className="h-8 w-8 rounded-lg" />
           <div className="leading-tight">
             <p className="text-sm font-semibold">Zenda ERP</p>
             <p className="text-xs text-ink-muted">Plataforma</p>
@@ -282,7 +283,7 @@ function LoginScreen({ onLoggedIn }) {
       <Toaster position="top-center" />
       <div className="w-full max-w-sm">
         <div className="flex items-center gap-3 mb-6">
-          <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-10 w-10 rounded-lg" />
+          <BrandLogo alt="" className="h-10 w-10 rounded-lg" />
           <div>
             <h1 className="text-lg font-semibold text-ink">Zenda ERP · Plataforma</h1>
             <p className="text-sm text-ink-muted">Acceso solo para el propietario.</p>
