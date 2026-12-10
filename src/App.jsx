@@ -1,3 +1,4 @@
+import BrandLogo from './components/ui/BrandLogo.jsx';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Toaster } from 'react-hot-toast';
 import toast from 'react-hot-toast';
@@ -549,7 +550,7 @@ export default function App() {
         return (
             <div className="login-background flex flex-col items-center justify-center h-screen">
                 <div className="animate-slideUp flex flex-col items-center">
-                    <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="w-16 h-16 rounded-xl mb-5" />
+                    <BrandLogo alt="" className="w-16 h-16 rounded-xl mb-5" />
                     <h1 className="text-2xl font-extrabold text-ink dark:text-white tracking-tight">Zenda ERP</h1>
                     <div className="mt-6 w-8 h-1 rounded-full bg-brand-500/30 overflow-hidden">
                         <div className="h-full w-1/2 bg-brand-500 rounded-full animate-pulse" />

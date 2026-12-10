@@ -161,7 +161,6 @@ const SendEmailModal = ({ isOpen, onClose, defaultEmail = '', docName = 'Documen
                         <Button 
                             type="submit" 
                             disabled={loading}
-                            className="bg-brand-600 hover:bg-brand-700 text-white"
                         >
                             {loading ? (
                                 <>

@@ -3,9 +3,10 @@ import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useState } from 'react';
 import {
     Sliders, DollarSign, Printer, Package, Users,
-    Shield, Settings, Mail, Monitor, FileText, Bell, Scissors
+    Shield, Settings, Mail, Monitor, FileText, Bell, Scissors, Palette
 } from 'lucide-react';
 import PreferencesTab from '../components/settings/PreferencesTab.jsx';
+import ThemesTab from '../components/settings/ThemesTab.jsx';
 import RegistersTab from '../components/settings/RegistersTab.jsx';
 import PrinterTab from '../components/settings/PrinterTab.jsx';
 import OrderModeTab from '../components/settings/OrderModeTab.jsx';
@@ -21,7 +22,7 @@ import EcfConfigPanel from '../components/ecf/EcfConfigPanel.jsx';
 import useUnsavedGuard from '../hooks/useUnsavedGuard.js';
 
 // Pestañas con permisos propios (no dependen de ser administrador)
-const OWN_PERMISSIONS = ['ecf', 'almacenes'];
+const OWN_PERMISSIONS = ['ecf', 'almacenes', 'temas'];
 
 // canManageWarehouses: administrador o gerente; también deja cerrar presencias en Servicios y turnos
 const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, canImportPrices = false, canManageWarehouses = false }) => {
@@ -31,7 +32,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
     const alertCount = ncfAlerts(profile.ncfSequences || []).length;
 
     const groups = [
-        { title: 'General', tabs: [{ id: 'preferencias', label: 'Preferencias', icon: Sliders }] },
+        { title: 'General', tabs: [{ id: 'preferencias', label: 'Preferencias', icon: Sliders }, { id: 'temas', label: 'Temas del sistema', icon: Palette }] },
         { title: 'Ventas y caja', tabs: [
             { id: 'caja', label: 'Cajas y terminales', icon: Monitor },
             { id: 'impresora', label: 'Impresora de tickets', icon: Printer },
@@ -123,6 +124,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     )}
 
                     {activeTab === 'preferencias' && <PreferencesTab {...tabProps} />}
+                    {activeTab === 'temas' && <ThemesTab />}
                     {activeTab === 'caja' && <RegistersTab {...tabProps} />}
                     {activeTab === 'impresora' && <PrinterTab {...tabProps} />}
                     {activeTab === 'pedidos' && <OrderModeTab {...tabProps} />}

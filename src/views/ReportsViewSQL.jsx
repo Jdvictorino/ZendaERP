@@ -542,15 +542,15 @@ const ReportsViewSQL = ({ companyProfile }) => {
                                     <AreaChart data={s.series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                                         <defs>
                                             <linearGradient id="ventasFill" x1="0" y1="0" x2="0" y2="1">
-                                                <stop offset="0%" stopColor="#4f46e5" stopOpacity={0.18} />
-                                                <stop offset="100%" stopColor="#4f46e5" stopOpacity={0} />
+                                                <stop offset="0%" stopColor="var(--chart-accent)" stopOpacity={0.18} />
+                                                <stop offset="100%" stopColor="var(--chart-accent)" stopOpacity={0} />
                                             </linearGradient>
                                         </defs>
                                         <CartesianGrid vertical={false} stroke="rgb(var(--line))" />
                                         <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={24} />
                                         <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={axisMoney} />
                                         <Tooltip cursor={{ stroke: 'rgb(var(--line))' }} formatter={(v) => [money(v), 'Ventas']} />
-                                        <Area type="monotone" dataKey="value" stroke="#4f46e5" strokeWidth={2} fill="url(#ventasFill)" dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
+                                        <Area type="monotone" dataKey="value" stroke="var(--chart-accent)" strokeWidth={2} fill="url(#ventasFill)" dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
                                     </AreaChart>
                                 </ResponsiveContainer>
                             </div>

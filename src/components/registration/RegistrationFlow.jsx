@@ -1,3 +1,4 @@
+import BrandLogo from '../ui/BrandLogo.jsx';
 import React, { useState } from 'react';
 import { CheckCircle, ChevronRight, X, ArrowLeft } from 'lucide-react';
 import './RegistrationFlow.css';
@@ -54,7 +55,7 @@ export default function RegistrationFlow({ onCancel, onFinalize, isProcessing = 
         <div>
           {/* Logo */}
             <div className="flex items-center gap-3 text-2xl font-bold mb-12">
-            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-8 w-8 rounded-lg" />
+            <BrandLogo alt="" className="h-8 w-8 rounded-lg" />
             <span>Zenda ERP</span>
           </div>
           <p className="text-brand-200 text-sm mb-10 leading-relaxed">
@@ -96,7 +97,7 @@ export default function RegistrationFlow({ onCancel, onFinalize, isProcessing = 
         {/* Top bar */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-line bg-surface">
           <div className="flex items-center gap-2 lg:hidden text-brand-700 font-bold whitespace-nowrap">
-            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-6 w-6 rounded-md" /><span>Zenda ERP</span>
+            <BrandLogo alt="" className="h-6 w-6 rounded-md" /><span>Zenda ERP</span>
           </div>
           <div className="hidden lg:block" />
           {/* En móvil el paso ya se muestra como "Paso X de 3" en el contenido */}
@@ -154,7 +155,7 @@ export default function RegistrationFlow({ onCancel, onFinalize, isProcessing = 
             </button>
           ) : (
             <button type="button" onClick={handleConfirm} disabled={isProcessing}
-              className={`ml-auto flex items-center gap-2 px-8 py-2.5 text-white text-sm font-semibold rounded-lg transition-colors shadow-sm ${isProcessing ? 'bg-brand-300 cursor-not-allowed' : 'bg-brand-600 hover:bg-brand-700'}`}>
+              className={`ml-auto flex items-center gap-2 px-8 py-2.5 text-white text-sm font-semibold rounded-lg transition-colors shadow-sm ${isProcessing ? 'bg-brand-600 opacity-60 cursor-not-allowed' : 'bg-brand-600 hover:bg-brand-700'}`}>
               {isProcessing ? 'Creando cuenta…' : 'Crear cuenta'}
             </button>
           )}
