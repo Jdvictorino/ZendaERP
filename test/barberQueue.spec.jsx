@@ -52,12 +52,35 @@ describe('BarberQueue', () => {
         expect(await screen.findByText('No hay nadie en tu fila')).toBeTruthy();
     });
 
-    it('indica que el turno de un cliente registrado se cobra en caja', () => {
-        queue.data = { inService: null, queue: [], toCharge: [{ ...TICKET, customerId: 'c1' }] };
+    it('cobra un cliente registrado con precio por categoría, exención y comprobante del turno', async () => {
+        queue.data.toCharge = [{ ...TICKET, customerId: 'c1', services: [{ ...TICKET.services[0], quantity: 2 }] }];
+        api.salon.catalog.mockResolvedValue({
+            data: [{ ...CORTE, categoryPrices: [{ category: 'VIP', minQuantity: 2, price: 450 }] }],
+            billing: { category: 'VIP', discountPercent: 10, exempt: true, taxpayerType: 'zona_franca' },
+            ecf: { enabled: true, sequences: [{ tipoEcf: 'E44', estado: 'activa', secuencial: 1 }] },
+        });
+        api.invoices.create.mockResolvedValue({ id: 'inv1', total: '900.00' });
         render(<BarberQueue />);
-        const pending = within(screen.getByRole('region', { name: 'Por cobrar' }));
-        expect(pending.getByText('Cobrar en caja')).toBeInTheDocument();
-        expect(pending.queryByRole('button', { name: 'Cobrar' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Cobrar' }));
+        expect(await screen.findByText(/Total exento de ITBIS.*900/)).toBeInTheDocument();
+        expect(screen.queryByLabelText('Con RNC')).toBeNull();
+        confirm();
+        await waitFor(() => expect(api.invoices.update).toHaveBeenCalled());
+        expect(api.salon.catalog).toHaveBeenCalledWith({ ticketId: 't1' });
+        const [payload] = api.invoices.create.mock.calls[0];
+        expect(payload).toMatchObject({ salonVoucher: 'E44', salonExpectedTotal: 900, items: [{ unitPrice: 450, taxRate: 0, discountPercent: 0 }] });
+        expect(payload).not.toHaveProperty('customerRnc');
+        expect(api.invoices.bill).toHaveBeenCalledWith('inv1', 'E44', undefined);
+    });
+
+    it('con un cliente registrado no degrada el comprobante a sin valor fiscal', async () => {
+        queue.data.toCharge = [{ ...TICKET, customerId: 'c1' }];
+        api.salon.catalog.mockResolvedValue({ data: [CORTE], billing: { taxpayerType: 'gubernamental', exempt: false } });
+        render(<BarberQueue />);
+        fireEvent.click(screen.getByRole('button', { name: 'Cobrar' }));
+        expect(await screen.findByText(/comprobante del cliente no está disponible/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Confirmar cobro' })).toBeDisabled();
+        expect(api.invoices.create).not.toHaveBeenCalled();
     });
 
     it('la espera se ve en minutos y "Empezar" toma ese turno', async () => {

@@ -312,7 +312,7 @@ export const salon = {
   startTicket: (id, body = {}) => post(`/salon/tickets/${id}/start`, body),
   finishTicket: (id) => post(`/salon/tickets/${id}/finish`, {}),
   myQueue: () => get('/salon/my-queue'),
-  catalog: () => get('/salon/catalog')
+  catalog: (params) => get('/salon/catalog', params)
 };
 
 export const shifts = {

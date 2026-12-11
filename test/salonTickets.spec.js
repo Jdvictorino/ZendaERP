@@ -351,6 +351,20 @@ describe('start, finish, my-queue y catálogo', () => {
     expect(res.body.toCharge.map((t) => t.id)).toEqual(['d']);
   });
 
+  it('/catalog solo ofrece el perfil fiscal del cliente en un turno propio y listo para cobrar', async () => {
+    const own = ticket({ barberId: 'u1', status: 'done', customerId: 'cli1' });
+    const foreign = ticket({ barberId: 'u2', status: 'done', customerId: 'cli1' });
+    state.tickets = [own, foreign];
+    Object.assign(state.customers[0], { taxpayerType: 'zona_franca', status: 'active', category: 'VIP', rnc: '131000002', exemptionNumber: 'SECRETO', exemptionExpiresAt: '2027-12-08' });
+    state.products[0].categoryPrices = [{ category: 'VIP', minQuantity: 2, price: 230 }];
+    const ready = await run('get', '/catalog', { user: BARBER, query: { ticketId: own.id } });
+    expect(ready.body.billing).toEqual({ taxpayerType: 'zona_franca', category: 'VIP', discountPercent: 0, exempt: true });
+    expect(ready.body.data[0].categoryPrices).toEqual(state.products[0].categoryPrices);
+    expect(JSON.stringify(ready.body)).not.toMatch(/131000002|SECRETO/);
+    expect((await run('get', '/catalog', { user: BARBER, query: { ticketId: foreign.id } })).code).toBe(404);
+    expect((await run('get', '/catalog', { user: BARBER })).body.billing).toBeUndefined();
+  });
+
   it('/catalog no devuelve el costo', async () => {
     const res = await run('get', '/catalog', { user: BARBER });
     expect(res.body.data).toHaveLength(3);

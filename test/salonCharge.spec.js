@@ -6,9 +6,10 @@ const CORTE = '11111111-1111-4111-8111-111111111111';
 const BARBA = '22222222-2222-4222-8222-222222222222';
 const GEL = '33333333-3333-4333-8333-333333333333';
 const TK = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const CUSTOMER = '55555555-5555-4555-8555-555555555555';
 const MSG_CLOSED = 'La caja no está abierta; pide que la abran o cobra en caja';
 
-const state = { tickets: [], shifts: [], presence: [], invoices: [], users: [], settings: {} };
+const state = { tickets: [], shifts: [], presence: [], invoices: [], users: [], customers: [], settings: {} };
 // Igualdad, in, startsWith, más OR y NOT
 const cond = (val, c) => {
   if (c === null || typeof c !== 'object') return val === c;
@@ -24,6 +25,7 @@ const created = [];
 const db = {
   $queryRaw: vi.fn(async () => []),
   company: { findUnique: vi.fn(async () => ({ settings: state.settings })) },
+  customer: { findFirst: vi.fn(async ({ where }) => state.customers.find((c) => match(c, where)) || null) },
   product: { findMany: vi.fn(async ({ where }) => products.filter((p) => where.id.in.includes(p.id))) },
   user: { count: vi.fn(async ({ where }) => state.users.filter((u) => match(u, where)).length) },
   branch: { findFirst: vi.fn(async () => ({ id: 'bA' })) },
@@ -98,6 +100,7 @@ beforeEach(() => {
   state.shifts = [];
   state.presence = [];
   state.invoices = [];
+  state.customers = [];
 });
 
 describe('POST /invoices con serviceTicketId', () => {
@@ -189,15 +192,37 @@ describe('regla del barbero', () => {
     expect(created[0]).toMatchObject({ amountPaid: 0, status: 'Pendiente', changeAmount: 0 });
   });
 
-  it('envía a caja un turno vinculado a un cliente y rechaza un cliente inyectado desde el móvil', async () => {
-    state.tickets[0].customerId = 'cliente-r';
-    const linked = await charge({}, BARBER);
-    expect(linked.code).toBe(403);
-    expect(linked.body.error).toBe('Los turnos de clientes registrados se cobran en caja');
-    state.tickets[0].customerId = null;
-    const injected = await charge({ customerId: '44444444-4444-4444-8444-444444444444' }, BARBER);
-    expect(injected.code).toBe(403);
+  const linkBuyer = ({ taxpayerType = 'empresa', ...extra } = {}) => {
+    state.tickets[0].customerId = CUSTOMER;
+    state.customers.push({ id: CUSTOMER, companyId: 'c1', name: 'Cliente del turno', rnc: '131000002', status: 'active', taxpayerType, ...extra });
+  };
+
+  it('usa el cliente del turno y guarda su identidad fiscal sin enviarla al móvil', async () => {
+    linkBuyer({ taxpayerType: 'zona_franca', exemptionNumber: 'EX-1', exemptionExpiresAt: '2099-12-31' });
+    const res = await charge({ salonVoucher: 'B14', salonExpectedTotal: 100, customerRnc: 'otro', customerName: 'distinto' }, BARBER);
+    expect(res.code).toBe(201);
+    expect(res.body).toEqual({ id: expect.any(String), total: 100 });
+    expect(created[0]).toMatchObject({ customerId: CUSTOMER, customerName: 'Cliente del turno', customerRnc: '131000002', exemptionNumber: 'EX-1', taxAmount: 0 });
+  });
+
+  it('rechaza un cliente ajeno y un comprobante o total desactualizados antes de facturar', async () => {
+    linkBuyer();
+    const bad = await charge({ customerId: '44444444-4444-4444-8444-444444444444' }, BARBER);
+    expect(bad.code).toBe(403);
+    expect((await charge({ salonVoucher: 'B02', salonExpectedTotal: 118 }, BARBER)).code).toBe(409);
+    expect((await charge({ salonVoucher: 'B01', salonExpectedTotal: 100 }, BARBER)).code).toBe(409);
     expect(db.invoice.create).not.toHaveBeenCalled();
+  });
+
+  it('no deja cambiar la identificación ni el comprobante fiscal al emitir desde el móvil', async () => {
+    linkBuyer();
+    state.invoices.push({ id: 'inv-linked', customerId: CUSTOMER, companyId: 'c1', isBilled: false });
+    Object.assign(state.tickets[0], { invoiceId: 'inv-linked', status: 'charged' });
+    for (const body of [{ ncfType: 'B02' }, { ncfType: 'B01', customerRnc: 'otro' }]) {
+      const result = await run('post', '/:id/bill', { user: BARBER, params: { id: 'inv-linked' }, body });
+      expect(result.code).toBe(409);
+    }
+    expect(db.invoice.updateMany).not.toHaveBeenCalled();
   });
 
   it('no vende a crédito: 403', async () => {
