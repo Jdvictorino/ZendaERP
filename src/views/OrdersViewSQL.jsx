@@ -1,9 +1,11 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
+import { productRate } from '../utils/productRate.js';
 /**
  * Vista de Pedidos - Versión SQL
  * Migrada de Firebase a PostgreSQL API
  */
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { XCircle, UserPlus, Plus, Minus, ShoppingCart, Loader2, Smartphone } from 'lucide-react';
+import { XCircle, UserPlus, Plus, Minus, ShoppingCart, Loader2, Smartphone, Package } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { formatCurrency } from '../utils/formatCurrency.js';
 import { generatePDF } from '../utils/pdfGenerator.js';
@@ -70,7 +72,7 @@ const formatCustomerLabel = (customer) => {
 };
 
 // Tasa de ITBIS de la línea (la que se envía): 0 si el producto es exento o el cliente tiene exención vigente
-const itemRate = (item, exempt) => (exempt || item.isTaxable === false ? 0 : (Number.isFinite(parseFloat(item.taxRate)) ? parseFloat(item.taxRate) : 18));
+const itemRate = (item, exempt) => exempt ? 0 : productRate(item);
 
 const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     const { withApproval, approvalModal } = useApproval();
@@ -125,13 +127,8 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     const customers = Array.isArray(customersData) ? customersData : (customersData?.data || []);
     const safeCustomers = customers || [];
     
-    // Transformar productos para agregar taxStatus basado en taxRate/isTaxable
-    const products = rawProducts.map(withKitStock).map(p => ({
-        ...p,
-        taxStatus: p.taxStatus || (p.isTaxable || p.taxRate > 0 ? `Gravado (${p.taxRate || 18}%)` : 'Exento'),
-    }));
-    const safeProducts = products || [];
-    
+    const safeProducts = rawProducts.map(withKitStock);
+
     const normalizedRole = (currentUserProfile?.role || '').toLowerCase();
     const canEditManualDiscount = normalizedRole === 'admin' || normalizedRole === 'manager';
 
@@ -209,7 +206,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     };
 
     const handleAddToCart = (customizedItem) => {
-        const { product, variant } = customizedItem.source;
+        const { product } = customizedItem.source;
         const requestedQuantity = customizedItem.quantity || 1;
         if (kitUnavailable(product)) { toast.error(kitUnavailable(product)); return; }
         
@@ -221,12 +218,10 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
         }
 
         const finalPrice = customizedItem.price;
-        const taxStatus = variant?.taxStatus || product.taxStatus;
-        const taxRate = variant?.taxRate ?? product.taxRate ?? 18;
-        const isTaxable = variant?.isTaxable ?? product.isTaxable ?? (taxStatus && taxStatus.includes('Gravado'));
+        const taxRate = productRate(product);
         const categoryId = customizedItem.categoryId || product.categoryId || product.category || null;
 
-        const itemToAdd = { ...customizedItem, taxStatus, taxRate, isTaxable, categoryId, cartId: Date.now() };
+        const itemToAdd = { ...customizedItem, taxRate, isTaxable: taxRate > 0, categoryId, cartId: Date.now() };
         setCart(currentCart => [...currentCart, itemToAdd]);
         setCustomizingItem(null);
     };
@@ -269,18 +264,15 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                 // Si no está, agregarlo nuevo
                 toast.success(`Agregado: ${found.name}`);
                 const finalPrice = found.salePrice || 0;
-                const taxRate = found.taxRate ?? 18;
-                const taxStatus = found.taxStatus || 'Exento';
-                const isTaxable = found.isTaxable ?? (taxStatus && taxStatus.includes('Gravado'));
+                const taxRate = productRate(found);
 
                 const newItem = {
                     name: found.name,
                     productId: found.id,
                     imageUrl: found.imageUrl,
                     price: finalPrice,
-                    taxStatus,
                     taxRate,
-                    isTaxable,
+                    isTaxable: taxRate > 0,
                     quantity: 1,
                     categoryId: found.categoryId || found.category || null,
                     source: { product: found, variant: null },
@@ -544,26 +536,26 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
 
     return (
         <>
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                <div className="lg:col-span-2">
-                    <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-4 gap-2">
-                        <h2 className="page-title">Crear Nuevo Pedido</h2>
-                        {canPickWarehouse(currentUserProfile?.role) && warehouses.length > 0 && (
-                            <div className="flex items-center gap-2">
-                                <label htmlFor="orders-warehouse" className="text-xs font-medium text-ink-muted">Almacén</label>
-                                <select id="orders-warehouse" className="input-base w-auto" value={warehouseId} onChange={(e) => { setWhPick(e.target.value); setCart([]); }}>
-                                    {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-                                </select>
-                            </div>
-                        )}
+            <PageBanner className="mb-4" title="Crear Nuevo Pedido"
+            >
+                {canPickWarehouse(currentUserProfile?.role) && warehouses.length > 0 && (
+                    <div className="flex items-center gap-2">
+                        <label htmlFor="orders-warehouse" className="text-xs font-medium text-ink-muted">Almacén</label>
+                        <select id="orders-warehouse" className="input-base w-auto" value={warehouseId} onChange={(e) => { setWhPick(e.target.value); setCart([]); }}>
+                            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                        </select>
                     </div>
-                    <div className="flex flex-col sm:flex-row gap-2 mb-4">
+                )}
+            </PageBanner>
+            <div className="craft-workbench">
+                <div className="min-w-0">
+                    <div className="order-search-tools mb-4">
                         <input aria-label="Buscar productos" 
                             type="text" 
                             placeholder="Buscar productos..." 
                             value={searchTerm} 
                             onChange={e => setSearchTerm(e.target.value)} 
-                            className="input-base sm:flex-1 h-11"  
+                            className="input-base order-search-primary h-11"
                         />
                         <input aria-label="Escanear código" 
                             type="text" 
@@ -575,7 +567,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                         processScannedBarcode(barcodeScan.trim());
                                     }
                                 }} 
-                                className="input-base sm:w-56 h-11"  
+                                className="input-base order-search-barcode h-11"
                             />
                             {isConnected ? (
                                 <div className="flex items-center bg-success-100 text-success-800 rounded-lg overflow-hidden shadow-sm shrink-0">
@@ -608,20 +600,23 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                 </button>
                             )}
                         </div>
-                    <div className="card p-4">
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 auto-rows-fr">
+                    <section aria-labelledby="craft-catalog-title">
+                        <h3 id="craft-catalog-title" className="mb-3 text-lg font-semibold text-ink">Productos</h3>
+                        <div className="craft-product-grid">
                             {filteredProducts.map(p => {
                                 const productVariants = p.variants || [];
                                 const currentImage = displayImages[p.id] || p.imageUrl;
                                 return (
-                                    <div key={p.id} className="rounded-lg border border-line p-4 flex flex-col items-center text-center min-h-[18rem] hover:border-brand-300 dark:hover:border-brand-700 transition-colors">
-                                        <img 
-                                            src={currentImage || PLACEHOLDER_IMG} 
-                                            alt={p.name} 
-                                            className="w-28 h-28 object-cover rounded-lg mb-3"
-                                        />
-                                        <h4 className="font-semibold text-sm text-ink break-words">{p.name}</h4>
-                                        <p className="text-ink text-sm font-medium tabular-nums">{formatCurrency(p.salePrice, companyProfile?.currency)}</p>
+                                    <article key={p.id} className="craft-product">
+                                        <div className="craft-product-art">
+                                            {currentImage ? (
+                                                <img src={currentImage} alt="" loading="lazy" decoding="async" />
+                                            ) : (
+                                                <Package size={28} aria-hidden="true" />
+                                            )}
+                                        </div>
+                                        <h4 className="craft-product-name font-semibold text-sm text-ink break-words">{p.name}</h4>
+                                        <p className="text-ink text-sm font-semibold tabular-nums">{formatCurrency(p.salePrice, companyProfile?.currency)}</p>
                                         {productVariants.length > 0 && (
                                             <div className="flex justify-center gap-2 mt-2">
                                                 <div 
@@ -640,7 +635,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                             </div>
                                         )}
                                         <p className="text-xs text-ink-muted mt-1">{p.isService ? (p.durationMinutes ? `${p.durationMinutes} min` : 'Servicio') : `Disponibles: ${p.stock}`}</p>
-                                        <div className="mt-auto pt-3 flex gap-2 w-full">
+                                        <div className="mt-auto pt-2 flex flex-wrap gap-2 w-full">
                                             {companyProfile?.allowCustomization !== false && (
                                                 <Button size="sm" variant="secondary" className="flex-1"
                                                     onClick={() => setCustomizingItem({ product: p, variants: productVariants })}
@@ -669,15 +664,15 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                                 <span>Añadir</span>
                                             </Button>
                                         </div>
-                                    </div>
+                                    </article>
                                 );
                             })}
                         </div>
-                    </div>
+                    </section>
                 </div>
 
-                <div className="lg:col-span-1">
-                    <div className="card p-6 sticky top-8">
+                <div className="min-w-0">
+                    <div className="card p-4 sm:p-5 lg:sticky lg:top-0">
                         <h3 className="text-lg font-semibold text-ink border-b border-line pb-4 mb-4">Resumen del Pedido</h3>
 
                         <div className="mb-4">
@@ -699,7 +694,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                             onBlur={() => {
                                                 dropdownBlurTimeout.current = setTimeout(() => setIsCustomerDropdownOpen(false), 150);
                                             }}
-                                            placeholder="Buscar por nombre, cédula/RNC o código"
+                                            placeholder="Nombre, RNC o código"
                                             className="input-base pr-10"
                                             autoComplete="off"
                                             spellCheck={false}
@@ -861,7 +856,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                                     </div>
                                     <div className="text-right flex flex-col items-end">
                                         <p className="font-semibold tabular-nums">{formatCurrency(item.price * item.quantity, companyProfile?.currency)}</p>
-                                        <p className="text-xs text-ink-muted tabular-nums">{itemRate(item, exempt) > 0 ? `ITBIS ${formatCurrency(lineAmounts({ quantity: item.quantity, unitPrice: Number(item.price) || 0, taxRate: itemRate(item, exempt) }).itbis, companyProfile?.currency)}` : 'Exento'}</p>
+                                        <p className="text-xs text-ink-muted tabular-nums">{itemRate(item, exempt) > 0 ? `ITBIS ${itemRate(item, exempt)}%: ${formatCurrency(lineAmounts({ quantity: item.quantity, unitPrice: Number(item.price) || 0, taxRate: itemRate(item, exempt) }).itbis, companyProfile?.currency)}` : 'Exento'}</p>
                                         <div className="flex gap-2 mt-1 items-center">
                                             {companyProfile?.allowCustomization !== false && (
                                                 <button onClick={() => setEditingCartItem(item)} className="text-brand-600 hover:underline text-sm">Editar</button>

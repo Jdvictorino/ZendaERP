@@ -1,3 +1,4 @@
+import BrandLogo from './components/ui/BrandLogo.jsx';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Toaster } from 'react-hot-toast';
 import toast from 'react-hot-toast';
@@ -64,7 +65,7 @@ export default function App() {
     const [authError, setAuthError] = useState(null);
     const [companyProfile, setCompanyProfile] = useState({});
     const [isLoading, setIsLoading] = useState(false);
-    const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+    const [isModuleMenuOpen, setIsModuleMenuOpen] = useState(false);
 
     // Inicializar tema al montar la aplicación
     useEffect(() => {
@@ -382,6 +383,18 @@ export default function App() {
     useEffect(() => { setPrintBranches(activeBranches, activeBranchCount); }, [activeBranches, activeBranchCount]);
     const navItems = useNavigationItems(currentRole, isMasterUser, isLimited, salonModuleOn(companyProfile));
 
+    useEffect(() => {
+        if (!user || user.role === 'barber') return;
+        const openFromKeyboard = (event) => {
+            if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
+            if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+            event.preventDefault();
+            setIsModuleMenuOpen(true);
+        };
+        window.addEventListener('keydown', openFromKeyboard);
+        return () => window.removeEventListener('keydown', openFromKeyboard);
+    }, [user]);
+
     const previousViewRef = useRef('dashboard');
 
     const setViewWithGuard = useCallback((targetView) => {
@@ -542,9 +555,9 @@ export default function App() {
 
     if (!isAuthReady) {
         return (
-            <div className="flex flex-col items-center justify-center h-screen bg-gradient-to-br from-slate-50 via-brand-50/30 to-slate-100 dark:from-night-950 dark:via-night-900 dark:to-night-950">
+            <div className="login-background flex flex-col items-center justify-center h-screen">
                 <div className="animate-slideUp flex flex-col items-center">
-                    <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="w-20 h-20 rounded-3xl shadow-2xl shadow-brand-500/30 mb-6" />
+                    <BrandLogo alt="" className="w-16 h-16 rounded-xl mb-5" />
                     <h1 className="text-2xl font-extrabold text-ink dark:text-white tracking-tight">Zenda ERP</h1>
                     <div className="mt-6 w-8 h-1 rounded-full bg-brand-500/30 overflow-hidden">
                         <div className="h-full w-1/2 bg-brand-500 rounded-full animate-pulse" />
@@ -579,10 +592,9 @@ export default function App() {
     if (user.role === 'barber') return <BarberDesktopNotice onLogout={handleLogout} />;
 
     return (
-        <div className="flex h-screen bg-surface-muted dark:bg-night-900 font-sans overflow-hidden">
-            <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} salonOn={salonModuleOn(companyProfile)} />
-            <main className="flex-1 flex flex-col overflow-hidden relative">
-                <Header 
+        <div className="workspace-layout flex h-screen flex-col overflow-hidden bg-surface-muted font-sans">
+            <a href="#workspace-content" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 z-[60] rounded-lg bg-surface px-4 py-3 text-ink">Saltar al contenido</a>
+            <Header
                     user={user} 
                     isMasterUser={isMasterUser} 
                     companyProfile={companyProfile} 
@@ -591,11 +603,14 @@ export default function App() {
                     currentUserProfile={currentUserProfile}
                     onEmployeeProfileUpdate={handleCurrentUserUpdate}
                     onEditCurrentUser={handleOpenCurrentUserProfile}
-                    currentView={view}
+                    onOpenModules={() => setIsModuleMenuOpen(true)}
                     onNavigate={setViewWithGuard}
-                />
-                <div className="flex-1 overflow-x-hidden overflow-y-auto bg-surface-muted dark:bg-night-900 p-4 md:p-8 pb-24 lg:pb-8 custom-scrollbar">
-                    <div key={view} className="view-enter">
+            />
+            <div className="flex min-h-0 flex-1">
+                <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} salonOn={salonModuleOn(companyProfile)} />
+                <main id="workspace-content" tabIndex={-1} className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+                <div key={view} className="flex-1 overflow-x-hidden overflow-y-auto bg-surface-muted px-4 pt-5 pb-24 md:px-7 md:pt-7 lg:pb-8 xl:px-9 custom-scrollbar">
+                    <div className="view-enter mx-auto w-full max-w-[100rem]">
                         {renderView()}
                     </div>
                 </div>
@@ -604,17 +619,20 @@ export default function App() {
                 <MobileNavBar 
                     currentView={view} 
                     onNavigate={setViewWithGuard} 
-                    onOpenMenu={() => setIsMobileMenuOpen(true)} 
+                    navItems={navItems}
+                    menuOpen={isModuleMenuOpen}
+                    onOpenMenu={() => setIsModuleMenuOpen(true)}
                 />
                 
                 <MobileMenuDrawer 
-                    isOpen={isMobileMenuOpen} 
-                    onClose={() => setIsMobileMenuOpen(false)} 
+                    isOpen={isModuleMenuOpen}
+                    onClose={() => setIsModuleMenuOpen(false)}
                     navItems={navItems}
                     currentView={view}
                     onNavigate={setViewWithGuard}
                 />
-            </main>
+                </main>
+            </div>
         </div>
     );
 }

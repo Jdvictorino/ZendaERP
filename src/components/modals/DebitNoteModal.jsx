@@ -30,11 +30,12 @@ const DebitNoteModal = ({ invoice, onClose, onSuccess, companyProfile, customers
             const customerDetails = (customers || []).find(c => c.id === invoice.customerId);
             const debitNoteData = {
                 ...debitNote,
+                originalInvoice: invoice,
                 debitNoteNumber: debitNote.id,
                 originalInvoiceNumber: invoice.invoiceNumber || invoice.orderNumber,
                 originalNcf: invoice.ncfNumber,
                 customerName: invoice.customerName,
-                date: new Date()
+                date: debitNote.createdAt || new Date()
             };
             generatePDF(debitNoteData, 'debit-note', companyProfile, customerDetails, invoice.emitterInfo, 'view');
         });
@@ -64,7 +65,7 @@ const DebitNoteModal = ({ invoice, onClose, onSuccess, companyProfile, customers
                     <div><label className="block text-ink-soft mb-1">Motivo del Débito</label><textarea value={reason} onChange={e => setReason(e.target.value)} className="input-base" rows="3" required placeholder="Ej: Intereses por mora, ajuste de precio..."/></div>
                     <div className="flex justify-end gap-2 mt-6">
                         <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-                        <Button type="submit" className="bg-blue-600 hover:bg-blue-700">Emitir Nota</Button>
+                        <Button type="submit">Emitir Nota</Button>
                     </div>
                 </form>
             </div>

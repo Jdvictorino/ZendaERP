@@ -22,7 +22,7 @@ export const LoginForm = ({ onDone, notice }) => {
         try { await auth.login(email, password); onDone(); } catch (err) { setError(err.message); setBusy(false); }
     };
     return (
-        <form onSubmit={submit} className={PAGE}>
+        <form onSubmit={submit} className={`${PAGE} staff-page`}>
             <h1 className="text-xl font-semibold">Entrar</h1>
             {notice && <p>{notice}</p>}
             <label className="flex flex-col gap-1">Correo
@@ -172,15 +172,15 @@ const BarberView = () => {
     useEffect(() => { if (authed) load(); }, [authed, load]);
 
     if (!authed) return <LoginForm onDone={() => setAuthed(true)} />;
-    if (error) return <div className={PAGE}><ErrorText>{error}</ErrorText></div>;
-    if (!me) return <div className={PAGE}><p>Cargando…</p></div>;
+    if (error) return <div className={`${PAGE} staff-page`}><ErrorText>{error}</ErrorText></div>;
+    if (!me) return <div className={`${PAGE} staff-page`}><p>Cargando…</p></div>;
 
     const u = auth.getCurrentUser();
     const name = `${u?.firstName || ''} ${u?.lastName || ''}`.trim();
     const logout = async () => { await auth.logout(); setMe(null); setAuthed(false); };
     const since = me.present && new Date(me.presence.checkInAt).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' });
     return (
-        <div className={PAGE}>
+        <div className={`${PAGE} staff-page`}>
             {name && <h1 className="text-xl font-semibold">{name}</h1>}
             {me.present ? (
                 <>

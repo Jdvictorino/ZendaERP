@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useState, useMemo } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Download, DollarSign, Percent, ShoppingCart, Receipt } from 'lucide-react';
@@ -453,14 +454,17 @@ const ReportsViewSQL = ({ companyProfile }) => {
 
     return (
         <div>
-            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-6">
-                <div>
-                    <h2 className="page-title">Reportes</h2>
-                    <p className="page-subtitle first-letter:uppercase">{period.label}</p>
-                </div>
+            <PageBanner className="mb-6"
+                heading={(
+                    <>
+                        <h2 className="page-title">Reportes</h2>
+                        <p className="page-subtitle first-letter:uppercase">{period.label}</p>
+                    </>
+                )}
+            >
                 <BranchFilter value={branchId} onChange={setBranchId} />
                 <Button variant="secondary" onClick={handleExportFiltered}><Download size={16} className="mr-2" /> Exportar a Excel</Button>
-            </div>
+            </PageBanner>
 
             <FilterBar
                 active={!!(fromDate || toDate || filterCustomer || filterCustomerCategory || filterProduct || statusFilter || minPrice || maxPrice) || reportScope !== 'sales'}
@@ -486,25 +490,25 @@ const ReportsViewSQL = ({ companyProfile }) => {
                 <DateRangeField from={fromDate} to={toDate} onFromChange={setFromDate} onToChange={setToDate} />
                 <FilterField label="Cliente">
                     <select value={filterCustomer} onChange={e => setFilterCustomer(e.target.value)} className="input-base">
-                        <option value="">Todos los clientes</option>
+                        <option value="">Todos</option>
                         {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
                 </FilterField>
                 <FilterField label="Categoría de cliente">
                     <select value={filterCustomerCategory} onChange={e => setFilterCustomerCategory(e.target.value)} className="input-base">
-                        <option value="">Todas las categorías</option>
+                        <option value="">Todas</option>
                         {customerCategories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
                     </select>
                 </FilterField>
                 <FilterField label="Producto">
                     <select value={filterProduct} onChange={e => setFilterProduct(e.target.value)} className="input-base">
-                        <option value="">Todos los productos</option>
+                        <option value="">Todos</option>
                         {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
                 </FilterField>
                 <FilterField label="Estado" className="w-full sm:w-44">
                     <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="input-base">
-                        <option value="">Todos los estados</option>
+                        <option value="">Todos</option>
                         <option value="Pendiente">Pendiente</option>
                         <option value="En Proceso">En proceso</option>
                         <option value="Completado">Completado</option>
@@ -538,15 +542,15 @@ const ReportsViewSQL = ({ companyProfile }) => {
                                     <AreaChart data={s.series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                                         <defs>
                                             <linearGradient id="ventasFill" x1="0" y1="0" x2="0" y2="1">
-                                                <stop offset="0%" stopColor="#4f46e5" stopOpacity={0.18} />
-                                                <stop offset="100%" stopColor="#4f46e5" stopOpacity={0} />
+                                                <stop offset="0%" stopColor="var(--chart-accent)" stopOpacity={0.18} />
+                                                <stop offset="100%" stopColor="var(--chart-accent)" stopOpacity={0} />
                                             </linearGradient>
                                         </defs>
                                         <CartesianGrid vertical={false} stroke="rgb(var(--line))" />
                                         <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={24} />
                                         <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={axisMoney} />
                                         <Tooltip cursor={{ stroke: 'rgb(var(--line))' }} formatter={(v) => [money(v), 'Ventas']} />
-                                        <Area type="monotone" dataKey="value" stroke="#4f46e5" strokeWidth={2} fill="url(#ventasFill)" dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
+                                        <Area type="monotone" dataKey="value" stroke="var(--chart-accent)" strokeWidth={2} fill="url(#ventasFill)" dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
                                     </AreaChart>
                                 </ResponsiveContainer>
                             </div>

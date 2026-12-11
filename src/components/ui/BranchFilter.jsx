@@ -21,12 +21,12 @@ export function useBranchFilter(screen, user) {
 }
 
 // No se muestra a usuarios de sucursal ni con una sola sucursal activa
-export default function BranchFilter({ value, onChange, user }) {
+export default function BranchFilter({ value, onChange, user, stacked = false }) {
   const { isLimited, activeBranches } = useBranchScope(user || storedUser());
   if (isLimited || activeBranches.length <= 1) return null;
   return (
-    <label className="inline-flex items-center gap-2 text-sm text-ink-soft dark:text-gray-300">
-      Sucursal:
+    <label className={stacked ? "filter-field filter-choice text-ink-soft" : "inline-flex items-center gap-2 text-sm text-ink-soft dark:text-gray-300"}>
+      {stacked ? <span className="block text-xs font-semibold mb-1.5">Sucursal</span> : "Sucursal:"}
       <select aria-label="Sucursal" value={value} onChange={(e) => onChange(e.target.value)} className="input-base">
         <option value="">Todas</option>
         {activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}

@@ -1,3 +1,4 @@
+import BrandLogo from '../ui/BrandLogo.jsx';
 import React, { useState } from 'react';
 import { CheckCircle, ChevronRight, X, ArrowLeft } from 'lucide-react';
 import './RegistrationFlow.css';
@@ -50,11 +51,11 @@ export default function RegistrationFlow({ onCancel, onFinalize, isProcessing = 
   return (
     <div className="fixed inset-0 flex bg-surface-muted z-50">
       {/* ─── Left panel ─── */}
-      <aside className="hidden lg:flex flex-col justify-between w-80 xl:w-96 flex-shrink-0 bg-gradient-to-b from-brand-700 to-brand-900 text-white p-10">
+      <aside className="hidden lg:flex flex-col justify-between w-72 xl:w-80 flex-shrink-0 border-r border-white/10 bg-night-950 text-white p-8">
         <div>
           {/* Logo */}
             <div className="flex items-center gap-3 text-2xl font-bold mb-12">
-            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-8 w-8 rounded-lg" />
+            <BrandLogo alt="" className="h-8 w-8 rounded-lg" />
             <span>Zenda ERP</span>
           </div>
           <p className="text-brand-200 text-sm mb-10 leading-relaxed">
@@ -92,11 +93,11 @@ export default function RegistrationFlow({ onCancel, onFinalize, isProcessing = 
       </aside>
 
       {/* ─── Right panel ─── */}
-      <main className="flex-1 flex flex-col overflow-hidden">
+      <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {/* Top bar */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-line bg-surface">
           <div className="flex items-center gap-2 lg:hidden text-brand-700 font-bold whitespace-nowrap">
-            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-6 w-6 rounded-md" /><span>Zenda ERP</span>
+            <BrandLogo alt="" className="h-6 w-6 rounded-md" /><span>Zenda ERP</span>
           </div>
           <div className="hidden lg:block" />
           {/* En móvil el paso ya se muestra como "Paso X de 3" en el contenido */}
@@ -113,8 +114,8 @@ export default function RegistrationFlow({ onCancel, onFinalize, isProcessing = 
         </div>
 
         {/* Form content */}
-        <div className="flex-1 overflow-y-auto px-6 py-8 md:px-12 md:py-10">
-          <div className="max-w-4xl">
+        <div className="flex-1 overflow-y-auto px-4 py-6 md:px-10 md:py-10">
+          <div className="mx-auto max-w-4xl">
           {step === 1 && (
             <StepAdminForm key="step1" initialData={adminData} companyName={companyData.name || ''}
               onNext={handleAdminNext} animClass={animClass} />
@@ -133,8 +134,8 @@ export default function RegistrationFlow({ onCancel, onFinalize, isProcessing = 
         </div>
 
         {/* Footer */}
-        <footer className="px-6 py-4 md:px-12 border-t border-line bg-surface">
-          <div className="max-w-4xl flex items-center justify-between gap-4">
+        <footer className="px-4 py-4 md:px-10 border-t border-line bg-surface pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <div className="mx-auto max-w-4xl flex items-center justify-between gap-4">
           {step > 1 ? (
             <button type="button" onClick={() => goTo(step - 1)} disabled={isProcessing}
               className="flex items-center gap-2 text-sm font-medium text-ink-soft hover:text-gray-900 disabled:opacity-40 transition-colors">
@@ -154,7 +155,7 @@ export default function RegistrationFlow({ onCancel, onFinalize, isProcessing = 
             </button>
           ) : (
             <button type="button" onClick={handleConfirm} disabled={isProcessing}
-              className={`ml-auto flex items-center gap-2 px-8 py-2.5 text-white text-sm font-semibold rounded-lg transition-colors shadow-sm ${isProcessing ? 'bg-brand-300 cursor-not-allowed' : 'bg-brand-600 hover:bg-brand-700'}`}>
+              className={`ml-auto flex items-center gap-2 px-8 py-2.5 text-white text-sm font-semibold rounded-lg transition-colors shadow-sm ${isProcessing ? 'bg-brand-600 opacity-60 cursor-not-allowed' : 'bg-brand-600 hover:bg-brand-700'}`}>
               {isProcessing ? 'Creando cuenta…' : 'Crear cuenta'}
             </button>
           )}

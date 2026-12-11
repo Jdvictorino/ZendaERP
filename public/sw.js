@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zenda-erp-v2';
+const CACHE_NAME = 'zenda-erp-v6';
 
 // Assets estáticos que se cachean al instalar
 const STATIC_ASSETS = [

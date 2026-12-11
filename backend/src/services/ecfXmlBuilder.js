@@ -97,6 +97,8 @@ export function buildEcfFromInvoice(invoice, company, tipoEcf, eNcf, sequence) {
 
   // Calcular totales por tasa de ITBIS
   const totalesPorTasa = calcularTotalesPorTasa(items);
+  const hasReducedItbis = items.some(item => item.taxRate === 16);
+  const hasStandardItbis = !hasReducedItbis || items.some(item => item.taxRate === 18);
 
   // Determinar forma de pago
   const formaPago = PAYMENT_METHOD_MAP[invoice.paymentMethod] || 1;
@@ -133,11 +135,14 @@ export function buildEcfFromInvoice(invoice, company, tipoEcf, eNcf, sequence) {
         },
         Totales: {
           MontoGravadoTotal: String(totalesPorTasa.montoGravadoTotal.toFixed(2)),
-          MontoGravadoI1: String(totalesPorTasa.montoGravadoI1.toFixed(2)),
+          ...(hasStandardItbis ? { MontoGravadoI1: totalesPorTasa.montoGravadoI1.toFixed(2) } : {}),
+          ...(hasReducedItbis ? { MontoGravadoI2: totalesPorTasa.montoGravadoI2.toFixed(2) } : {}),
           MontoExento: String(totalesPorTasa.montoExento.toFixed(2)),
-          ITBIS1: '18',
+          ...(hasStandardItbis ? { ITBIS1: '18' } : {}),
+          ...(hasReducedItbis ? { ITBIS2: '16' } : {}),
           TotalITBIS: String(totalesPorTasa.totalITBIS.toFixed(2)),
-          TotalITBIS1: String(totalesPorTasa.totalITBIS1.toFixed(2)),
+          ...(hasStandardItbis ? { TotalITBIS1: totalesPorTasa.totalITBIS1.toFixed(2) } : {}),
+          ...(hasReducedItbis ? { TotalITBIS2: totalesPorTasa.totalITBIS2.toFixed(2) } : {}),
           MontoTotal: totalesPorTasa.montoTotal.toFixed(2),
         },
       },
@@ -162,13 +167,6 @@ export function buildEcfFromInvoice(invoice, company, tipoEcf, eNcf, sequence) {
 
   // Si es E32 y monto < 250,000 RD$, solo se envía el resumen (RFCE), no el ECF completo
   // Eso se maneja en ecfService.js
-
-  // Agregar MontoGravadoI2 y TotalITBIS2 si hay items al 16%
-  if (totalesPorTasa.montoGravadoI2 > 0) {
-    ecfData.ECF.Encabezado.Totales.MontoGravadoI2 = String(totalesPorTasa.montoGravadoI2.toFixed(2));
-    ecfData.ECF.Encabezado.Totales.ITBIS2 = '16';
-    ecfData.ECF.Encabezado.Totales.TotalITBIS2 = String(totalesPorTasa.totalITBIS2.toFixed(2));
-  }
 
   // Agregar info de emisor adicional si existe
   if (company.phone) {

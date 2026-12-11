@@ -4,8 +4,8 @@
   "description": "El mejor amigo de tus finanzas y gestión fiscal.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#6366f1",
+  "background_color": "#f1fafb",
+  "theme_color": "#00649f",
   "orientation": "portrait",
   "icons": [
     {

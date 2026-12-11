@@ -1,3 +1,4 @@
+import BrandLogo from '../components/ui/BrandLogo.jsx';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast, { Toaster } from 'react-hot-toast';
 import { Activity, Building2, DownloadCloud, Layers, LayoutDashboard, Loader2, LogOut, Moon, RefreshCw, ShieldCheck, Sun, Terminal } from 'lucide-react';
@@ -127,15 +128,15 @@ export default function PlatformBillingControlView() {
   const title = openTenant ? openTenant.name : current.label;
 
   return (
-    <div className="min-h-screen bg-surface-muted dark:bg-night-950 lg:flex">
+    <div className="min-h-screen bg-surface-muted lg:flex">
       <Toaster position="top-right" />
 
-      <aside className="hidden lg:flex w-60 shrink-0 flex-col bg-night-900 text-white sticky top-0 h-screen">
-        <div className="h-16 flex items-center gap-3 px-5 border-b border-white/10">
-          <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-8 w-8 rounded-lg" />
+      <aside className="workspace-rail hidden lg:flex w-56 xl:w-60 shrink-0 flex-col sticky top-0 h-screen">
+        <div className="h-16 flex items-center gap-3 px-5 border-b border-line">
+          <BrandLogo alt="" className="h-8 w-8 rounded-lg" />
           <div className="leading-tight">
             <p className="text-sm font-semibold">Zenda ERP</p>
-            <p className="text-xs text-gray-400">Plataforma</p>
+            <p className="text-xs text-ink-muted">Plataforma</p>
           </div>
         </div>
         <nav className="flex-1 p-3 space-y-1" aria-label="Secciones">
@@ -147,9 +148,9 @@ export default function PlatformBillingControlView() {
                 type="button"
                 onClick={() => goTo(s.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`w-full flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${active ? 'bg-white/10 text-white' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
+                className={`w-full flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${active ? 'bg-brand-50 text-brand-800 dark:bg-brand-900/60 dark:text-brand-200' : 'text-ink-soft hover:text-ink hover:bg-surface-muted'}`}
               >
-                <s.icon size={18} className={active ? 'text-brand-300' : ''} />
+                <s.icon size={18} className={active ? 'text-brand-700 dark:text-brand-300' : 'text-ink-muted'} />
                 {s.label}
               </button>
             );
@@ -157,15 +158,15 @@ export default function PlatformBillingControlView() {
         </nav>
         <div className="p-3 border-t border-white/10">
           <p className="px-3 text-xs text-gray-400">Sesión de propietario</p>
-          <p className="px-3 text-sm text-gray-200 truncate" title={ownerEmail}>{ownerEmail || '—'}</p>
-          <button type="button" onClick={() => logout()} className="mt-2 w-full flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-gray-400 hover:text-white hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+          <p className="px-3 text-sm text-ink truncate" title={ownerEmail}>{ownerEmail || '—'}</p>
+          <button type="button" onClick={() => logout()} className="mt-2 w-full flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-ink-soft hover:text-ink hover:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
             <LogOut size={18} /> Cerrar sesión
           </button>
         </div>
       </aside>
 
       <div className="flex-1 min-w-0">
-        <header className="sticky top-0 z-20 bg-surface/95 dark:bg-gray-900/95 backdrop-blur border-b border-line">
+        <header className="sticky top-0 z-20 bg-surface border-b border-line">
           <div className="h-16 px-4 sm:px-6 flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <h1 className="text-lg font-semibold text-ink truncate">{title}</h1>
@@ -190,7 +191,7 @@ export default function PlatformBillingControlView() {
               <LogOut size={16} />
             </button>
           </div>
-          <nav className="lg:hidden flex gap-1 px-3 pb-2 overflow-x-auto" aria-label="Secciones">
+          <nav className="lg:hidden flex gap-1 px-3 pb-2 overflow-x-auto overscroll-x-contain" aria-label="Secciones">
             {SECTIONS.map((s) => (
               <button
                 key={s.id}
@@ -205,7 +206,7 @@ export default function PlatformBillingControlView() {
           </nav>
         </header>
 
-        <main className="p-4 sm:p-6 max-w-7xl">
+        <main className="mx-auto w-full max-w-[100rem] p-4 sm:p-6 xl:p-8">
           {section === 'observability' ? (
             <ObservabilityDashboard sessionToken={sessionToken} />
           ) : !loaded ? (
@@ -278,11 +279,11 @@ function LoginScreen({ onLoggedIn }) {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-surface-muted dark:bg-night-950 px-4">
+    <div className="login-background min-h-screen flex items-center justify-center px-4 py-6">
       <Toaster position="top-center" />
       <div className="w-full max-w-sm">
         <div className="flex items-center gap-3 mb-6">
-          <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-10 w-10 rounded-lg" />
+          <BrandLogo alt="" className="h-10 w-10 rounded-lg" />
           <div>
             <h1 className="text-lg font-semibold text-ink">Zenda ERP · Plataforma</h1>
             <p className="text-sm text-ink-muted">Acceso solo para el propietario.</p>

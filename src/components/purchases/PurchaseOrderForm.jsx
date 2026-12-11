@@ -60,19 +60,19 @@ const PurchaseOrderForm = ({ isOpen, onClose, order, products = [], suppliers = 
 
     return (
         <Modal isOpen={isOpen} onClose={onClose} title={order ? `Editar orden ${order.number}` : 'Nueva orden de compra'} size="xl">
-            <div className="p-6 space-y-4 overflow-y-auto">
-                <div className="grid sm:grid-cols-2 gap-3">
-                    <Select label="Suplidor" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+            <div className="space-y-5">
+                <div className="form-columns gap-3">
+                    <Select id="po-supplier" label="Suplidor" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
                         <option value="">Selecciona…</option>
                         {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                     </Select>
                     <div>
                         <label htmlFor="po-date" className="block text-sm font-medium text-ink-soft mb-1">Fecha esperada</label>
-                        <input id="po-date" type="date" className="input-base" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} />
+                        <input id="po-date" type="date" className="input-base max-w-52" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} />
                     </div>
                 </div>
                 {warehouses.length > 0 && (
-                    <Select label="Llega a" aria-label="Llega a" value={warehouseId} onChange={(e) => setPickedWh(e.target.value)}>
+                    <Select id="po-warehouse" label="Llega a" className="max-w-[21rem]" value={warehouseId} onChange={(e) => setPickedWh(e.target.value)}>
                         {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                     </Select>
                 )}
@@ -85,7 +85,7 @@ const PurchaseOrderForm = ({ isOpen, onClose, order, products = [], suppliers = 
                     {lines.map((l, i) => {
                         const p = productsById[l.productId];
                         return (
-                            <div key={i} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end border border-line rounded-lg p-2">
+                            <div key={i} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end border border-line rounded-xl bg-surface-muted p-3">
                                 <div className="col-span-2 sm:col-span-4">
                                     <label htmlFor={`po-prod-${i}`} className="block text-xs text-ink-muted mb-1">Producto</label>
                                     <select id={`po-prod-${i}`} className="input-base" value={l.productId} onChange={(e) => pickProduct(i, e.target.value)}>
@@ -120,13 +120,13 @@ const PurchaseOrderForm = ({ isOpen, onClose, order, products = [], suppliers = 
                     </Button>
                 </div>
 
-                <dl className="ml-auto max-w-xs text-sm space-y-1" aria-label="Totales de la orden">
+                <dl className="ml-auto max-w-xs space-y-2 rounded-xl border border-line bg-surface-muted p-4 text-sm" aria-label="Totales de la orden">
                     <div className="flex justify-between"><dt className="text-ink-muted">Subtotal</dt><dd data-testid="po-subtotal">{formatCurrency(totals.subtotal)}</dd></div>
                     <div className="flex justify-between"><dt className="text-ink-muted">ITBIS</dt><dd data-testid="po-itbis">{formatCurrency(totals.itbis)}</dd></div>
                     <div className="flex justify-between font-semibold"><dt>Total</dt><dd data-testid="po-total">{formatCurrency(totals.total)}</dd></div>
                 </dl>
 
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
                     <Button variant="secondary" onClick={onClose}>Cancelar</Button>
                     <Button onClick={submit} disabled={saving}>{saving ? 'Guardando…' : 'Guardar borrador'}</Button>
                 </div>

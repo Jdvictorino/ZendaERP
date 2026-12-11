@@ -1,3 +1,4 @@
+import PageBanner from '../ui/PageBanner.jsx';
 // Formulario de compras y gastos (606) como página, con la misma estructura que Proveedor, Cliente y Producto.
 // Si la empresa emite el comprobante (B11/B13/B17 o su e-CF), el servidor asigna el NCF al guardar.
 import React, { useState, useMemo } from 'react';
@@ -170,12 +171,11 @@ const ExpenseForm = ({ expense = {}, suppliers = [], withholdings, onClose, onSa
     return (
         <div className="w-full">
             <div className="modal-panel p-6 w-full">
-                <div className="flex items-center gap-2 mb-4">
-                    <button type="button" onClick={onClose} className="modal-close" aria-label="Volver a compras y gastos">
-                        <ArrowLeft size={22} strokeWidth={2.5} />
-                    </button>
-                    <h3 className="text-lg font-semibold text-ink">{expense.id ? 'Modificar Compra / Gasto' : 'Registrar Compra / Gasto'}</h3>
-                </div>
+                <PageBanner className="mb-4" heading={<h3 className="page-title">{expense.id ? 'Modificar Compra / Gasto' : 'Registrar Compra / Gasto'}</h3>}>
+                    <Button type="button" variant="secondary" onClick={onClose} aria-label="Volver a compras y gastos">
+                        <ArrowLeft size={17} aria-hidden="true" /> Volver
+                    </Button>
+                </PageBanner>
 
                 <form onSubmit={handleSubmit} className="space-y-6" noValidate>
                     {issued ? (

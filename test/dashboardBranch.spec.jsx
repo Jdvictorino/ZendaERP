@@ -14,16 +14,16 @@ describe('DashboardViewSQL por sucursal', () => {
   it('un usuario de sucursal ve las ventas pero no gastos ni ganancia', () => {
     localStorage.setItem('user', JSON.stringify({ id: 'u', role: 'cashier', branchId: 'b1' }));
     render(<DashboardViewSQL setView={() => {}} companyProfile={{ currency: 'DOP' }} />);
-    expect(screen.getByText('Ventas Hoy')).toBeTruthy();
-    expect(screen.queryByText('Gastos y Reembolsos')).toBeNull();
-    expect(screen.queryByText('Ganancia Neta')).toBeNull();
+    expect(screen.getByText('Ventas hoy')).toBeTruthy();
+    expect(screen.queryByText('Gastos y reembolsos')).toBeNull();
+    expect(screen.queryByText('Ganancia neta')).toBeNull();
     expect(screen.queryByText('Cuentas por cobrar')).toBeNull();
   });
   it('un administrador ve todas las tarjetas', () => {
     localStorage.setItem('user', JSON.stringify({ id: 'u', role: 'admin' }));
     render(<DashboardViewSQL setView={() => {}} companyProfile={{ currency: 'DOP' }} />);
-    expect(screen.getByText('Gastos y Reembolsos')).toBeTruthy();
-    expect(screen.getByText('Ganancia Neta')).toBeTruthy();
+    expect(screen.getByText('Gastos y reembolsos')).toBeTruthy();
+    expect(screen.getByText('Ganancia neta')).toBeTruthy();
   });
   it('el aviso de vencimientos sale con datos y se oculta en 0', async () => {
     localStorage.setItem('user', JSON.stringify({ id: 'u', role: 'admin' }));

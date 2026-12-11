@@ -5,6 +5,8 @@ import { withEcfPrintData, qrModules } from './ecfPrint.js';
 import { docLine, docTotals, qtyText, customerTaxId, invoiceTitle, showNotesColumn, isEcfDoc, lineDiscount, modificationInfo, baseSplit, termLines, LATE_NOTE_LEGEND } from './docLines.js';
 import { round2 } from './tax.js';
 import { printBranchLine } from './branchLine.js';
+import { lineCalc, noteLines, noteReturnLines } from './noteSplit.js';
+import { BASE_UNITS, PACKAGE_TYPES } from './units.js';
 
 let pdfLibrariesPromise = null;
 
@@ -20,6 +22,7 @@ const ensurePdfLibraries = async () => {
 
 const formatDate = (dateObject) => {
     if (!dateObject) return 'N/A';
+    if (typeof dateObject === 'string' && /^\d{2}-\d{2}-\d{4}$/.test(dateObject)) return dateObject.replaceAll('-', '/');
     // Firebase Timestamp
     if (dateObject.seconds) {
         return new Date(dateObject.seconds * 1000).toLocaleDateString('es-DO');
@@ -43,20 +46,20 @@ const formatDate = (dateObject) => {
 };
 
 const DEFAULT_THEME = {
-    primary: [24, 43, 73],
-    accent: [60, 130, 246],
-    textPrimary: [30, 41, 59],
-    textSecondary: [100, 116, 139],
-    subtleBg: [241, 245, 249],
-    cardBg: [248, 250, 252],
-    tableAltRow: [234, 238, 243],
-    border: [223, 230, 238],
+    primary: [34, 65, 54],
+    accent: [76, 118, 97],
+    textPrimary: [26, 32, 29],
+    textSecondary: [63, 75, 69],
+    subtleBg: [229, 237, 232],
+    cardBg: [244, 248, 245],
+    tableAltRow: [248, 250, 248],
+    border: [207, 217, 211],
 };
 
 const hexToRgb = (value) => {
     if (!value || typeof value !== 'string') return null;
     const normalized = value.replace('#', '');
-    if (normalized.length !== 6) return null;
+    if (!/^[0-9a-f]{6}$/i.test(normalized)) return null;
     const bigint = parseInt(normalized, 16);
     return [
         (bigint >> 16) & 255,
@@ -101,76 +104,69 @@ const setBodyTextColor = (doc, theme) => {
 
 export const drawDocumentHeader = (doc, theme, { companyProfile = {}, docTitle, numberLabel, docNumber, documentDate, validUntil, modification, docData }) => {
     const branchText = printBranchLine(docData);
-    // Encabezado blanco: texto oscuro sobre el papel y una línea fina debajo (sin banda de color)
-    const rightLines = [
-        validUntil ? `Válido hasta: ${String(validUntil).slice(0, 10).split('-').reverse().join('/')}` : '',
-        modification?.ncf ? `${String(modification.ncf).startsWith('E') ? 'e-NCF' : 'NCF'} modificado: ${modification.ncf}` : '',
-        modification ? modification.label : '',
-    ].filter(Boolean);
-    const headerHeight = Math.max(branchText ? 54 : 48, 38 + rightLines.length * 6);
     const ink = theme.textPrimary || DEFAULT_THEME.textPrimary;
     const muted = theme.textSecondary || DEFAULT_THEME.textSecondary;
-
-    const hasLogo = Boolean(companyProfile.logo);
-    if (hasLogo) {
+    let issuerX = 14;
+    if (companyProfile.logo) {
         try {
-            doc.addImage(companyProfile.logo, 'PNG', 18, 10, 28, 28);
+            const { width, height } = doc.getImageProperties(companyProfile.logo);
+            const scale = Math.min(22 / width, 22 / height);
+            doc.addImage(companyProfile.logo, 14, 15, width * scale, height * scale);
+            issuerX = 40;
         } catch (error) {
             console.error('Error adding logo to PDF header:', error);
         }
     }
 
+    doc.setDrawColor(...(theme.primary || DEFAULT_THEME.primary));
+    doc.setLineWidth(1);
+    doc.line(14, 10, 196, 10);
+
     doc.setTextColor(...ink);
     doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    const issuer = doc.splitTextToSize(companyProfile.name || 'Nombre de la Empresa', 104 - issuerX);
+    doc.text(issuer, issuerX, 20, { lineHeightFactor: 1.15 });
     doc.setFontSize(16);
-    doc.text(companyProfile.name || 'Nombre de la Empresa', hasLogo ? 52 : 18, 20);
+    const title = doc.splitTextToSize(docTitle || 'Documento', 84);
+    doc.text(title, 196, 20, { align: 'right', lineHeightFactor: 1.15 });
 
-    const contactLines = [];
-    const addWrappedLine = (text) => {
-        if (!text) return;
-        const wrapped = doc.splitTextToSize(text, hasLogo ? 120 : 150);
-        contactLines.push(...wrapped);
-    };
-
-    if (companyProfile.rnc) {
-        addWrappedLine(`RNC: ${companyProfile.rnc}`);
-    }
     const { street, sector, city, province, zipCode, country } = companyProfile.address || {};
-    // DGII: dirección, municipio y provincia del emisor
-    const addressParts = [street, sector, city, province, zipCode, country].filter(Boolean).join(', ');
-    addWrappedLine(addressParts);
-
-    const contactParts = [companyProfile.phone, companyProfile.email].filter(Boolean).join(' | ');
-    addWrappedLine(contactParts);
-    addWrappedLine(branchText);
-
+    const address = typeof companyProfile.address === 'string' ? companyProfile.address : [street, sector, city, province, zipCode, country].filter(Boolean).join(', ');
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(...muted);
-    if (contactLines.length) {
-        doc.text(contactLines, hasLogo ? 52 : 18, 28, { lineHeightFactor: 1.4 });
-    }
+    const contact = doc.splitTextToSize([
+        companyProfile.rnc && `RNC: ${companyProfile.rnc}`,
+        address,
+        [companyProfile.phone, companyProfile.email].filter(Boolean).join(' | '),
+        branchText,
+    ].filter(Boolean), 104 - issuerX);
+    const contactY = 20 + issuer.length * 5.7;
+    if (contact.length) doc.text(contact, issuerX, contactY, { lineHeightFactor: 1.25 });
 
-    doc.setTextColor(...ink);
+    const numberY = 20 + title.length * 6.5;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13);
-    doc.text(docTitle || 'Documento', 196, 18, { align: 'right' });
-
+    doc.setFontSize(11);
+    doc.setTextColor(...ink);
+    if (numberLabel) doc.text(`${numberLabel} ${docNumber || 'N/A'}`, 196, numberY, { align: 'right' });
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-    if (numberLabel) {
-        doc.text(`${numberLabel} ${docNumber || 'N/A'}`, 196, 26, { align: 'right' });
-    }
-    doc.text(`Fecha: ${formatDate(documentDate)}`, 196, 32, { align: 'right' });
-    // Norma General 06-2018: vencimiento de la secuencia. Notas: comprobante modificado y código de modificación en palabras.
-    rightLines.forEach((line, i) => doc.text(line, 196, 38 + i * 6, { align: 'right' }));
+    doc.setFontSize(9);
+    doc.setTextColor(...muted);
+    const metadata = doc.splitTextToSize([
+        `Fecha de emisión: ${formatDate(documentDate)}`,
+        validUntil && `Vencimiento de secuencia: ${formatDate(validUntil)}`,
+        modification?.ncf && `${String(modification.ncf).startsWith('E') ? 'e-NCF' : 'NCF'} modificado: ${modification.ncf}`,
+        modification?.label,
+    ].filter(Boolean), 84);
+    doc.text(metadata, 196, numberY + 5, { align: 'right', lineHeightFactor: 1.25 });
 
+    const bottom = Math.max(40, contactY + contact.length * 4, numberY + 5 + metadata.length * 4);
+    doc.setDrawColor(...(theme.border || DEFAULT_THEME.border));
+    doc.setLineWidth(0.25);
+    doc.line(14, bottom, 196, bottom);
     setBodyTextColor(doc, theme);
-    doc.setDrawColor(...ink);
-    doc.setLineWidth(0.5);
-    doc.line(14, headerHeight, 196, headerHeight);
-
-    return headerHeight + 6;
+    return bottom + 5;
 };
 
 // Datos del cliente como pide la DGII: RNC/Cédula y nombre o razón social; el resto solo si existe
@@ -221,10 +217,10 @@ const drawInfoCards = (doc, theme, { customerDetails, docData, emitterInfo, star
     doc.setFontSize(8);
     const emitterLines = emitterInfo ? buildEmitterLines(doc, emitterInfo) : [];
 
-    const cardHeight = Math.max(24, customerLines.length * 5 + cardPadding * 2 + 6);
+    const cardHeight = Math.max(customerLines.length, emitterLines.length) * 4.5 + 15;
 
     doc.setFillColor(...(theme.cardBg || DEFAULT_THEME.cardBg));
-    doc.roundedRect(14, startY, cardWidth, cardHeight, 4, 4, 'F');
+    doc.rect(14, startY, 182, cardHeight, 'F');
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
@@ -247,33 +243,6 @@ const drawInfoCards = (doc, theme, { customerDetails, docData, emitterInfo, star
     return startY + cardHeight + 8;
 };
 
-const drawModificationSummary = (doc, theme, { startY, docType, docData, currency }) => {
-    const title = `Detalles de la Nota de ${docType === 'credit-note' ? 'Crédito' : 'Débito'}`;
-    const late = docType === 'credit-note' ? docData.lateNote : null;
-    const detailsLines = [
-        `Tipo: ${docData.noteType || 'N/A'}`,
-        `Factura original afectada: ${docData.originalInvoiceNumber || 'N/A'}`,
-        `Monto: ${formatCurrency(docData.amount || 0, currency)}`,
-        `Motivo: ${docData.reason || 'N/A'}`,
-        ...(late ? [LATE_NOTE_LEGEND] : []),
-    ];
-
-    const content = doc.splitTextToSize(detailsLines, 174);
-    const blockHeight = content.length * 5 + 24;
-
-    doc.setFillColor(...(lightenColor(theme.accent || DEFAULT_THEME.accent, 0.6)));
-    doc.roundedRect(14, startY, 182, blockHeight, 4, 4, 'F');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.text(title, 20, startY + 12);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.text(content, 20, startY + 20, { lineHeightFactor: 1.5 });
-
-    return startY + blockHeight + 8;
-};
 
 const resolveSku = (item) => {
     const isValid = (value) => typeof value === 'string' && value.trim().length > 0;
@@ -296,292 +265,259 @@ const resolveSku = (item) => {
     return match ? String(match).trim() : '-';
 };
 
-const drawItemsTable = (doc, theme, { items = [], currency, startY, pricesIncludeTax, withNotes, unitWords, topMargin = 20, bottomReserve = 20, onNewPage, rowPages = [] }) => {
+const drawItemsTable = (doc, theme, { items = [], currency, startY, pricesIncludeTax, withNotes, fiscal, topMargin, bottomReserve, onNewPage, rowPages }) => {
     if (!items.length) {
         doc.setFont('helvetica', 'italic');
         doc.setFontSize(9);
         doc.text('No se registraron productos o servicios en este documento.', 14, startY + 4);
-        return startY + 16;
+        return startY + 12;
     }
 
-    // Modelo DGII (Informe Técnico e-CF, 18.2.2): Cant. | [E] Descripción | Precio | [Desc.] | ITBIS | Valor.
-    // "E" a la izquierda de los exentos; el código va debajo de la descripción, en pequeño.
-    const skus = items.map((item) => { const sku = resolveSku(item); return sku === '-' ? null : sku; });
-    const discounts = items.map((item) => lineDiscount(item, pricesIncludeTax));
-    const withDiscount = discounts.some((d) => d > 0);
-    const tableRows = items.map((item, i) => {
-        // Compatibilidad con estructura Firebase y PostgreSQL
+    const discounts = items.map((item) => item.printDiscount ?? lineDiscount(item, pricesIncludeTax));
+    const withSurcharge = items.some((item) => item.printSurcharge > 0);
+    const withDiscount = discounts.some((discount) => discount > 0);
+    const notesColumn = withNotes && !fiscal;
+    const body = items.map((item, i) => {
         const name = item.name || item.productName || item.product?.name || '-';
+        const sku = resolveSku(item);
+        const notes = withNotes && (item.customizationNotes || item.description || item.notes);
         const { unit: price, amount } = docLine(item, pricesIncludeTax);
         const rate = Number(item.taxRate) || 0;
-        const itbis = round2(amount * rate / 100);
-        const row = [item.quantity ? qtyText(item, { words: unitWords }) : '0', rate === 0 ? `E  ${name}` : name];
-        if (withNotes) row.push(item.customizationNotes || item.description || item.notes || '—');
+        const description = [
+            rate === 0 ? `E  ${name}` : name,
+            sku !== '-' && `Cód. ${sku}`,
+            fiscal && notes && `Notas: ${notes}`,
+        ].filter(Boolean).join('\n');
+        const row = [qtyText(fiscal ? { quantity: item.quantity } : item), description];
+        if (fiscal) {
+            const unitCode = item.packaging?.unitCode ?? item.unitCode;
+            const unit = [...BASE_UNITS, ...PACKAGE_TYPES].find((entry) => entry.dgii === Number(unitCode));
+            row.push(unit?.label || BASE_UNITS.find((entry) => entry.code === item.product?.unit)?.label || 'Unidad');
+        }
+        if (notesColumn) row.push(notes || '-');
         row.push(formatCurrency(price, currency));
-        if (withDiscount) row.push(discounts[i] > 0 ? formatCurrency(-discounts[i], currency) : '—');
-        row.push(formatCurrency(itbis, currency), formatCurrency(amount, currency));
+        if (withDiscount) row.push(discounts[i] > 0 ? formatCurrency(-discounts[i], currency) : '-');
+        if (withSurcharge) row.push(item.printSurcharge > 0 ? formatCurrency(item.printSurcharge, currency) : '-');
+        row.push(formatCurrency(item.printItbis ?? round2(amount * rate / 100), currency), formatCurrency(amount, currency));
         return row;
     });
 
-    const head = ['Cant.', 'Descripción', ...(withNotes ? ['Notas'] : []), 'Precio', ...(withDiscount ? ['Desc.'] : []), 'ITBIS', 'Valor'];
-    const qtyWidth = unitWords ? 24 : 18;
-    const moneyWidth = withDiscount ? 28 : 30;
-    const moneyCols = withDiscount ? 4 : 3;
-    const firstMoney = withNotes ? 3 : 2;
+    const head = ['Cant.', 'Descripción', ...(fiscal ? ['Unidad de medida'] : []), ...(notesColumn ? ['Notas'] : []),
+        'Precio', ...(withDiscount ? ['Desc.'] : []), ...(withSurcharge ? ['Recargo'] : []), 'ITBIS', 'Valor'];
+    const qtyWidth = fiscal ? 15 : 22;
+    const extraWidth = fiscal ? 23 : notesColumn ? 27 : 0;
+    const moneyCols = 3 + Number(withDiscount) + Number(withSurcharge);
+    const moneyWidth = moneyCols === 5 ? 23 : moneyCols === 4 ? 26 : 29;
+    const firstMoney = head.length - moneyCols;
     const columnStyles = {
-        0: { halign: 'center', cellWidth: qtyWidth },
-        1: { cellWidth: 182 - qtyWidth - (withNotes ? 28 : 0) - moneyWidth * moneyCols },
-        ...(withNotes ? { 2: { cellWidth: 28 } } : {}),
+        0: { halign: 'right', cellWidth: qtyWidth },
+        1: { cellWidth: 182 - qtyWidth - extraWidth - moneyWidth * moneyCols },
+        ...(extraWidth ? { 2: { cellWidth: extraWidth } } : {}),
     };
-    // Montos con menos relleno lateral para que "RD$4,500.00" no se parta en dos líneas
-    for (let c = firstMoney; c < firstMoney + moneyCols; c += 1) {
-        columnStyles[c] = { halign: 'right', cellWidth: moneyWidth, cellPadding: { top: 4, right: 3, bottom: 4, left: 2 } };
+    for (let c = firstMoney; c < head.length; c += 1) {
+        columnStyles[c] = { halign: 'right', cellWidth: moneyWidth };
     }
-    const muted = theme.textSecondary || DEFAULT_THEME.textSecondary;
 
     doc.autoTable({
+        ...documentTableStyles(theme),
         head: [head],
-        body: tableRows,
+        body,
         startY,
-        theme: 'grid',
-        // Paginación (Informe Técnico e-CF 18.2): el encabezado se repite en cada página y abajo queda espacio para el pie
         margin: { left: 14, right: 14, top: topMargin, bottom: bottomReserve },
-        didDrawPage: (d) => { if (d.pageNumber > 1) onNewPage?.(); },
-        styles: {
-            fontSize: 9,
-            cellPadding: { top: 4, right: 4, bottom: 4, left: 4 },
-            textColor: theme.textPrimary || DEFAULT_THEME.textPrimary,
-            lineColor: theme.border || DEFAULT_THEME.border,
-        },
-        headStyles: {
-            fillColor: theme.subtleBg || DEFAULT_THEME.subtleBg, // formato blanco: cabecera de tabla clara
-            textColor: theme.textPrimary || DEFAULT_THEME.textPrimary,
-            fontStyle: 'bold',
-        },
-        alternateRowStyles: {
-            fillColor: theme.tableAltRow || DEFAULT_THEME.tableAltRow,
-        },
+        rowPageBreak: 'avoid',
+        willDrawPage: (data) => { if (data.pageNumber > 1) onNewPage(); },
         columnStyles,
-        tableWidth: 182,
-        didParseCell: (d) => {
-            if (d.section === 'head') d.cell.styles.halign = d.column.index === 0 ? 'center' : d.column.index >= firstMoney ? 'right' : 'left';
-            if (d.section === 'body' && d.column.index === 1 && skus[d.row.index]) d.cell.styles.cellPadding = { top: 4, right: 4, bottom: 8, left: 4 };
+        didParseCell: (data) => {
+            if (data.section === 'head') {
+                data.cell.styles.halign = data.column.index === 0 || data.column.index >= firstMoney ? 'right' : 'left';
+            }
         },
-        didDrawCell: (d) => {
-            if (d.section === 'body' && d.column.index === 0) rowPages[d.row.index] = doc.internal.getCurrentPageInfo().pageNumber;
-            if (d.section !== 'body' || d.column.index !== 1 || !skus[d.row.index]) return;
-            doc.setFontSize(7);
-            doc.setTextColor(...muted);
-            doc.text(`Cód. ${skus[d.row.index]}`, d.cell.x + 4, d.cell.y + d.cell.height - 3);
-            doc.setFontSize(9);
-            setBodyTextColor(doc, theme);
+        didDrawCell: (data) => {
+            if (data.section === 'body' && data.column.index === 0 && data.row.index >= 0) {
+                rowPages[data.row.index] = doc.internal.getCurrentPageInfo().pageNumber;
+            }
         },
     });
-
     return doc.lastAutoTable.finalY + 6;
 };
 
-const drawFinancialSection = (doc, theme, { docData, currency, bankDetails, startY: firstY, newPage }) => {
-    let startY = firstY;
-    const cardWidth = 86;
-    const summaryX = bankDetails?.bankName ? 110 : 14;
-    
-    // Compatibilidad Firebase y PostgreSQL
-    const coupon = docTotals(docData); // con cupón: suma de las líneas (incluye lo exento) y la parte del cupón en la base
+const documentTableStyles = (theme) => ({
+    theme: 'plain',
+    tableWidth: 182,
+    styles: {
+        fontSize: 9,
+        cellPadding: { top: 2.7, right: 2.3, bottom: 2.7, left: 2.3 },
+        textColor: theme.textPrimary,
+        lineColor: theme.border,
+        lineWidth: { bottom: 0.18 },
+    },
+    headStyles: { fillColor: theme.subtleBg, textColor: theme.textPrimary, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: theme.tableAltRow },
+});
+
+const drawFinancialSection = (doc, theme, { docData, currency, bankDetails, startY, newPage, contentBottom, lines, noteAmount }) => {
+    const cardWidth = 81;
+    const summaryX = 115;
+    const coupon = docTotals(docData);
     const split = baseSplit(docData);
-    const taxableAmount = coupon?.subtotal ?? split.gravado;
-    const exemptAmount = coupon ? 0 : split.exento;
-    const taxAmount = docData.itbis ?? docData.taxAmount ?? 0;
-    const totalAmount = docData.total ?? 0;
-    const discAmount = coupon?.discount ?? docData.discountAmount ?? 0;
-    
     const summaryEntries = [
-        { label: 'Monto gravado', value: taxableAmount },
-        { label: 'Monto exento', value: exemptAmount },
+        ['Subtotal gravado', coupon?.subtotal ?? split.gravado],
+        ['Subtotal exento', coupon ? 0 : split.exento],
+        ...((coupon?.discount ?? docData.discountAmount) > 0 ? [['Descuento', -(coupon?.discount ?? docData.discountAmount)]] : []),
+        ['Total ITBIS', docData.itbis ?? docData.taxAmount ?? 0],
     ];
+    if (noteAmount !== undefined && !lines) summaryEntries.length = 0;
 
-    if (discAmount > 0) {
-        summaryEntries.push({ label: 'Descuento', value: -discAmount });
-    }
-
-    summaryEntries.push(
-        { label: 'ITBIS (18%)', value: taxAmount },
-        { label: 'Total', value: totalAmount, highlight: true },
-    );
-
-    // Compacto para que el QR del e-CF quepa en la primera página
-    const terms = termLines(docData).flatMap((l) => doc.splitTextToSize(l, cardWidth - 16));
-    const summaryHeight = summaryEntries.length * 8 + 20 + terms.length * 4.5;
-    const bankHeight = bankDetails?.bankName ? 52 : 0;
-    const boxHeight = Math.max(summaryHeight, bankHeight);
-    const adjustedHeight = boxHeight || summaryHeight;
-    if (newPage && startY + adjustedHeight > doc.internal.pageSize.height - 14) startY = newPage();
-
-    if (bankDetails?.bankName) {
-        doc.setFillColor(...(theme.subtleBg || DEFAULT_THEME.subtleBg));
-        doc.roundedRect(14, startY, cardWidth, adjustedHeight, 4, 4, 'F');
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10);
-        doc.text('Pago por transferencia', 22, startY + 10);
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(9);
-        const lines = doc.splitTextToSize([
-            `Banco: ${bankDetails.bankName || ''}`,
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    const terms = termLines(docData);
+    const detail = [
+        ...(bankDetails?.bankName ? [
+            `Banco: ${bankDetails.bankName}`,
             `Beneficiario: ${bankDetails.beneficiaryName || ''}`,
             `Tipo de cuenta: ${bankDetails.accountType || ''}`,
             `No. de cuenta: ${bankDetails.accountNumber || ''}`,
             `RNC/Cédula: ${bankDetails.beneficiaryId || ''}`,
-        ], cardWidth - 16);
-        doc.text(lines, 22, startY + 18, { lineHeightFactor: 1.4 });
+        ] : []),
+        ...terms,
+        docData.exemptionNumber && `Exento de ITBIS - Carnet N.º ${docData.exemptionNumber}`,
+    ].filter(Boolean);
+    const wrapped = doc.splitTextToSize(detail, 94);
+    const summaryHeight = 16 + summaryEntries.length * 5.6;
+    // Los plazos largos pueden ocupar varias hojas; el total queda después de ellos.
+    while (wrapped.length && startY + Math.max(summaryHeight, 14 + wrapped.length * 4.3) > contentBottom) {
+        const fit = Math.floor((contentBottom - startY - 14) / 4.3);
+        if (fit > 0) drawPaymentDetails(doc, theme, wrapped.splice(0, fit), startY, bankDetails);
+        startY = newPage();
     }
-
-    doc.setFillColor(...(theme.cardBg || DEFAULT_THEME.cardBg));
-    doc.roundedRect(summaryX, startY, cardWidth, adjustedHeight, 4, 4, 'F');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.text('Resumen', summaryX + 8, startY + 10);
-
-    let cursorY = startY + 20;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-
-    summaryEntries.forEach(({ label, value, highlight }) => {
-        if (highlight) {
-            doc.setFont('helvetica', 'bold');
-            doc.setFontSize(11);
-        }
-        doc.text(label, summaryX + 8, cursorY);
-        doc.text(formatCurrency(value, currency), summaryX + cardWidth - 8, cursorY, { align: 'right' });
-        if (highlight) {
-            doc.setFont('helvetica', 'normal');
-            doc.setFontSize(9);
-        }
-        cursorY += 8;
-    });
-
-    if (docData.exemptionNumber) {
-        doc.setFontSize(8);
-        doc.text(`Exento de ITBIS — Carnet N.º ${docData.exemptionNumber}`, summaryX + 8, cursorY - 2);
-    }
-
-    if (terms.length) {
-        doc.setFontSize(8);
-        terms.forEach((line, i) => doc.text(line, summaryX + 8, cursorY + 2 + i * 4.5));
-    }
-
-    return startY + adjustedHeight;
-};
-
-const drawExtraNotes = (doc, theme, { startY, docData, newPage }) => {
-    const notes = docData?.notes || docData?.termsAndConditions || docData?.observations;
-    if (!notes) {
-        return startY;
-    }
-
-    const maxY = doc.internal.pageSize.height - 20;
-    let currentY = startY;
-    if (currentY + 30 > maxY) {
-        if (newPage) currentY = newPage();
-        else { doc.addPage(); currentY = 20; }
-    }
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.text('Notas adicionales', 14, currentY + 6);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    const text = doc.splitTextToSize(notes, 182);
-    doc.text(text, 14, currentY + 14, { lineHeightFactor: 1.5 });
-
-    return currentY + 14 + text.length * 5;
-};
-
-// Informe Técnico e-CF 18.2.3: el QR va abajo a la izquierda, a 2 cm o más del borde de la hoja, de 22 mm o más
-const QR_X = 21;
-
-const drawEcfFooter = (doc, theme, { startY, ecfData, newPage }) => {
-    if (!ecfData || !ecfData.eNcf) return startY;
-
-    const maxY = doc.internal.pageSize.height - 12;
-    let currentY = startY + 2;
-    if (currentY + 42 > maxY) {
-        if (newPage) currentY = newPage();
-        else { doc.addPage(); currentY = 20; }
-    }
-
-    // Bloque e-CF
-    doc.setFillColor(245, 247, 255);
-    doc.roundedRect(14, currentY, 182, 40, 4, 4, 'F');
-
-    // QR de consulta en la DGII, dibujado módulo a módulo (jsPDF no puede cargar imágenes remotas)
-    if (ecfData.qrCodeUrl) {
-        const modules = qrModules(ecfData.qrCodeUrl);
-        const cell = 32 / modules.length;
-        doc.setFillColor(255, 255, 255);
-        doc.rect(QR_X, currentY + 4, 32, 32, 'F');
-        doc.setFillColor(0, 0, 0);
-        modules.forEach((row, y) => row.forEach((on, x) => {
-            if (on) doc.rect(QR_X + x * cell, currentY + 4 + y * cell, cell, cell, 'F');
-        }));
-    }
-
-    const textX = ecfData.qrCodeUrl ? QR_X + 38 : 22;
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(79, 70, 229); // brand-600
-    doc.text('Comprobante Fiscal Electrónico (e-CF)', textX, currentY + 10);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(...(theme.textPrimary || DEFAULT_THEME.textPrimary));
-    doc.text(`e-NCF: ${ecfData.eNcf}`, textX, currentY + 18);
-
-    if (ecfData.securityCode) {
-        doc.text(`Código de seguridad: ${ecfData.securityCode}`, textX, currentY + 23);
-    }
-    if (ecfData.signedAt) {
-        doc.text(`Fecha de firma digital: ${ecfData.signedAt}`, textX, currentY + 28);
-    }
-
-    doc.setFontSize(7);
-    doc.setTextColor(...(theme.textSecondary || DEFAULT_THEME.textSecondary));
-    doc.text('Escanea el código para consultar este comprobante en la DGII', textX, currentY + 35);
+    if (startY + summaryHeight > contentBottom) startY = newPage();
+    if (wrapped.length) drawPaymentDetails(doc, theme, wrapped, startY, bankDetails);
 
     setBodyTextColor(doc, theme);
-    return currentY + 44;
+    doc.setDrawColor(...theme.border);
+    doc.setLineWidth(0.25);
+    doc.line(summaryX, startY, 196, startY);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    summaryEntries.forEach(([label, value], i) => {
+        const y = startY + 5.6 * (i + 1);
+        doc.text(label, summaryX + 4, y);
+        doc.text(formatCurrency(value, currency), 192, y, { align: 'right' });
+    });
+
+    const totalY = startY + summaryEntries.length * 5.6 + 4;
+    doc.setFillColor(...theme.subtleBg);
+    doc.rect(summaryX, totalY, cardWidth, 12, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.text(noteAmount !== undefined && !lines ? 'Monto de la nota' : 'Total', summaryX + 4, totalY + 8);
+    doc.text(formatCurrency(docData.total ?? noteAmount ?? 0, currency), 192, totalY + 8, { align: 'right' });
+};
+
+const drawPaymentDetails = (doc, theme, lines, startY, bankDetails) => {
+    setBodyTextColor(doc, theme);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text(bankDetails?.bankName ? 'Pago por transferencia' : 'Condiciones de pago', 14, startY + 5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.text(lines, 14, startY + 11, { lineHeightFactor: 1.35 });
+};
+
+const drawExtraNotes = (doc, theme, { startY, newPage, contentBottom, title, notes, shaded = false }) => {
+    if (!notes) return startY;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    const lines = doc.splitTextToSize(notes, 170);
+    while (lines.length) {
+        const fit = Math.floor((contentBottom - startY - 15) / 4.5);
+        if (fit < 1) {
+            startY = newPage();
+            continue;
+        }
+        const chunk = lines.splice(0, fit);
+        const height = 15 + chunk.length * 4.5;
+        if (shaded) {
+            doc.setFillColor(...lightenColor(theme.accent, 0.88));
+            doc.rect(14, startY, 182, height, 'F');
+        }
+        setBodyTextColor(doc, theme);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.text(title, 20, startY + 6);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.text(chunk, 20, startY + 12, { lineHeightFactor: 1.4 });
+        startY = lines.length ? newPage() : startY + height + 4;
+    }
+    return startY;
+};
+
+const QR_X = 20;
+const QR_SIZE = 26;
+const FISCAL_FOOTER = 57;
+
+const drawEcfFooter = (doc, theme, { top, ecf, modules }) => {
+    const x = QR_X + 3;
+    if (modules.length) {
+        const cell = QR_SIZE / modules.length;
+        doc.setFillColor(255, 255, 255);
+        doc.rect(QR_X, top, QR_SIZE + 6, QR_SIZE + 6, 'F');
+        doc.setFillColor(0, 0, 0);
+        modules.forEach((row, y) => row.forEach((on, column) => {
+            if (on) doc.rect(x + column * cell, top + 3 + y * cell, cell, cell, 'F');
+        }));
+        doc.link(QR_X, top, QR_SIZE + 6, QR_SIZE + 6, { url: ecf.qrCodeUrl });
+    }
+    const labelY = modules.length ? top + QR_SIZE + 10 : top + 8;
+    setBodyTextColor(doc, theme);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    if (ecf.securityCode) doc.text(`Código de seguridad: ${ecf.securityCode}`, x, labelY);
+    if (ecf.signedAt) doc.text(`Fecha de firma digital: ${ecf.signedAt}`, x, labelY + 4);
 };
 
 // Paginación (Informe Técnico e-CF 18.2.3): con más de una página, cada una lleva "Página X de N"; las que no son la
 // última llevan sus subtotales (gravado, exento, ITBIS y monto total de la página) y la información de consulta del e-CF.
-const drawPageFooters = (doc, theme, { docData, currency, rowPages }) => {
+
+const drawPageFooters = (doc, theme, { docData, currency, rowPages = [] } = {}) => {
     const pages = doc.internal.getNumberOfPages();
-    if (pages < 2) return;
     const height = doc.internal.pageSize.height;
     const items = docData?.items || [];
     const ecf = docData?.ecfData;
-    const muted = theme.textSecondary || DEFAULT_THEME.textSecondary;
+    if (pages < 2 && !ecf) return;
+    const modules = ecf?.qrCodeUrl ? qrModules(ecf.qrCodeUrl) : [];
+    const top = height - (ecf ? FISCAL_FOOTER : 29);
+    const itemsByPage = new Map();
+    rowPages.forEach((page, i) => {
+        if (!itemsByPage.has(page)) itemsByPage.set(page, []);
+        itemsByPage.get(page).push(items[i]);
+    });
 
     for (let page = 1; page <= pages; page += 1) {
         doc.setPage(page);
+        doc.setDrawColor(...theme.border);
+        doc.setLineWidth(0.25);
+        doc.line(14, top, 196, top);
+        if (ecf) drawEcfFooter(doc, theme, { top: top + 1, ecf, modules });
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
-        doc.setTextColor(...muted);
-        doc.text(`Página ${page} de ${pages}`, 196, height - 6, { align: 'right' });
-        setBodyTextColor(doc, theme);
-        if (page === pages) continue;
+        doc.setTextColor(...theme.textSecondary);
+        if (pages > 1) doc.text(`Página ${page} de ${pages}`, 196, height - 8, { align: 'right' });
 
-        const onPage = items.filter((_, i) => rowPages[i] === page);
-        if (!onPage.length) continue;
-        let gravado = 0; let exento = 0; let itbis = 0;
+        const onPage = itemsByPage.get(page);
+        if (page === pages || !onPage?.length) continue;
+        let gravado = 0;
+        let exento = 0;
+        let itbis = 0;
         onPage.forEach((item) => {
-            const { amount } = docLine(item, docData?.pricesIncludeTax);
+            const { amount } = docLine(item, docData.pricesIncludeTax);
             const rate = Number(item.taxRate) || 0;
-            if (rate > 0) { gravado += amount; itbis += round2(amount * rate / 100); } else exento += amount;
+            if (rate > 0) {
+                gravado += amount;
+                itbis += item.printItbis ?? round2(amount * rate / 100);
+            } else exento += amount;
         });
         const lines = [
             ['Subtotal gravado página', gravado],
@@ -589,26 +525,11 @@ const drawPageFooters = (doc, theme, { docData, currency, rowPages }) => {
             ['Subtotal ITBIS página', itbis],
             ['Monto total página', gravado + exento + itbis],
         ];
-        const top = height - (ecf?.qrCodeUrl ? 40 : 30);
         lines.forEach(([label, value], i) => {
             doc.setFont('helvetica', i === lines.length - 1 ? 'bold' : 'normal');
-            doc.text(label, 120, top + i * 5);
-            doc.text(formatCurrency(round2(value), currency), 196, top + i * 5, { align: 'right' });
+            doc.text(label, 115, top + 5 + i * 4.5);
+            doc.text(formatCurrency(round2(value), currency), 196, top + 5 + i * 4.5, { align: 'right' });
         });
-
-        if (ecf?.qrCodeUrl) {
-            // QR de 22 mm (mínimo DGII) a 2 cm del borde, con su código de seguridad y fecha de firma
-            const size = 22;
-            const qrTop = height - 40;
-            const modules = qrModules(ecf.qrCodeUrl);
-            const cell = size / modules.length;
-            doc.setFillColor(0, 0, 0);
-            modules.forEach((row, y) => row.forEach((on, x) => { if (on) doc.rect(QR_X + x * cell, qrTop + y * cell, cell, cell, 'F'); }));
-            doc.setFont('helvetica', 'normal');
-            doc.setFontSize(7);
-            doc.text(`Código de seguridad: ${ecf.securityCode || ''}`, QR_X + size + 4, qrTop + 8);
-            if (ecf.signedAt) doc.text(`Fecha de firma digital: ${ecf.signedAt}`, QR_X + size + 4, qrTop + 13);
-        }
     }
 };
 
@@ -644,9 +565,13 @@ export const voucherDocData = (expense, currency = 'DOP') => {
     const base = n(expense.montoBienes) + n(expense.montoServicios) || n(expense.montoFacturado);
     const total = base + itbis;
     const withheld = n(expense.itbisRetenido) + n(expense.montoRetencionIsr);
-    const items = [['Bienes', expense.montoBienes], ['Servicios', expense.montoServicios]]
-        .filter(([, amount]) => n(amount) > 0)
-        .map(([name, amount]) => ({ productName: name, description: expense.description || '', quantity: 1, unitPrice: n(amount) }));
+    let assignedItbis = 0;
+    const amounts = [['Bienes', expense.montoBienes], ['Servicios', expense.montoServicios]].filter(([, amount]) => n(amount) > 0);
+    const items = amounts.map(([name, amount], i) => {
+        const printItbis = round2(i === amounts.length - 1 ? itbis - assignedItbis : itbis * n(amount) / base);
+        assignedItbis += printItbis;
+        return { productName: name, description: expense.description || '', quantity: 1, unitPrice: n(amount), taxRate: itbis > 0 ? 18 : 0, printItbis };
+    });
     const notes = [
         n(expense.itbisRetenido) > 0 && `ITBIS retenido: ${formatCurrency(n(expense.itbisRetenido), currency)}`,
         n(expense.montoRetencionIsr) > 0 && `ISR retenido: ${formatCurrency(n(expense.montoRetencionIsr), currency)}`,
@@ -694,6 +619,36 @@ export const purchaseOrderDocData = (order) => {
     };
 };
 
+// Use los montos firmados al reimprimir una nota, aunque haya cambiado la factura de origen.
+const readSignedNote = (signedXml) => {
+    if (!signedXml) return null;
+    const xml = new DOMParser().parseFromString(signedXml, 'application/xml');
+    const totals = xml.querySelector('Encabezado > Totales');
+    const rows = Array.from(xml.querySelectorAll('DetallesItems > Item'));
+    if (!totals || !rows.length) return null;
+
+    const field = (element, tag) => element.querySelector(tag)?.textContent;
+    const number = (element, tag) => Number(field(element, tag) || 0);
+    const rates = { 1: number(totals, 'ITBIS1'), 2: number(totals, 'ITBIS2'), 3: number(totals, 'ITBIS3') };
+    return {
+        items: rows.map((item) => ({
+            name: field(item, 'NombreItem'),
+            quantity: number(item, 'CantidadItem'),
+            unitCode: number(item, 'UnidadMedida'),
+            unitPrice: number(item, 'PrecioUnitarioItem'),
+            subtotal: number(item, 'MontoItem'),
+            taxRate: rates[number(item, 'IndicadorFacturacion')] || 0,
+            printDiscount: number(item, 'DescuentoMonto'),
+            printSurcharge: number(item, 'RecargoMonto'),
+        })),
+        date: xml.querySelector('Emisor > FechaEmision')?.textContent,
+        taxable: number(totals, 'MontoGravadoTotal'),
+        exempt: number(totals, 'MontoExento'),
+        itbis: number(totals, 'TotalITBIS'),
+        total: number(totals, 'MontoTotal'),
+    };
+};
+
 export const generatePDF = async (docData, docType, companyProfile, customerDetails, emitterInfo, action = 'view') => {
     if (docType === 'purchase-order') docData = purchaseOrderDocData(docData);
     if (docType === 'purchase-voucher') docData = voucherDocData(docData, companyProfile?.currency || 'DOP');
@@ -708,16 +663,17 @@ export const generatePDF = async (docData, docType, companyProfile, customerDeta
     }
 
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF();
+    const doc = new jsPDF({ format: 'a4' });
     const currency = companyProfile?.currency || 'USD';
     const theme = resolveTheme(companyProfile);
 
+    docData ||= {};
     let docTitle = '';
     let docNumber = '';
     let numberLabel = 'NCF:';
     let documentDate = docData?.date;
     let isModificationDocument = false;
-    const validUntil = ['invoice', 'purchase-voucher'].includes(docType) ? (docData?.ncfExpiresAt || docData?.ecfData?.sequenceExpiresAt?.split('-').reverse().join('-')) : null;
+    const validUntil = ['invoice', 'purchase-voucher', 'debit-note'].includes(docType) ? (docData?.ncfExpiresAt || docData?.ecfData?.sequenceExpiresAt) : null;
     // NCF guardado por el servidor (ncfNumber); "ncf" es el formato anterior
     const savedNcf = docData?.ncfNumber && docData.ncfNumber !== 'NoFiscal' ? docData.ncfNumber : null;
 
@@ -782,66 +738,79 @@ export const generatePDF = async (docData, docType, companyProfile, customerDeta
 
     if (numberLabel === 'NCF:' && String(docNumber || '').startsWith('E')) numberLabel = 'e-NCF:';
 
-    const headerArgs = { docData, companyProfile, docTitle, numberLabel, docNumber, documentDate, validUntil, modification: modificationInfo(docType, docData) };
-    // Página nueva con el encabezado repetido (DGII: el encabezado va en cada página)
-    const newPage = () => { doc.addPage(); return drawDocumentHeader(doc, theme, headerArgs); };
-    let cursorY = drawDocumentHeader(doc, theme, headerArgs);
+    const original = docData?.originalInvoice || docData?.invoice;
+    const fiscal = isEcfDoc(docData);
+    const signedNote = isModificationDocument && readSignedNote(docData.ecfData?.signedNoteXml);
+    const noteDetail = !signedNote && isModificationDocument && fiscal && original && Number(docData.amount) > 0
+        ? noteLines(docData, original, { lines: noteReturnLines(docData, original) }).map((item) => {
+            const { base, itbis } = lineCalc(item);
+            const adjustment = round2(item.quantity * item.unitPrice - base);
+            return { ...item, subtotal: base, printItbis: itbis, printDiscount: Math.max(0, adjustment), printSurcharge: Math.max(0, -adjustment) };
+        })
+        : null;
+    const detail = signedNote?.items || noteDetail;
+    if (detail) {
+        docData = {
+            ...docData,
+            items: detail,
+            pricesIncludeTax: false,
+            itbis: signedNote?.itbis ?? round2(detail.reduce((sum, item) => sum + item.printItbis, 0)),
+            total: signedNote?.total ?? round2(detail.reduce((sum, item) => sum + item.subtotal + item.printItbis, 0)),
+            ...(signedNote && { montoGravado: signedNote.taxable, montoExento: signedNote.exempt }),
+        };
+    }
+
+    const headerArgs = { docData, companyProfile, docTitle, numberLabel, docNumber, documentDate: signedNote?.date || documentDate || docData?.createdAt, validUntil, modification: modificationInfo(docType, docData) };
+    const parties = {
+        customerDetails, docData, emitterInfo,
+        leftTitle: docType === 'purchase-voucher' ? (['B11', 'E41'].includes(docData?.issuedVoucher) ? 'Vendedor' : 'Proveedor') : docType === 'purchase-order' ? 'Suplidor' : 'Cliente',
+    };
+    const drawHeader = () => drawInfoCards(doc, theme, { ...parties, startY: drawDocumentHeader(doc, theme, headerArgs) });
+    const newPage = () => { doc.addPage(); return drawHeader(); };
+    let cursorY = drawHeader();
     const headerBottom = cursorY;
+    const bottomReserve = (docData?.ecfData ? FISCAL_FOOTER : 29) + 3;
+    const contentBottom = doc.internal.pageSize.height - bottomReserve;
     const rowPages = [];
 
-    cursorY = drawInfoCards(doc, theme, {
-        customerDetails,
-        docData,
-        emitterInfo,
-        startY: cursorY,
-        leftTitle: docType === 'purchase-voucher' ? (['B11', 'E41'].includes(docData?.issuedVoucher) ? 'Vendedor' : 'Proveedor') : docType === 'purchase-order' ? 'Suplidor' : 'Cliente',
-    });
-
     if (isModificationDocument) {
-        cursorY = drawModificationSummary(doc, theme, {
-            startY: cursorY,
-            docType,
-            docData,
-            currency,
-        });
-    } else {
+        const notes = [
+            docData.noteType && `Tipo: ${docData.noteType}`,
+            (docData.originalInvoiceNumber || original?.invoiceNumber || original?.orderNumber) &&
+                `Factura original: ${docData.originalInvoiceNumber || original.invoiceNumber || original.orderNumber}`,
+            docData.reason && `Motivo: ${docData.reason}`,
+            docType === 'credit-note' && docData.lateNote && LATE_NOTE_LEGEND,
+        ].filter(Boolean).join('\n');
+        cursorY = drawExtraNotes(doc, theme, { startY: cursorY, newPage, contentBottom, title: 'Motivo y referencia', notes, shaded: true });
+    }
+    if (!isModificationDocument || detail) {
         cursorY = drawItemsTable(doc, theme, {
             items: docData?.items || [],
             currency,
             pricesIncludeTax: docData?.pricesIncludeTax,
             startY: cursorY,
-            withNotes: docType === 'purchase-order' ? false : showNotesColumn(companyProfile),
-            unitWords: isEcfDoc(docData),
+            withNotes: !['purchase-order', 'credit-note', 'debit-note'].includes(docType) && showNotesColumn(companyProfile),
+            fiscal,
             topMargin: headerBottom,
-            bottomReserve: docData?.ecfData?.qrCodeUrl ? 44 : 30,
-            onNewPage: () => drawDocumentHeader(doc, theme, headerArgs),
+            bottomReserve,
+            onNewPage: drawHeader,
             rowPages,
-        });
-
-        cursorY = drawFinancialSection(doc, theme, {
-            docData,
-            currency,
-            bankDetails: ['purchase-voucher', 'purchase-order'].includes(docType) ? null : companyProfile?.bankDetails,
-            startY: cursorY + 4,
-            newPage,
         });
     }
 
     cursorY = drawExtraNotes(doc, theme, {
-        startY: cursorY + 8,
-        docData,
+        startY: cursorY + 3,
         newPage,
+        contentBottom,
+        title: 'Notas adicionales',
+        notes: docData?.notes || docData?.termsAndConditions || docData?.observations,
     });
-
-    // e-CF: Representación Impresa con QR de validación
-    if (docData?.ecfData) {
-        cursorY = drawEcfFooter(doc, theme, {
-            startY: cursorY,
-            ecfData: docData.ecfData,
-            newPage,
-        });
-    }
-
+    drawFinancialSection(doc, theme, {
+        docData, currency, newPage, contentBottom, startY: cursorY + 3,
+        bankDetails: ['invoice', 'quote'].includes(docType) ? companyProfile?.bankDetails : null,
+        lines: detail,
+        noteAmount: isModificationDocument ? (docData.amount ?? 0) : undefined,
+    });
     drawPageFooters(doc, theme, { docData, currency, rowPages });
 
     return handleActionOutput(doc, action, `${docType}-${docNumber || 'documento'}.pdf`);
@@ -857,21 +826,20 @@ export const generateAccountStatementPDF = async ({ entries = [], companyProfile
     }
 
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF();
+    const doc = new jsPDF({ format: 'a4' });
     const theme = resolveTheme(companyProfile);
     const currency = companyProfile?.currency || 'USD';
 
     const referenceInvoice = entries[0]?.invoice || {};
 
-    let cursorY = drawDocumentHeader(doc, theme, {
+    const headerArgs = {
         companyProfile,
         docTitle: 'Estado de Cuenta',
         numberLabel: 'ID Cliente:',
         docNumber: customerTaxId(customer, referenceInvoice) || customer?.customerCode || '',
         documentDate: new Date(),
-    });
-
-    cursorY = drawInfoCards(doc, theme, {
+    };
+    const parties = {
         customerDetails: {
             name: customer?.name || referenceInvoice.customerName,
             identificationNumber: customerTaxId(customer, referenceInvoice),
@@ -884,8 +852,9 @@ export const generateAccountStatementPDF = async ({ entries = [], companyProfile
             fullName: companyProfile?.contactName || companyProfile?.name,
             cargo: companyProfile?.contactRole || 'Atención al cliente',
         },
-        startY: cursorY,
-    });
+    };
+    const headerBottom = drawInfoCards(doc, theme, { ...parties, startY: drawDocumentHeader(doc, theme, headerArgs) });
+    let cursorY = headerBottom;
 
     const tableRows = entries.map((entry) => ([
         entry.invoice?.orderNumber || entry.invoice?.invoiceNumber || entry.invoice?.id || '-',
@@ -902,22 +871,12 @@ export const generateAccountStatementPDF = async ({ entries = [], companyProfile
             head: [['Documento', 'Emisión', 'Vencimiento', 'Total', 'Pagado', 'Pendiente', 'Estado']],
             body: tableRows,
             startY: cursorY,
-            theme: 'grid',
-            margin: { left: 14, right: 14 },
-            styles: {
-                fontSize: 9,
-                cellPadding: 4,
-                textColor: theme.textPrimary || DEFAULT_THEME.textPrimary,
-                lineColor: theme.border || DEFAULT_THEME.border,
+            ...documentTableStyles(theme),
+            margin: { left: 14, right: 14, top: headerBottom, bottom: 32 },
+            willDrawPage: (data) => {
+                if (data.pageNumber > 1) drawInfoCards(doc, theme, { ...parties, startY: drawDocumentHeader(doc, theme, headerArgs) });
             },
-            headStyles: {
-                fillColor: theme.subtleBg || DEFAULT_THEME.subtleBg, // formato blanco: cabecera de tabla clara
-                textColor: theme.textPrimary || DEFAULT_THEME.textPrimary,
-                fontStyle: 'bold',
-            },
-            alternateRowStyles: {
-                fillColor: theme.tableAltRow || DEFAULT_THEME.tableAltRow,
-            },
+
             columnStyles: {
                 0: { cellWidth: 28 },
                 1: { cellWidth: 26 },
@@ -938,25 +897,28 @@ export const generateAccountStatementPDF = async ({ entries = [], companyProfile
     }
 
     const summary = entries.reduce((acc, entry) => {
-        acc.total += entry.total || 0;
-        acc.paid += entry.paid || 0;
-        acc.outstanding += entry.outstanding || 0;
+        acc.total += Number(entry.total) || 0;
+        acc.paid += Number(entry.paid) || 0;
+        acc.outstanding += Number(entry.outstanding) || 0;
         return acc;
     }, { total: 0, paid: 0, outstanding: 0 });
 
-    doc.setFillColor(...(theme.cardBg || DEFAULT_THEME.cardBg));
-    doc.roundedRect(14, cursorY, 86, 54, 4, 4, 'F');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.text('Resumen de cuenta', 22, cursorY + 10);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.text(`Total facturado: ${formatCurrency(summary.total, currency)}`, 22, cursorY + 20);
-    doc.text(`Total pagado: ${formatCurrency(summary.paid, currency)}`, 22, cursorY + 30);
-    doc.setFont('helvetica', 'bold');
-    doc.text(`Saldo pendiente: ${formatCurrency(summary.outstanding, currency)}`, 22, cursorY + 42);
+    if (cursorY + 34 > doc.internal.pageSize.height - 32) {
+        doc.addPage();
+        cursorY = drawInfoCards(doc, theme, { ...parties, startY: drawDocumentHeader(doc, theme, headerArgs) });
+    }
+    doc.setFillColor(...theme.subtleBg);
+    doc.rect(110, cursorY, 86, 34, 'F');
+    [['Total facturado', summary.total], ['Total pagado', summary.paid], ['Saldo pendiente', summary.outstanding]]
+        .forEach(([label, value], i) => {
+            const y = cursorY + 8 + i * 9;
+            setBodyTextColor(doc, theme);
+            doc.setFont('helvetica', i === 2 ? 'bold' : 'normal');
+            doc.setFontSize(i === 2 ? 11 : 9);
+            doc.text(label, 116, y);
+            doc.text(formatCurrency(value, currency), 190, y, { align: 'right' });
+        });
+    drawPageFooters(doc, theme);
 
     return handleActionOutput(
         doc,

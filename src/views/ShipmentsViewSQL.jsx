@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useState, useMemo, useEffect } from 'react';
 import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 import toast from 'react-hot-toast';
@@ -700,21 +701,21 @@ const ShipmentsViewSQL = ({ companyProfile, setView, isMasterUser, currentUserPr
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center gap-3">
-        <h2 className="page-title">Gestión de Envíos</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <BranchFilter value={branchId} onChange={setBranchId} />
-          <Button variant="secondary" onClick={downloadCSV} size="md">Exportar CSV</Button>
-          <Button 
-            variant="primary"
-            onClick={openCreate} 
-            disabled={!canCurrentUserAssignShipment}
-            title={!canCurrentUserAssignShipment ? 'Solo administradores, gerentes y cajeros pueden crear envíos' : 'Crear nuevo envío'}
-          >
-            <Plus size={18} className="mr-2" /> Crear envío
-          </Button>
-        </div>
-      </div>
+      <PageBanner title="Gestión de Envíos"
+      >
+          <div className="flex flex-wrap items-center gap-2">
+            <BranchFilter value={branchId} onChange={setBranchId} />
+            <Button variant="secondary" onClick={downloadCSV} size="md">Exportar CSV</Button>
+            <Button
+              variant="primary"
+              onClick={openCreate}
+              disabled={!canCurrentUserAssignShipment}
+              title={!canCurrentUserAssignShipment ? 'Solo administradores, gerentes y cajeros pueden crear envíos' : 'Crear nuevo envío'}
+            >
+              <Plus size={18} className="mr-2" /> Crear envío
+            </Button>
+          </div>
+      </PageBanner>
 
       <div className="kpi-grid">
         <KpiCard label="En tránsito" value={shipments.filter(s => s.status === 'out_for_delivery' || s.status === 'in_transit').length} icon={Truck} tone="info" />

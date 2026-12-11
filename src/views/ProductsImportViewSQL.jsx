@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useState } from 'react';
 import { parseXlsxFile } from '../utils/importProducts.js';
 import { downloadProductTemplate } from '../utils/productTemplate.js';
@@ -68,19 +69,23 @@ const ProductsImportViewSQL = ({ onImportComplete, embedded = false }) => {
         }
     };
 
+    const actions = (
+        <>
+            <label className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-dashed border-line bg-surface-muted px-4 py-1 text-sm font-medium text-ink focus-within:ring-2 focus-within:ring-brand-500">
+                <Upload size={16} aria-hidden="true" />
+                <span className="min-w-0 break-words">{fileName || 'Seleccionar archivo .xlsx'}</span>
+                <input type="file" accept=".xlsx,.xls" onChange={(e) => { setFileName(e.target.files?.[0]?.name || ''); handleFile(e); }} className="sr-only" />
+            </label>
+            <Button variant="secondary" onClick={() => downloadProductTemplate()} className="gap-2"><Download size={16} /> Descargar plantilla</Button>
+            <Button onClick={handleImport} disabled={importing}>{importing ? 'Importando…' : 'Importar'}</Button>
+        </>
+    );
+
     return (
         <div>
-            {!embedded && <h2 className="page-title mb-6">Importar productos (Excel)</h2>}
-            <div className="card p-5 mb-4">
-                <div className="flex flex-wrap gap-3 items-center">
-                    <label className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-dashed border-line dark:border-gray-600 bg-surface-muted text-sm font-medium text-ink cursor-pointer hover:border-brand-400 transition-colors">
-                        <Upload size={16} />
-                        <span className="max-w-[16rem] truncate">{fileName || 'Seleccionar archivo .xlsx'}</span>
-                        <input type="file" accept=".xlsx,.xls" onChange={(e) => { setFileName(e.target.files?.[0]?.name || ''); handleFile(e); }} className="sr-only" />
-                    </label>
-                    <Button variant="secondary" onClick={() => downloadProductTemplate()} className="gap-2"><Download size={16} /> Descargar plantilla</Button>
-                    <Button onClick={handleImport} disabled={importing} className="ml-auto">{importing ? 'Importando…' : 'Importar'}</Button>
-                </div>
+            {!embedded && <PageBanner className="mb-4" heading={<h2 className="page-title">Importar productos (Excel)</h2>}>{actions}</PageBanner>}
+            <div className={embedded || errors?.length ? 'card mb-4 p-5' : 'hidden'}>
+                {embedded && <div className="flex flex-wrap items-center gap-3">{actions}</div>}
                 {errors && errors.length > 0 && (
                     <div className="mt-4 text-sm text-danger-600">
                         <strong>Errores:</strong>

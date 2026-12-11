@@ -1,15 +1,18 @@
+import PageBanner, { PageBackButton } from '../components/ui/PageBanner.jsx';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, Plus, ArrowLeft } from 'lucide-react';
+import { ArrowLeftRight, Plus, ArrowLeft, Search, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { stockTransfers, warehouses as warehousesApi, products as productsApi } from '../api/client.js';
 import { confirmDialog } from '../utils/confirmDialog.jsx';
 import { useLatestRequest } from '../hooks/useApi.js';
 import Button from '../components/ui/Button.jsx';
 import Badge from '../components/ui/Badge.jsx';
-import Card from '../components/ui/Card.jsx';
+import Card, { CardHeader } from '../components/ui/Card.jsx';
 import Input from '../components/ui/Input.jsx';
 import Select from '../components/ui/Select.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
+import FilterBar from '../components/ui/FilterBar.jsx';
+import { Table, TableHeader, TableRow, TableCell } from '../components/ui/Table.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
 import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 
@@ -70,40 +73,61 @@ const NewTransfer = ({ onCancel, onCreated }) => {
     };
 
     return (
-        <form onSubmit={submit} className="space-y-4 max-w-3xl mx-auto p-4">
-            <button type="button" className="inline-flex items-center gap-1 text-sm text-ink-muted" onClick={onCancel}><ArrowLeft size={16} /> Transferencias</button>
-            <h2 className="text-xl font-semibold text-ink">Nueva transferencia</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Select aria-label="Origen" value={from} onChange={(e) => setFrom(e.target.value)}>
-                    <option value="">Origen…</option>
-                    {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-                </Select>
-                <Select aria-label="Destino" value={to} onChange={(e) => setTo(e.target.value)}>
-                    <option value="">Destino…</option>
-                    {destinations.map((w) => <option key={w.id} value={w.id}>{w.branchName ? `${w.name} (${w.branchName})` : w.name}</option>)}
-                </Select>
-            </div>
-            <Input aria-label="Buscar producto" placeholder="Buscar producto…" value={q} onChange={(e) => setQ(e.target.value)} />
-            {matches.map((m) => (
-                <button type="button" key={keyOf(m)} className="block w-full text-left text-sm px-2 py-2 rounded hover:bg-surface-muted" onClick={() => add(m)}>{m.name}</button>
-            ))}
-            <ul>
-                {lines.map((l) => (
-                    <li key={keyOf(l)} className="flex items-center justify-between gap-3 py-2 border-b border-line">
-                        <span className="text-ink break-words min-w-0">{l.name}</span>
-                        <span className="flex items-center gap-2 shrink-0">
-                            <input aria-label={`Cantidad de ${l.name}`} type="number" inputMode="decimal" min="0" step={l.allowFractions ? 'any' : '1'}
-                                className="input-base w-24 text-right" value={l.quantity} onChange={(e) => setQty(keyOf(l), e.target.value)} />
-                            <Button type="button" size="sm" variant="secondary" aria-label={`Quitar ${l.name}`} onClick={() => setLines((s) => s.filter((x) => keyOf(x) !== keyOf(l)))}>×</Button>
-                        </span>
-                    </li>
-                ))}
-            </ul>
-            <div className="flex justify-end gap-2">
-                <Button type="button" variant="secondary" onClick={onCancel}>Cancelar</Button>
-                <Button type="submit" disabled={busy}>Guardar borrador</Button>
-            </div>
-        </form>
+        <div className="space-y-6">
+            <PageBanner title="Nueva transferencia" subtitle="Elige los almacenes y agrega los productos que vas a mover.">
+                <PageBackButton onClick={onCancel} />
+            </PageBanner>
+            <form onSubmit={submit} className="w-full">
+                <Card className="space-y-5 p-4 sm:p-6">
+                    <div className="form-columns gap-3">
+                        <Select id="transfer-from" label="Origen" aria-label="Origen" value={from} onChange={(e) => setFrom(e.target.value)}>
+                            <option value="">Selecciona el origen</option>
+                            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                        </Select>
+                        <Select id="transfer-to" label="Destino" aria-label="Destino" value={to} onChange={(e) => setTo(e.target.value)}>
+                            <option value="">Selecciona el destino</option>
+                            {destinations.map((w) => <option key={w.id} value={w.id}>{w.branchName ? w.name + ' (' + w.branchName + ')' : w.name}</option>)}
+                        </Select>
+                    </div>
+                    <div className="max-w-md">
+                        <label htmlFor="transfer-product" className="mb-1 block text-sm font-medium text-ink-soft">Buscar producto</label>
+                        <Input id="transfer-product" leftIcon={<Search size={16} aria-hidden="true" />} placeholder="Nombre, código o código de barras" value={q} onChange={(e) => setQ(e.target.value)} />
+                        {matches.length > 0 && (
+                            <ul className="mt-2 divide-y divide-line rounded-lg border border-line bg-surface">
+                                {matches.map((m) => (
+                                    <li key={keyOf(m)}>
+                                        <button type="button" className="min-h-11 w-full px-3 py-2 text-left text-sm text-ink hover:bg-surface-muted focus-visible:outline-offset-[-2px]" onClick={() => add(m)}>
+                                            {m.name}
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                    {lines.length > 0 && (
+                        <ul aria-label="Productos agregados" className="divide-y divide-line rounded-lg border border-line">
+                            {lines.map((l) => (
+                                <li key={keyOf(l)} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                                    <span className="min-w-0 break-words text-sm font-medium text-ink">{l.name}</span>
+                                    <div className="flex items-center gap-2">
+                                        <input aria-label={'Cantidad de ' + l.name} type="number" inputMode="decimal" min="0" step={l.allowFractions ? 'any' : '1'}
+                                            className="input-base w-24 text-right" value={l.quantity} onChange={(e) => setQty(keyOf(l), e.target.value)} />
+                                        <Button type="button" size="sm" variant="ghost" aria-label={'Quitar ' + l.name}
+                                            onClick={() => setLines((s) => s.filter((x) => keyOf(x) !== keyOf(l)))}>
+                                            <X size={16} aria-hidden="true" />
+                                        </Button>
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+                        <Button type="button" variant="secondary" onClick={onCancel}>Cancelar</Button>
+                        <Button type="submit" disabled={busy}>Guardar borrador</Button>
+                    </div>
+                </Card>
+            </form>
+        </div>
     );
 };
 
@@ -151,62 +175,103 @@ const StockTransfersView = ({ currentUserProfile }) => {
 
     if (transfer) {
         const [label, tone] = STATUS[transfer.status] || [transfer.status, 'neutral'];
+        const isDraft = transfer.status === 'borrador';
         return (
-            <div className="space-y-4 max-w-3xl mx-auto p-4">
-                <button className="inline-flex items-center gap-1 text-sm text-ink-muted" onClick={back}><ArrowLeft size={16} /> Transferencias</button>
-                <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-xl font-semibold text-ink">Transferencia #{transfer.number}</h2>
-                    <Badge variant={tone}>{label}</Badge>
-                </div>
-                <p className="text-ink">{transfer.fromWarehouseName} → {transfer.toWarehouseName}</p>
-                {transfer.status === 'borrador' && (
+            <div className="space-y-6">
+                <PageBanner
+                    heading={(
+                        <>
+                            <Button variant="ghost" size="sm" className="mb-2 gap-1" onClick={back}>
+                                <ArrowLeft size={16} aria-hidden="true" /> Transferencias
+                            </Button>
+                            <div className="flex flex-wrap items-center gap-3">
+                                <h2 className="page-title">Transferencia #{transfer.number}</h2>
+                                <Badge variant={tone}>{label}</Badge>
+                            </div>
+                        </>
+                    )}
+                >
                     <div className="flex flex-wrap gap-2">
-                        <Button onClick={send}>Enviar</Button>
-                        {canCancel && <Button variant="danger" onClick={cancel}>Cancelar transferencia</Button>}
+                        {isDraft && <Button onClick={send}>Enviar</Button>}
+                        {isDraft && canCancel && <Button variant="danger" onClick={cancel}>Cancelar transferencia</Button>}
+                        {transfer.status === 'enviada' && <Button onClick={receive}>Recibir</Button>}
                     </div>
-                )}
-                {transfer.status === 'enviada' && <Button onClick={receive}>Recibir</Button>}
-                <ul>
-                    {transfer.lines.map((l) => (
-                        <li key={l.id} className="flex justify-between gap-3 py-2 border-b border-line">
-                            <span className="text-ink break-words">{l.name}</span>
-                            <span className="text-ink-muted shrink-0">{l.quantity} {l.unit}</span>
-                        </li>
-                    ))}
-                </ul>
+                </PageBanner>
+                <Card className="overflow-hidden">
+                    <CardHeader title="Mercancía" />
+                    <dl className="flex flex-wrap gap-x-8 gap-y-3 px-4 py-4 sm:px-6">
+                        <div><dt className="text-xs font-semibold text-ink-muted">Origen</dt><dd className="text-sm text-ink">{transfer.fromWarehouseName}</dd></div>
+                        <div><dt className="text-xs font-semibold text-ink-muted">Destino</dt><dd className="text-sm text-ink">{transfer.toWarehouseName}</dd></div>
+                    </dl>
+                    <Table scrollLabel="Productos de la transferencia">
+                        <TableHeader>
+                            <TableRow hover={false}>
+                                <TableCell as="th" scope="col">Producto</TableCell>
+                                <TableCell as="th" scope="col" className="text-right">Cantidad</TableCell>
+                            </TableRow>
+                        </TableHeader>
+                        <tbody>
+                            {transfer.lines.map((l) => (
+                                <TableRow key={l.id}>
+                                    <TableCell>{l.name}</TableCell>
+                                    <TableCell className="text-right whitespace-nowrap">{l.quantity} {l.unit}</TableCell>
+                                </TableRow>
+                            ))}
+                        </tbody>
+                    </Table>
+                </Card>
             </div>
         );
     }
 
     return (
-        <div className="space-y-4 max-w-3xl mx-auto p-4">
-            <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xl font-semibold text-ink flex items-center gap-2"><ArrowLeftRight size={20} /> Transferencias</h2>
+        <div className="space-y-6">
+            <PageBanner title="Transferencias" subtitle="Consulta y registra movimientos de mercancía entre almacenes."
+            >
                 <BranchFilter value={branchId} onChange={setBranchId} />
-                <Button onClick={() => setCreating(true)}><Plus size={16} className="mr-1" /> Nueva transferencia</Button>
-            </div>
-            {loading ? <Spinner /> : !list.length ? <EmptyState title="Sin transferencias" description="Mueve existencia de un almacén a otro." /> : (
-                <ul className="space-y-2">
-                    {list.map((t) => {
-                        const [label, tone] = STATUS[t.status] || [t.status, 'neutral'];
-                        return (
-                            <li key={t.id}>
-                                <Card className="p-3 flex items-center justify-between gap-2 cursor-pointer" role="button" tabIndex={0} onClick={() => open(t.id)}
-                                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(t.id); } }}>
-                                    <div className="min-w-0">
-                                        <p className="font-medium text-ink">#{t.number}</p>
-                                        <p className="text-sm text-ink break-words">{t.fromWarehouseName} → {t.toWarehouseName}</p>
-                                    </div>
-                                    <div className="text-right shrink-0">
-                                        <Badge variant={tone}>{label}</Badge>
-                                        <p className="text-xs text-ink-muted mt-1">{day(t.createdAt)}</p>
-                                    </div>
-                                </Card>
-                            </li>
-                        );
-                    })}
-                </ul>
-            )}
+                <Button onClick={() => setCreating(true)} className="w-full gap-2 sm:w-auto">
+                    <Plus size={16} aria-hidden="true" /> Nueva transferencia
+                </Button>
+            </PageBanner>
+            <FilterBar count={loading ? undefined : list.length} noun={list.length === 1 ? 'transferencia' : 'transferencias'}
+                active={Boolean(branchId)} onClear={() => setBranchId('')} className="page-results" />
+            <Card className="overflow-hidden">
+                {loading ? <div className="p-6"><Spinner text="Cargando transferencias" /></div> : !list.length ? (
+                    <EmptyState icon={ArrowLeftRight} title="Sin transferencias"
+                        description={branchId ? 'Esta sucursal todavía no tiene transferencias.' : 'Crea una transferencia para mover mercancía entre almacenes.'} />
+                ) : (
+                    <Table scrollLabel="Transferencias de mercancía">
+                        <TableHeader>
+                            <TableRow hover={false}>
+                                <TableCell as="th" scope="col">Número</TableCell>
+                                <TableCell as="th" scope="col">Origen</TableCell>
+                                <TableCell as="th" scope="col">Destino</TableCell>
+                                <TableCell as="th" scope="col">Estado</TableCell>
+                                <TableCell as="th" scope="col">Fecha</TableCell>
+                            </TableRow>
+                        </TableHeader>
+                        <tbody>
+                            {list.map((t) => {
+                                const [label, tone] = STATUS[t.status] || [t.status, 'neutral'];
+                                return (
+                                    <TableRow key={t.id}>
+                                        <TableCell className="whitespace-nowrap">
+                                            <Button variant="ghost" size="sm" onClick={() => open(t.id)}
+                                                className="font-semibold text-brand-700 dark:text-brand-300" aria-label={'Ver transferencia #' + t.number}>
+                                                #{t.number}
+                                            </Button>
+                                        </TableCell>
+                                        <TableCell className="min-w-28">{t.fromWarehouseName || '—'}</TableCell>
+                                        <TableCell className="min-w-28">{t.toWarehouseName || '—'}</TableCell>
+                                        <TableCell><Badge variant={tone}>{label}</Badge></TableCell>
+                                        <TableCell className="whitespace-nowrap">{day(t.createdAt) || '—'}</TableCell>
+                                    </TableRow>
+                                );
+                            })}
+                        </tbody>
+                    </Table>
+                )}
+            </Card>
         </div>
     );
 };

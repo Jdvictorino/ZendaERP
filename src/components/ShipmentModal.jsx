@@ -1,3 +1,4 @@
+import { FormPageHeader } from './ui/PageBanner.jsx';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { ArrowLeft } from 'lucide-react';
@@ -298,19 +299,8 @@ const ShipmentModal = ({
   return (
     <div style={fullPage ? { width: '100%' } : { position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: '1rem' }}>
       <form onSubmit={handleSubmit} className={fullPage ? 'bg-surface rounded-2xl shadow-2xl w-full flex flex-col border border-line' : 'bg-surface rounded-2xl shadow-2xl w-full max-w-3xl flex flex-col border border-line'} style={fullPage ? undefined : { maxHeight: '90vh' }}>
-        <div className="flex items-center justify-between p-6 border-b border-line sticky top-0 bg-surface z-10">
-          <div className="flex items-center gap-2">
-            {fullPage && (
-              <button type="button" onClick={onClose} className="modal-close" aria-label="Salir">
-                <ArrowLeft size={22} strokeWidth={2.5} />
-              </button>
-            )}
-            <div>
-            <p className="text-xs uppercase tracking-wide text-slate-400">Logística</p>
-            <h3 className="text-2xl font-semibold text-ink">{shipment ? 'Editar envío' : 'Crear envío'}</h3>
-            </div>
-          </div>
-          {!fullPage && <button type="button" onClick={onClose} className="text-ink-muted hover:text-slate-800">Cerrar</button>}
+        <div className="px-4 pt-4 sm:px-6 sm:pt-6">
+          <FormPageHeader fullPage={fullPage} title={shipment ? 'Editar envío' : 'Crear envío'} onClose={onClose} />
         </div>
 
         <div className="overflow-y-auto flex-1 p-6 space-y-5">

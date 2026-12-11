@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { formatCurrency } from '../utils/formatCurrency.js';
 import Card, { CardBody } from '../components/ui/Card.jsx';
@@ -577,12 +578,8 @@ const AccountsReceivableViewSQL = ({ companyProfile = {} }) => {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div>
-                    <h2 className="page-title">Gestión de Cobros</h2>
-                    <p className="page-subtitle">Monitorea tus cuentas por cobrar y registra pagos parciales o totales.</p>
-                </div>
-            </div>
+            <PageBanner title="Gestión de Cobros" subtitle="Monitorea tus cuentas por cobrar y registra pagos parciales o totales."
+            />
 
             <Segmented label="Vista" className="sm:w-auto sm:max-w-md" value={tab} onChange={setTab}
                 options={[{ value: 'cuentas', label: 'Cuentas por cobrar' }, { value: 'recordar', label: 'Por recordar hoy' }]} />

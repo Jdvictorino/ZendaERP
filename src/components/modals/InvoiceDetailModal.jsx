@@ -1,3 +1,4 @@
+import PageBanner from '../ui/PageBanner.jsx';
 import React, { useState, useMemo, useId } from 'react';
 import { FileText, Download, FileSignature, XCircle, Trash2, Edit, Save, X, Printer, ArrowLeft, Mail, Wallet, FileMinus, FilePlus, MessageCircle } from 'lucide-react';
 import { getCouponByCode, validateCoupon, applyCouponToCart, couponCart, redeemCouponTransaction } from '../../utils/offers.js';
@@ -147,10 +148,10 @@ const InvoiceDetailModal = ({ invoice, companyProfile, customers, creditNotes, d
     const waPhone = waNumber(customerDetails?.phone);
     // Anular y emitir notas es de gerencia (el servidor también lo exige); el cajero solo factura
     const canManage = isMasterUser || ['admin', 'manager'].includes(currentUserProfile?.role);
-    // originalNcf: la nota impresa indica el comprobante que modifica (DGII)
-    const withOriginalNcf = (note) => note && { ...note, originalNcf: invoice.ncfNumber };
-    const associatedCreditNote = useMemo(() => { const n = withOriginalNcf((creditNotes || []).find(cn => cn.originalInvoiceId === invoice.id)); return n && { ...n, lateNote: lateNoteInfo(n, invoice) }; }, [creditNotes, invoice.id, invoice.ncfNumber]);
-    const associatedDebitNote = useMemo(() => withOriginalNcf((debitNotes || []).find(dn => dn.originalInvoiceId === invoice.id)), [debitNotes, invoice.id, invoice.ncfNumber]);
+    const withOriginalInvoice = (note) => note && { ...note, originalInvoice: invoice, originalNcf: invoice.ncfNumber };
+    const creditNote = withOriginalInvoice((creditNotes || []).find((note) => note.originalInvoiceId === invoice.id));
+    const associatedCreditNote = creditNote && { ...creditNote, lateNote: lateNoteInfo(creditNote, invoice) };
+    const associatedDebitNote = withOriginalInvoice((debitNotes || []).find((note) => note.originalInvoiceId === invoice.id));
 
     const emitterInfoForPDF = invoice.emitterInfo || (currentUserProfile ? {
         fullName: `${currentUserProfile.firstName} ${currentUserProfile.lastName}`,
@@ -374,17 +375,14 @@ const InvoiceDetailModal = ({ invoice, companyProfile, customers, creditNotes, d
             <div className={fullPage ? 'w-full' : 'fixed inset-0 modal-backdrop flex items-center justify-center z-50 p-4'}>
                 <div className={fullPage ? 'w-full' : 'modal-panel p-6 md:p-8 w-full max-w-5xl max-h-[90vh] overflow-y-auto'}>
                     {/* Encabezado: número, estados, total y acciones */}
-                    <header className="mb-6 flex flex-col gap-4 border-b border-line pb-6">
-                        <div className="flex items-center justify-between gap-3">
-                            {fullPage ? (
-                                <button type="button" onClick={onClose} aria-label="Volver a pedidos y facturas" className="-ml-2 inline-flex h-11 lg:h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-ink-muted hover:bg-surface-muted hover:text-ink">
-                                    <ArrowLeft size={16} aria-hidden="true" /> Pedidos y facturas
-                                </button>
-                            ) : <span />}
-                            {!fullPage && <button onClick={onClose} aria-label="Cerrar" className="modal-close"><X size={18} /></button>}
-                        </div>
-                        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-                            <div className="min-w-0">
+                    <PageBanner className="mb-6"
+                        heading={(
+                            <>
+                                {fullPage && (
+                                    <button type="button" onClick={onClose} aria-label="Volver a pedidos y facturas" className="-ml-2 mb-2 inline-flex h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-ink-muted hover:bg-surface-muted hover:text-ink lg:h-9">
+                                        <ArrowLeft size={16} aria-hidden="true" /> Pedidos y facturas
+                                    </button>
+                                )}
                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                                     <h2 className="page-title">Pedido {invoice.orderNumber}</h2>
                                     <span className={badgeClass(invoice.isBilled ? 'success' : 'neutral')}>{invoice.isBilled ? 'Facturado' : 'Sin facturar'}</span>
@@ -395,19 +393,17 @@ const InvoiceDetailModal = ({ invoice, companyProfile, customers, creditNotes, d
                                     {invoice.isBilled && <>Factura <span className="font-semibold text-success-700 dark:text-success-400">{invoice.invoiceNumber}</span> · </>}
                                     Cliente <span className="font-medium text-ink">{invoice.customerName}</span>
                                 </p>
-                            </div>
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between lg:flex-col lg:items-end">
-                                <div className="lg:text-right">
-                                    <p className="text-xs font-medium text-ink-muted">Total</p>
-                                    <p className="text-2xl font-bold tabular-nums text-ink">{formatCurrency(invoice.total, currency)}</p>
-                                </div>
-                                <div className="flex justify-end gap-2">
-                                    {primaryAction}
-                                    <ActionMenu items={moreActions} />
-                                </div>
-                            </div>
+                            </>
+                        )}
+                    >
+                        <div className="mr-2">
+                            <p className="text-xs font-medium text-ink-muted">Total</p>
+                            <p className="text-2xl font-bold tabular-nums text-ink">{formatCurrency(invoice.total, currency)}</p>
                         </div>
-                    </header>
+                        {primaryAction}
+                        <ActionMenu items={moreActions} />
+                        {!fullPage && <button onClick={onClose} aria-label="Cerrar" className="modal-close"><X size={18} /></button>}
+                    </PageBanner>
 
                     <div className="grid gap-6 lg:grid-cols-3 lg:items-start">
                         {/* En móvil va primero: estado y documentos quedan a mano */}

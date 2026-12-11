@@ -38,7 +38,7 @@ export async function parseXlsxFile(file) {
             salePrice: precioVenta,
             stock: stock,
             stockThreshold: parseFloat(row.StockThreshold || row.StockAlerta || 5) || 5,
-            taxStatus: row.Impuesto || row.TaxStatus || 'Gravado (18%)',
+            taxStatus: String(row.Impuesto ?? row.TaxStatus ?? '').trim() || 'Gravado (18%)',
             description: row.Descripcion || '',
             variants: (() => {
                 try { return JSON.parse(row.Variantes || '[]'); } catch(e) { return []; }

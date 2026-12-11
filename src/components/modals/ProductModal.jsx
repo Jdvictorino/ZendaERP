@@ -1,5 +1,6 @@
+import { FormPageHeader } from '../ui/PageBanner.jsx';
 import React, { useState, useEffect } from 'react';
-import { Loader2, Check, X, Settings, Trash2, ArrowLeft } from 'lucide-react';
+import { Loader2, Check, X, Settings, Trash2 } from 'lucide-react';
 import Button from '../ui/Button.jsx';
 import SupplierModal from './SupplierModal.jsx';
 import toast from 'react-hot-toast';
@@ -37,12 +38,14 @@ const ManageCategoriesModal = ({ onClose, categories, handleDeleteCategory, isMa
 );
 
 
+const ITBIS_RATES = [18, 16, 0];
+
 const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMasterUser, onCategoryAdded, onSupplierAdded, currency = 'DOP', fullPage = false, customerCategories, products = [] }) => {
     const [formData, setFormData] = useState({ 
         name: '', salePrice: 0, purchasePrice: 0, stock: 0, stockThreshold: 5,
         code: '', imageUrl: '', supplierId: '', supplierName: '',
         categoryId: '', categoryName: '',
-        taxStatus: 'Gravado (18%)', unit: 'unidad', allowFractions: false
+        taxRate: 18, iscIncluded: false, unit: 'unidad', allowFractions: false
     });
     const [isKit, setIsKit] = useState(false);
     const [isService, setIsService] = useState(false);
@@ -87,7 +90,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                 imageUrl: product.imageUrl || '', supplierId: product.supplierId || '',
                 supplierName: product.supplierName || '', categoryId: product.categoryId || '',
                 categoryName: product.categoryName || '',
-                taxStatus: product.taxStatus || 'Gravado (18%)',
+                taxRate: productRate(product), iscIncluded: product.iscIncluded === true,
                 unit: product.unit || 'unidad', allowFractions: !!product.allowFractions,
             });
             setIsService(!!product.isService);
@@ -134,6 +137,8 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
         setIsLoading(true);
         try {
             const { id, ...dataToSave } = formData;
+            dataToSave.taxRate = Number(dataToSave.taxRate);
+            if (product?.id && !ITBIS_RATES.includes(dataToSave.taxRate) && dataToSave.taxRate === productRate(product)) delete dataToSave.taxRate;
             const byId = Object.fromEntries(products.map((p) => [p.id, p]));
             const badQuantity = () => kitComponents.find((r) => quantityError({ quantity: r.quantity, allowFractions: !!byId[r.componentId]?.allowFractions }));
             // Igual que los empaques: solo se reescriben los precios por categoría si se tocaron.
@@ -232,18 +237,8 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
         <>
             <div className={fullPage ? 'w-full' : 'fixed inset-0 modal-backdrop flex items-center justify-center z-50 p-4'}>
                 <div className={fullPage ? 'modal-panel p-6 w-full' : 'modal-panel p-6 w-full max-w-md max-h-[90vh] overflow-y-auto'}>
-                    <div className="flex flex-col sm:flex-row sm:justify-between items-start sm:items-center mb-4 gap-2">
-                        <div className="flex items-center gap-2">
-                            {fullPage && (
-                                <button type="button" onClick={onClose} className="modal-close" aria-label="Salir">
-                                    <ArrowLeft size={22} strokeWidth={2.5} />
-                                </button>
-                            )}
-                            <h3 className="text-lg font-semibold text-ink">{product?.id ? 'Modificar Producto' : 'Nuevo Producto Base'}</h3>
-                        </div>
-                        {!fullPage && <button onClick={onClose}  aria-label="Cerrar" className="modal-close"><X size={18} /></button>}
-                    </div>
-                    <form onSubmit={handleSubmit} className="space-y-4">
+                    <FormPageHeader fullPage={fullPage} title={product?.id ? 'Modificar Producto' : 'Nuevo Producto Base'} onClose={onClose} />
+                    <form onSubmit={handleSubmit} className="space-y-5 sm:space-y-6 [container-type:inline-size]">
                         <div>
                             <label className="block text-ink-soft mb-1">Nombre</label>
                             <input type="text" name="name" value={formData.name} onChange={handleChange} className="input-base" required />
@@ -289,99 +284,43 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             </div>
                         ))}
 
-                        <div>
-                            <label htmlFor="unit" className="block text-ink-soft mb-1">Unidad base</label>
-                            <select id="unit" name="unit" value={formData.unit} onChange={handleChange} className="input-base">
-                                {BASE_UNITS.map(u => <option key={u.code} value={u.code}>{u.label} ({u.abbr})</option>)}
-                            </select>
-                            {!isKit && !isService && <label className="flex items-center gap-2 mt-2 text-ink-soft">
-                                <input type="checkbox" checked={formData.allowFractions} onChange={(e) => setFormData(prev => ({ ...prev, allowFractions: e.target.checked }))} />
-                                Permite fracciones (vender por peso o medida)
-                            </label>}
-                        </div>
-
-                        {!isKit && !isService && (
-                            <div>
-                                <label className="flex items-center gap-2 text-ink-soft">
-                                    <input type="checkbox" checked={tracksLots} onChange={(e) => setTracksLots(e.target.checked)} />
-                                    Controla lotes y vencimiento
-                                </label>
-                                {tracksLots && !product?.id && Number(formData.stock) > 0 && (
-                                    <div className="mt-2 grid grid-cols-2 gap-2">
-                                        <input aria-label="Lote inicial" placeholder="Lote inicial" className="input-base" value={initialLot.code} onChange={(e) => setInitialLot({ ...initialLot, code: e.target.value })} />
-                                        <input aria-label="Vencimiento del lote inicial" type="date" className="input-base" value={initialLot.expiresAt} onChange={(e) => setInitialLot({ ...initialLot, expiresAt: e.target.value })} />
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
-                        <div>
-                            <label className="flex items-center gap-2 text-ink-soft">
-                                <input type="checkbox" checked={isService} disabled={!!product?.isService || isKit}
-                                    onChange={(e) => setIsService(e.target.checked)} />
-                                Es un servicio
-                            </label>
-                            {isService && !!product?.id && !product.isService && Number(formData.stock) > 0 && <p role="alert" className="text-sm text-danger-600 mt-1">Este producto tiene existencia; déjala en 0 (ajuste de inventario) para convertirlo en servicio.</p>}
-                            {isService && <div className="mt-2 space-y-3">
-                                <div>
-                                    <label htmlFor="durationMinutes" className="block text-ink-soft mb-1">Duración (minutos)</label>
-                                    <input id="durationMinutes" type="number" min="5" max="600" step="1" className="input-base" value={durationMinutes}
-                                        aria-invalid={!!durationError} onChange={(e) => setDurationMinutes(e.target.value)} />
-                                    {durationError && <p role="alert" className="text-sm text-danger-600 mt-1">{durationError}</p>}
-                                </div>
-                                <div>
-                                    <h4 className="block text-ink-soft mb-1">Materiales (opcional)</h4>
-                                    <KitComponentsEditor value={kitComponents} onChange={setKitComponents} products={products} kitId={product?.id} label="material" />
-                                </div>
-                            </div>}
-                        </div>
-
-                        {!isService && <div>
-                            <label className="flex items-center gap-2 text-ink-soft">
-                                <input type="checkbox" checked={isKit} disabled={!!product?.isKit} onChange={(e) => setIsKit(e.target.checked)} />
-                                Es un kit (combo)
-                            </label>
-                            {isKit && !!product?.id && !product.isKit && Number(formData.stock) > 0 && <p role="alert" className="text-sm text-danger-600 mt-1">Este producto tiene existencia; déjala en 0 (ajuste de inventario) para convertirlo en kit.</p>}
-                            {isKit && !product?.isKit && packagings.length > 0 && <p role="alert" className="text-sm text-danger-600 mt-1">Este producto tiene empaques; quítalos para convertirlo en kit.</p>}
-                            {isKit && <div className="mt-2">
-                                <h4 className="block text-ink-soft mb-1">Componentes</h4>
-                                <KitComponentsEditor value={kitComponents} onChange={setKitComponents} products={products} kitId={product?.id} />
-                            </div>}
-                        </div>}
-
-                        {!isKit && !isService && <div>
-                            <h4 className="block text-ink-soft mb-1">Empaques</h4>
-                            <PackagingsEditor value={packagings} onChange={(v) => { setPackagings(v); setPackagingsTouched(true); }}
-                                baseUnitAbbr={unitOf(formData.unit).abbr} basePrice={Number(formData.salePrice) || 0} />
-                        </div>}
-
-                        <div>
-                            <h4 className="block text-ink-soft mb-1">Precios por categoría de cliente</h4>
-                            <CategoryPricesEditor value={categoryPrices} onChange={(v) => { setCategoryPrices(v); setCategoryPricesTouched(true); }}
-                                categories={customerCategories?.length ? customerCategories : ['General', 'VIP', 'Mayorista']}
-                                packagings={packagings} baseUnitLabel={unitOf(formData.unit).label} />
-                        </div>
-
-                        <div>
-                            <label className="block text-ink-soft mb-1">Estado Fiscal</label>
-                            <select name="taxStatus" value={formData.taxStatus} onChange={handleChange} className="input-base">
-                                <option>Gravado (18%)</option>
-                                <option>Exento</option>
-                            </select>
-                        </div>
-
-                        <div>
-                            <label className="block text-ink-soft mb-1">Categoría</label>
-                            <div className="flex items-center gap-2">
-                                <select name="categoryId" value={formData.categoryId} onChange={handleChange} className="input-base">
-                                    <option value="">-- Sin Categoría --</option>
-                                    {(categories || []).filter(c => c && c.id).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                                    <option value="add_new" className="font-bold text-brand-600">+ Añadir Nueva Categoría</option>
+                        <div className="grid max-w-5xl items-start gap-x-6 gap-y-5 [@container(min-width:24rem)]:grid-cols-2 [@container(min-width:46rem)]:grid-cols-[repeat(4,minmax(0,13rem))] [@container(min-width:46rem)]:justify-between">
+                            <div className="min-w-0">
+                                <label htmlFor="unit" className="mb-2 block text-sm font-medium text-ink-soft">Unidad base</label>
+                                <select id="unit" name="unit" value={formData.unit} onChange={handleChange} className="input-base">
+                                    {BASE_UNITS.map(u => <option key={u.code} value={u.code}>{u.label} ({u.abbr})</option>)}
                                 </select>
-                                <Button type="button" variant="secondary" size="sm" onClick={() => setShowManageCategories(true)} title="Gestionar Categorías"><Settings size={20} /></Button>
+                            </div>
+                            <div className="min-w-0">
+                                <label htmlFor="product-supplierId" className="mb-2 block text-sm font-medium text-ink-soft">Proveedor</label>
+                                <select id="product-supplierId" name="supplierId" value={formData.supplierId} onChange={handleChange} className="input-base">
+                                    <option value="">-- Sin Proveedor --</option>
+                                    {(suppliers || []).filter(s => s && s.id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                                    <option value="add_new" className="font-bold text-brand-600">+ Añadir Nuevo Proveedor</option>
+                                </select>
+                            </div>
+                            <div className="min-w-0">
+                                <label htmlFor="product-itbis" className="mb-2 block text-sm font-medium text-ink-soft">Impuestos</label>
+                                <select id="product-itbis" aria-label="ITBIS" name="taxRate" className="input-base" value={formData.taxRate} onChange={handleChange}>
+                                    <option value={18}>ITBIS 18%</option>
+                                    <option value={16}>ITBIS 16%</option>
+                                    <option value={0}>Exento de ITBIS</option>
+                                    {!ITBIS_RATES.includes(Number(formData.taxRate)) && <option value={formData.taxRate}>ITBIS {formData.taxRate}% (guardado)</option>}
+                                </select>
+                            </div>
+                            <div className="min-w-0">
+                                <label htmlFor="product-categoryId" className="mb-2 block text-sm font-medium text-ink-soft">Categoría</label>
+                                <div className="flex items-center gap-2">
+                                    <select id="product-categoryId" name="categoryId" value={formData.categoryId} onChange={handleChange} className="input-base">
+                                        <option value="">-- Sin Categoría --</option>
+                                        {(categories || []).filter(c => c && c.id).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                        <option value="add_new" className="font-bold text-brand-600">+ Añadir Nueva Categoría</option>
+                                    </select>
+                                    <Button type="button" variant="secondary" size="sm" onClick={() => setShowManageCategories(true)} title="Gestionar Categorías"><Settings size={20} /></Button>
+                                </div>
                             </div>
                         </div>
-                        
+
                         {showAddCategory && (
                             <div className="p-3 border rounded-lg bg-surface-muted">
                                 <label className="block text-sm font-medium text-ink-soft">Nombre de la Nueva Categoría</label>
@@ -392,14 +331,81 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                                 </div>
                             </div>
                         )}
-                        
-                        <div>
-                            <label className="block text-ink-soft mb-1">Proveedor</label>
-                            <select name="supplierId" value={formData.supplierId} onChange={handleChange} className="input-base">
-                                <option value="">-- Sin Proveedor --</option>
-                                {(suppliers || []).filter(s => s && s.id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                                <option value="add_new" className="font-bold text-brand-600">+ Añadir Nuevo Proveedor</option>
-                            </select>
+
+                        <div className="grid max-w-5xl items-start gap-x-8 gap-y-4 py-2 [@container(min-width:30rem)]:grid-cols-2">
+                            {!isKit && !isService && <label className="flex items-start gap-2 text-sm text-ink-soft">
+                                <input type="checkbox" className="mt-0.5" checked={formData.allowFractions} onChange={(e) => setFormData(prev => ({ ...prev, allowFractions: e.target.checked }))} />
+                                Permite fracciones (vender por peso o medida)
+                            </label>}
+
+                            {!isKit && !isService && (
+                                <div>
+                                    <label className="flex items-start gap-2 text-sm text-ink-soft">
+                                        <input type="checkbox" className="mt-0.5" checked={tracksLots} onChange={(e) => setTracksLots(e.target.checked)} />
+                                        Controla lotes y vencimiento
+                                    </label>
+                                    {tracksLots && !product?.id && Number(formData.stock) > 0 && (
+                                        <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">
+                                            <input aria-label="Lote inicial" placeholder="Lote inicial" className="input-base" value={initialLot.code} onChange={(e) => setInitialLot({ ...initialLot, code: e.target.value })} />
+                                            <input aria-label="Vencimiento del lote inicial" type="date" className="input-base" value={initialLot.expiresAt} onChange={(e) => setInitialLot({ ...initialLot, expiresAt: e.target.value })} />
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            <div>
+                                <label className="flex items-start gap-2 text-sm text-ink-soft">
+                                    <input type="checkbox" className="mt-0.5" checked={isService} disabled={!!product?.isService || isKit}
+                                        onChange={(e) => setIsService(e.target.checked)} />
+                                    Es un servicio
+                                </label>
+                                {isService && !!product?.id && !product.isService && Number(formData.stock) > 0 && <p role="alert" className="text-sm text-danger-600 mt-1">Este producto tiene existencia; déjala en 0 (ajuste de inventario) para convertirlo en servicio.</p>}
+                                {isService && <div className="mt-2 space-y-3">
+                                    <div>
+                                        <label htmlFor="durationMinutes" className="block text-ink-soft mb-1">Duración (minutos)</label>
+                                        <input id="durationMinutes" type="number" min="5" max="600" step="1" className="input-base" value={durationMinutes}
+                                            aria-invalid={!!durationError} onChange={(e) => setDurationMinutes(e.target.value)} />
+                                        {durationError && <p role="alert" className="text-sm text-danger-600 mt-1">{durationError}</p>}
+                                    </div>
+                                    <div>
+                                        <h4 className="block text-ink-soft mb-1">Materiales (opcional)</h4>
+                                        <KitComponentsEditor value={kitComponents} onChange={setKitComponents} products={products} kitId={product?.id} label="material" />
+                                    </div>
+                                </div>}
+                            </div>
+
+                            {!isService && <div>
+                                <label className="flex items-start gap-2 text-sm text-ink-soft">
+                                    <input type="checkbox" className="mt-0.5" checked={isKit} disabled={!!product?.isKit} onChange={(e) => setIsKit(e.target.checked)} />
+                                    Es un kit (combo)
+                                </label>
+                                {isKit && !!product?.id && !product.isKit && Number(formData.stock) > 0 && <p role="alert" className="text-sm text-danger-600 mt-1">Este producto tiene existencia; déjala en 0 (ajuste de inventario) para convertirlo en kit.</p>}
+                                {isKit && !product?.isKit && packagings.length > 0 && <p role="alert" className="text-sm text-danger-600 mt-1">Este producto tiene empaques; quítalos para convertirlo en kit.</p>}
+                                {isKit && <div className="mt-2">
+                                    <h4 className="block text-ink-soft mb-1">Componentes</h4>
+                                    <KitComponentsEditor value={kitComponents} onChange={setKitComponents} products={products} kitId={product?.id} />
+                                </div>}
+                            </div>}
+                            <label className="flex items-start gap-2 text-sm text-ink-soft">
+                                <input type="checkbox" className="mt-0.5" checked={formData.iscIncluded}
+                                    onChange={(e) => setFormData(prev => ({ ...prev, iscIncluded: e.target.checked }))} />
+                                ISC incluido en el costo
+                            </label>
+                        </div>
+
+                        <div className="grid items-start gap-6 lg:gap-8 [@container(min-width:43rem)]:grid-cols-2">
+                            {!isKit && !isService && <section aria-labelledby="product-packagings-title" className="min-w-0 rounded-xl border border-line p-4 sm:p-5">
+                                <h4 id="product-packagings-title" className="mb-4 text-sm font-semibold text-ink">Empaques</h4>
+                                <PackagingsEditor value={packagings} onChange={(v) => { setPackagings(v); setPackagingsTouched(true); }}
+                                    baseUnitAbbr={unitOf(formData.unit).abbr} basePrice={Number(formData.salePrice) || 0} />
+                            </section>}
+
+                            <section aria-labelledby="product-category-prices-title" className="min-w-0 rounded-xl border border-line p-4 sm:p-5">
+                                <h4 id="product-category-prices-title" className="mb-4 text-sm font-semibold text-ink">Precios por categoría de cliente</h4>
+                                <CategoryPricesEditor value={categoryPrices} onChange={(v) => { setCategoryPrices(v); setCategoryPricesTouched(true); }}
+                                    categories={customerCategories?.length ? customerCategories : ['General', 'VIP', 'Mayorista']}
+                                    packagings={packagings} baseUnitLabel={unitOf(formData.unit).label} />
+                            </section>
                         </div>
 
                         <div>

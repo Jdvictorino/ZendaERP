@@ -1,3 +1,4 @@
+import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * ProductsView - Versión migrada a PostgreSQL API
  * 
@@ -303,10 +304,8 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser, currentRole }) => {
     // ============================================
     return (
         <div>
-            <div className="flex flex-col md:flex-row md:justify-between items-start md:items-center mb-6 gap-4">
-                <h2 className="page-title">
-                    Inventario de productos
-                </h2>
+            <PageBanner className="mb-6" title="Inventario de productos"
+            >
                 <div className="grid grid-cols-2 md:flex md:flex-wrap items-center gap-2 w-full md:w-auto">
                     <Button variant="secondary" size="md" className="w-full md:w-auto justify-center" onClick={() => setShowImportView(true)}>
                         <Upload size={16} className="mr-2" /> Importar Excel
@@ -315,7 +314,7 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser, currentRole }) => {
                         <PlusCircle size={16} className="mr-2" /> Añadir productos
                     </Button>
                 </div>
-            </div>
+            </PageBanner>
 
             <FilterBar
                 className="mb-4"

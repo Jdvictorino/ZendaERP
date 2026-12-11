@@ -29,7 +29,7 @@ import Button from '../ui/Button.jsx';
 /**
  * Renderiza un gráfico SVG de línea (sparkline) para tendencias de RPM/Latencia.
  */
-function Sparkline({ data = [], color = '#6366f1', height = 40, dataKey = 'rpm' }) {
+function Sparkline({ data = [], color = 'var(--chart-accent)', height = 40, dataKey = 'rpm' }) {
   if (!data || data.length < 2) {
     return <div style={{ height }} className="flex items-center justify-center text-xs text-gray-400">Sin datos</div>;
   }
@@ -297,7 +297,7 @@ export default function ObservabilityDashboard({ sessionToken }) {
               <div className="text-3xl font-black text-ink dark:text-white">{overview?.rpm || 0}</div>
               <p className="text-xs text-ink-muted dark:text-gray-400 mt-1">Peticiones / minuto (prom. 5m)</p>
               <div className="mt-3">
-                <Sparkline data={overview?.timeline || []} color="#6366f1" dataKey="rpm" />
+                <Sparkline data={overview?.timeline || []} color="var(--chart-accent)" dataKey="rpm" />
               </div>
             </div>
 

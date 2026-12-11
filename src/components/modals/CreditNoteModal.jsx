@@ -81,13 +81,14 @@ const CreditNoteModal = ({ invoice, onClose, onSuccess, companyProfile, customer
             const customerDetails = (customers || []).find(c => c.id === invoice.customerId);
             const creditNoteData = {
                 ...creditNote,
+                originalInvoice: invoice,
                 creditNoteNumber: creditNote.id,
                 originalInvoiceNumber: invoice.invoiceNumber || invoice.orderNumber,
                 originalNcf: invoice.ncfNumber,
                 customerName: invoice.customerName,
                 noteType,
                 lateNote: lateNoteInfo(creditNote, invoice),
-                date: new Date()
+                date: creditNote.createdAt || new Date()
             };
             generatePDF(creditNoteData, 'credit-note', companyProfile, customerDetails, invoice.emitterInfo, 'view');
         });
@@ -169,7 +170,7 @@ const CreditNoteModal = ({ invoice, onClose, onSuccess, companyProfile, customer
                     </div>
                     <div className="flex justify-end gap-2 mt-6">
                         <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-                        <Button type="submit" className="bg-orange-500 hover:bg-orange-600" disabled={remaining <= 0}>Emitir Nota</Button>
+                        <Button type="submit" disabled={remaining <= 0}>Emitir Nota</Button>
                     </div>
                 </form>
             </div>
