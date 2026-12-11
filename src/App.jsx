@@ -43,6 +43,7 @@ import { salonModuleOn } from './utils/salonModule.js';
 import BarberView from './views/salon/BarberView.jsx';
 import BarberDesktopNotice from './views/salon/BarberDesktopNotice.jsx';
 import StaffCheckInView from './views/salon/StaffCheckInView.jsx';
+import PublicSalonView from './views/salon/PublicSalonView.jsx';
 import CompanyProfileView from './views/CompanyProfileViewSQL.jsx';
 import SettingsView from './views/SettingsViewSQL.jsx';
 import { confirmLeave } from './hooks/useUnsavedGuard.js';
@@ -87,6 +88,10 @@ export default function App() {
     }
     if (typeof window !== 'undefined' && (window.location.pathname === '/entrada' || window.location.pathname.startsWith('/entrada/'))) {
         return <StaffCheckInView />;
+    }
+
+    if (typeof window !== 'undefined' && /^\/(turno|pantalla)(\/|$)/.test(window.location.pathname)) {
+        return <PublicSalonView />;
     }
 
     if (

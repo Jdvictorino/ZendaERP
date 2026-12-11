@@ -44,7 +44,7 @@ router.get('/', authorize(...rolesFor('products', 'orders')), async (req, res, n
       // El QR de entrada del salón solo lo ven quienes lo administran
       const seeQr = staff.includes(req.user.role);
       return {
-        branches: seeQr ? branches : branches.map(({ staffQrToken, ...b }) => b), warehouses, workWarehouseId: work?.id ?? null, activeBranchCount,
+        branches: seeQr ? branches : branches.map(({ staffQrToken, publicQueueToken, ...b }) => b), warehouses, workWarehouseId: work?.id ?? null, activeBranchCount,
         ...(all && { allWarehouses: all.map((w) => ({ id: w.id, name: w.name, branchName: w.branch.name })) })
       };
     });

@@ -1,11 +1,11 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 
 const update = vi.fn();
 const api = vi.hoisted(() => ({
     warehouses: { list: vi.fn() },
-    salon: { presence: vi.fn(), regenerateStaffQr: vi.fn(), closePresence: vi.fn() },
+    salon: { presence: vi.fn(), regenerateStaffQr: vi.fn(), regeneratePublicQr: vi.fn(), closePresence: vi.fn() },
     shifts: { close: vi.fn() },
     invoices: { list: vi.fn() },
     auth: { approve: vi.fn() },
@@ -82,6 +82,18 @@ describe('Servicios y turnos', () => {
         await waitFor(() => expect(api.salon.regenerateStaffQr).toHaveBeenCalledWith('b1'));
         await waitFor(() => expect(screen.getByTestId('qr').dataset.value).toBe(`${base}/entrada/tok2`));
     });
+    it('genera el QR de clientes y el enlace de TV sin cambiar el QR del personal', async () => {
+        const token = 'a'.repeat(48);
+        api.salon.regeneratePublicQr.mockResolvedValue({ publicQueueToken: token });
+        setup(barberia);
+        const publicQr = within(screen.getByRole('region', { name: 'QR para clientes y pantalla de turnos' }));
+        fireEvent.click(await publicQr.findByRole('button', { name: 'Generar QR' }));
+        expect(await publicQr.findByTestId('qr')).toHaveAttribute('data-value', base + '/turno/' + token);
+        expect(publicQr.getByRole('link', { name: 'Abrir pantalla de turnos' })).toHaveAttribute('href', base + '/pantalla/' + token);
+        expect(api.salon.regeneratePublicQr).toHaveBeenCalledWith('b1');
+        expect(api.salon.regenerateStaffQr).not.toHaveBeenCalled();
+    });
+
     it('cerrar presencia pide confirmación y la quita de la lista', async () => {
         api.salon.closePresence.mockResolvedValue({});
         setup(barberia);
@@ -116,8 +128,9 @@ describe('Servicios y turnos', () => {
             expect(marked[0].textContent).toContain('Escanea para marcar tu entrada');
         });
         setup(barberia);
-        await screen.findByText('Norte');
-        fireEvent.click(screen.getAllByText('Imprimir')[1]);
+        const staff = within(screen.getByRole('region', { name: 'Código de entrada de los barberos' }));
+        await staff.findByText('Norte');
+        fireEvent.click(staff.getAllByText('Imprimir')[1]);
         expect(print).toHaveBeenCalled();
         window.dispatchEvent(new Event('afterprint'));
         expect(document.body.classList.contains('printing-qr')).toBe(false);

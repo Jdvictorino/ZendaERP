@@ -30,8 +30,8 @@ function getEffectiveBlockMode(company) {
   return VALID_BLOCK_MODES.has(mode) ? mode : BILLING_BLOCK_MODE;
 }
 
-function shouldBlockRequest(req, company) {
-  if (!isCompanyBlocked(company)) return false;
+export function shouldBlockRequest(req, company) {
+  if (!BILLING_ENFORCEMENT_ENABLED || !isCompanyBlocked(company)) return false;
 
   const method = req.method.toUpperCase();
   const status = company?.billingStatus;
@@ -146,7 +146,7 @@ export const authenticate = async (req, res, next) => {
       return res.status(403).json({ error: 'Usuario inactivo' });
     }
 
-    if (BILLING_ENFORCEMENT_ENABLED && shouldBlockRequest(req, user.company)) {
+    if (shouldBlockRequest(req, user.company)) {
       return res.status(402).json({
         error: 'Acceso bloqueado por estado de pago de la empresa',
         billing: {

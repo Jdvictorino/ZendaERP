@@ -1053,6 +1053,7 @@ model Branch {
   isActive  Boolean  @default(true)
   // QR de entrada de los barberos (se puede regenerar)
   staffQrToken String @unique @default(dbgenerated("md5(gen_random_uuid()::text)"))
+  publicQueueToken String? @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

@@ -145,6 +145,18 @@ router.post('/branches/:id/staff-qr', authorize('admin'), async (req, res, next)
   }
 });
 
+router.post('/branches/:id/public-qr', authorize('admin'), async (req, res, next) => {
+  try {
+    const where = { id: req.params.id, companyId: req.companyId, isActive: true };
+    const publicQueueToken = crypto.randomBytes(24).toString('hex');
+    const { count } = await prisma.branch.updateMany({ where, data: { publicQueueToken } });
+    if (!count) return res.status(404).json({ error: 'Sucursal no encontrada' });
+    res.json({ publicQueueToken });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // ---- Fila, agenda y ciclo del turno ----
 
 const withLabel = (t) => t && { ...t, label: ticketLabel(t.number) };
