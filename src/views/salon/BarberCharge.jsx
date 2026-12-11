@@ -4,7 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { invoices, salon, settings } from '../../api/client.js';
 import useApproval from '../../hooks/useApproval.js';
-import { invoiceTotals, round2, suggestedVoucher } from '../../utils/tax.js';
+import { invoiceTotals, lineAmounts, round2, suggestedVoucher } from '../../utils/tax.js';
+import { resolveUnitPrice } from '../../utils/categoryPricing.js';
 import { buildVoucherOptions } from '../../utils/voucherOptions.js';
 import { rncValid, cedulaValid } from '../../utils/supplierId.js';
 import { formatCurrency } from '../../utils/formatCurrency.js';
@@ -19,13 +20,26 @@ const METHODS = ['Efectivo', 'Tarjeta', 'Transferencia', 'Mixto'];
 const PART = { Efectivo: 'efectivo', Tarjeta: 'tarjeta', Transferencia: 'chequeTransferencia' };
 const NO_PARTS = { efectivo: 0, tarjeta: 0, chequeTransferencia: 0 };
 
-// Misma forma que manda el POS (precio sin ITBIS, tasa en %)
-const line = (p, quantity) => ({ productId: p.id, productName: p.name, quantity, unitPrice: Number(p.price) || 0, discountPercent: 0, taxRate: Number(p.taxRate) || 0 });
+function chargeLine(product, quantity, billing) {
+    const rule = resolveUnitPrice({
+        basePrice: product.price,
+        category: billing?.category,
+        quantity,
+        categoryPrices: product.categoryPrices,
+        categoryDiscountPercent: billing?.discountPercent,
+    });
+    return {
+        productId: product.id, productName: product.name, quantity,
+        unitPrice: rule.price, discountPercent: rule.discountPercent,
+        taxRate: billing?.exempt ? 0 : Number(product.taxRate) || 0,
+    };
+}
 const docOk = (d) => (d.length === 9 ? rncValid(d) : d.length === 11 && cedulaValid(d));
 
 export default function BarberCharge({ ticket, onDone, onBack }) {
     const [catalog, setCatalog] = useState(null);
     const [company, setCompany] = useState(null);
+    const [billing, setBilling] = useState(null);
     const [ecf, setEcf] = useState(null);
     const [extras, setExtras] = useState([]); // [{ productId, quantity }]
     const [pick, setPick] = useState('');
@@ -39,23 +53,39 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
     const inFlight = useRef(false);
     const { withApproval, approvalModal } = useApproval();
 
+    const { id: ticketId, customerId } = ticket;
     useEffect(() => {
-        Promise.all([salon.catalog(), settings.get()])
-            .then(([c, s]) => { setCatalog(c.data || []); setEcf(c.ecf || { enabled: false, sequences: [] }); setCompany(s || {}); })
-            .catch((e) => setError(e.message || 'No se pudo cargar el catálogo'));
-    }, []);
+        let active = true;
+        const catalogRequest = customerId ? salon.catalog({ ticketId }) : salon.catalog();
+        Promise.all([catalogRequest, settings.get()])
+            .then(([c, s]) => {
+                if (!active) return;
+                if (customerId && !c.billing) throw new Error('Revisa los datos del cliente registrado en caja');
+                setCatalog(c.data || []);
+                setEcf(c.ecf || { enabled: false, sequences: [] });
+                setBilling(c.billing || null);
+                setCompany(s || {});
+            })
+            .catch((e) => { if (active) setError(e.message || 'No se pudo cargar el catálogo'); });
+        return () => { active = false; };
+    }, [ticketId, customerId]);
 
     if (!catalog) return <div className="flex flex-col gap-3"><Alert>{error}</Alert>{!error && <p>Cargando…</p>}<button type="button" className={BTN2} onClick={onBack}>Volver</button></div>;
 
     const byId = new Map(catalog.map((p) => [p.id, p]));
-    const services = (ticket.services || []).map((s) => byId.get(s.productId) && line(byId.get(s.productId), s.quantity ?? 1));
+    const services = (ticket.services || []).map((s) => byId.get(s.productId) && chargeLine(byId.get(s.productId), s.quantity ?? 1, billing));
     if (!services.length || services.some((s) => !s)) {
         return <div className="flex flex-col gap-3"><Alert>No se encontraron los servicios de este turno; cóbralo en caja</Alert><button type="button" className={BTN2} onClick={onBack}>Volver</button></div>;
     }
-    const items = [...services, ...extras.map((x) => line(byId.get(x.productId), x.quantity))];
+    const items = [...services, ...extras.map((x) => chargeLine(byId.get(x.productId), x.quantity, billing))];
     const { total } = invoiceTotals(items);
     const money = (n) => formatCurrency(n, company.currency || 'DOP');
     const products = catalog.filter((p) => !p.isService && !p.needsChoice); // con variantes se vende en caja, donde se elige
+    const options = buildVoucherOptions(company, ecf);
+    const code = suggestedVoucher(billing || (withRnc ? { taxpayerType: 'empresa' } : null), { ecf: ecf.enabled, exempt: Boolean(billing?.exempt) });
+    const allowsNonFiscal = !withRnc && (!billing || billing.taxpayerType === 'consumidor_final');
+    const voucher = options.find((option) => option.value === code)
+        || (allowsNonFiscal ? options.find((option) => option.value === 'NoFiscal') : null);
 
     const add = () => {
         if (!pick) return;
@@ -68,12 +98,7 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
         setError('');
         const buyer = withRnc ? doc.replace(/[\s-]/g, '') : undefined;
         if (withRnc && !docOk(buyer)) return setError('Escribe un RNC (9 dígitos) o una cédula (11) válidos');
-        // Mismo criterio que el POS: el comprobante sugerido (E32/B02, o E31/B01 con RNC) si tiene secuencia;
-        // si no, sin valor fiscal para el consumidor final y a caja con RNC
-        const offered = buildVoucherOptions(company, ecf).map((o) => o.value);
-        const code = suggestedVoucher(withRnc ? { taxpayerType: 'empresa' } : null, { ecf: ecf.enabled, exempt: false });
-        const ncfType = offered.includes(code) ? code : withRnc ? null : 'NoFiscal';
-        if (!ncfType) return setError('No hay comprobantes de crédito fiscal; cobra en caja');
+        if (!voucher) return setError(billing ? 'El comprobante del cliente no está disponible; cobra en caja' : 'No hay comprobantes de crédito fiscal; cobra en caja');
         const parts = method === 'Mixto'
             ? Object.fromEntries(Object.keys(NO_PARTS).map((k) => [k, round2(Number(mixed[k]) || 0)]))
             : { ...NO_PARTS, [PART[method]]: total };
@@ -90,6 +115,7 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
             pricesExcludeTax: true,
             paymentMethod: method,
             serviceTicketId: ticket.id,
+            ...(billing && { salonVoucher: voucher.value, salonExpectedTotal: total }),
         };
         let invoice;
         try {
@@ -110,7 +136,7 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
                 if (Math.abs(gap) > 0.05 || parts.efectivo + gap < 0) throw new Error(`Las formas de pago deben sumar ${money(amount)}`);
                 paid = { ...parts, efectivo: round2(parts.efectivo + gap) };
             }
-            await invoices.bill(invoice.id, ncfType, buyer);
+            await invoices.bill(invoice.id, voucher.value, buyer);
             const paymentBreakdown = { id: paymentId, date: new Date().toISOString(), ...paid };
             await invoices.update(invoice.id, { paidAmount: amount, paymentStatus: 'Pagado', paymentMethod: method, paymentBreakdown, payments: [paymentBreakdown] });
             onDone(ticket);
@@ -124,12 +150,12 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
         <section aria-label={`Cobrar ${ticket.label}`} className="flex flex-col gap-3">
             <h2 className="text-lg font-semibold">Cobrar {ticket.label} · {ticket.customerName}</h2>
             <ul className="flex flex-col gap-2">
-                {services.map((s, i) => <li key={i} className="flex justify-between gap-2"><span>{s.productName}{s.quantity !== 1 && ` × ${s.quantity}`}</span><span>{money(s.unitPrice * s.quantity)}</span></li>)}
+                {services.map((s, i) => <li key={i} className="flex justify-between gap-2"><span>{s.productName}{s.quantity !== 1 && ` × ${s.quantity}`}</span><span>{money(lineAmounts(s).base)}</span></li>)}
                 {extras.map((x) => {
                     const p = byId.get(x.productId);
                     return (
                         <li key={x.productId} className="flex items-center justify-between gap-2">
-                            <span>{p.name}{x.quantity !== 1 && ` × ${x.quantity}`} · {money(Number(p.price) * x.quantity)}</span>
+                            <span>{p.name}{x.quantity !== 1 && ` × ${x.quantity}`} · {money(lineAmounts(chargeLine(p, x.quantity, billing)).base)}</span>
                             <button type="button" className={BTN2} aria-label={`Quitar ${p.name}`} onClick={() => setExtras((l) => l.filter((y) => y.productId !== x.productId))}>Quitar</button>
                         </li>
                     );
@@ -139,17 +165,21 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
                 <div className="flex gap-2">
                     <select aria-label="Agregar producto" className={INPUT} value={pick} onChange={(e) => setPick(e.target.value)}>
                         <option value="">Agregar producto</option>
-                        {products.map((p) => <option key={p.id} value={p.id}>{p.name} · {money(Number(p.price))}</option>)}
+                        {products.map((p) => <option key={p.id} value={p.id}>{p.name} · {money(lineAmounts(chargeLine(p, 1, billing)).base)}</option>)}
                     </select>
                     <button type="button" className={BTN2} disabled={!pick} onClick={add}>Agregar</button>
                 </div>
             )}
-            <p className="text-lg font-semibold">Total con ITBIS: {money(total)}</p>
+            <p className="text-lg font-semibold">{billing?.exempt ? 'Total exento de ITBIS:' : 'Total con ITBIS:'} {money(total)}</p>
 
-            <label className="flex min-h-[44px] items-center gap-2">
-                <input type="checkbox" className="h-5 w-5" checked={withRnc} onChange={(e) => setWithRnc(e.target.checked)} />Con RNC
-            </label>
-            {withRnc && (
+            {billing ? (
+                <p className="text-sm">{voucher?.label || 'El comprobante del cliente no está disponible; cobra en caja'}</p>
+            ) : (
+                <label className="flex min-h-[44px] items-center gap-2">
+                    <input type="checkbox" className="h-5 w-5" checked={withRnc} onChange={(e) => setWithRnc(e.target.checked)} />Con RNC
+                </label>
+            )}
+            {!billing && withRnc && (
                 <label className="flex flex-col gap-1">RNC o cédula
                     <input className={INPUT} inputMode="numeric" value={doc} onChange={(e) => setDoc(e.target.value)} />
                 </label>
@@ -178,7 +208,7 @@ export default function BarberCharge({ ticket, onDone, onBack }) {
             ) : (
                 <>
                     <Alert>{error}</Alert>
-                    <button type="button" className={BTN} disabled={busy} onClick={charge}>Confirmar cobro</button>
+                    <button type="button" className={BTN} disabled={busy || Boolean(billing && !voucher)} onClick={charge}>Confirmar cobro</button>
                     <button type="button" className={BTN2} disabled={busy} onClick={onBack}>Volver</button>
                 </>
             )}

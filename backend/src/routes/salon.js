@@ -5,7 +5,9 @@ import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { branchScope, scopeWhere, isLimited } from '../services/branchScope.js';
 import { httpError } from '../services/ncfService.js';
-import { barberRegisterId, nextTicketNumber, lockTicketDay, snapshotServices, assertBarbers, assertNoClash, releaseWalkIns } from '../services/salon.js';
+import { barberRegisterId, nextTicketNumber, lockTicketDay, snapshotServices, assertBarbers, assertNoClash, releaseWalkIns, requireSalonBuyer } from '../services/salon.js';
+import { categoryDiscount } from '../services/pricing.js';
+import { isTaxExempt, todayRD } from '../services/tax.js';
 import { rdDayKey, ticketLabel, orderQueue, estimateWaits, isLate } from '../services/salonQueue.js';
 
 const router = Router();
@@ -430,20 +432,50 @@ router.get('/my-queue', barber, async (req, res, next) => {
  */
 router.get('/catalog', queueOrBarber, async (req, res, next) => {
   try {
+    const { ticketId } = req.query;
+    let buyer = null;
+    if (ticketId !== undefined) {
+      if (!isBarber(req) || typeof ticketId !== 'string' || !ticketId) throw httpError(400, 'Turno de cobro no válido');
+      const ticket = await prisma.serviceTicket.findFirst({
+        where: { id: ticketId, companyId: req.companyId, barberId: req.user.id, status: 'done', invoiceId: null },
+        select: { customerId: true },
+      });
+      if (!ticket) throw httpError(404, 'Turno por cobrar no encontrado');
+      if (ticket.customerId) buyer = requireSalonBuyer(await prisma.customer.findFirst({
+        where: { id: ticket.customerId, companyId: req.companyId },
+        select: { category: true, status: true, taxpayerType: true, rnc: true, exemptionNumber: true, exemptionExpiresAt: true },
+      }));
+    }
+    const category = buyer?.category?.trim() || null;
     const [rows, company, sequences] = await Promise.all([
       prisma.product.findMany({
         where: { companyId: req.companyId, status: 'active' },
-        select: { id: true, name: true, salePrice: true, taxRate: true, isService: true, durationMinutes: true, unit: true, allowFractions: true, imageUrl: true, _count: { select: { variants: true } } },
+        select: {
+          id: true, name: true, salePrice: true, taxRate: true, isTaxable: true, isService: true, durationMinutes: true, unit: true, allowFractions: true, imageUrl: true,
+          _count: { select: { variants: true } },
+          ...(category && { categoryPrices: {
+            where: { category: { equals: category, mode: 'insensitive' }, packagingId: null },
+            select: { category: true, minQuantity: true, price: true },
+          } }),
+        },
         orderBy: { name: 'asc' }
       }),
-      prisma.company.findUnique({ where: { id: req.companyId }, select: { ecfEnabled: true } }),
+      prisma.company.findUnique({ where: { id: req.companyId }, select: { ecfEnabled: true, ...(buyer && { settings: true }) } }),
       prisma.ecfSequence.findMany({ where: { companyId: req.companyId, estado: 'activa' }, select: { tipoEcf: true, estado: true, secuencial: true, rangoHasta: true } }),
     ]);
     // needsChoice: con variantes la venta sin elegir una no tiene existencia ni precio propio (el celular no la ofrece).
     // ecf: lo que el POS usa para elegir el comprobante; el barbero no puede leer /api/ecf
     res.json({
-      data: rows.map(({ salePrice, _count, ...p }) => ({ ...p, price: salePrice, needsChoice: (_count?.variants || 0) > 0 })),
+      data: rows.map(({ salePrice, _count, isTaxable, ...p }) => ({
+        ...p, taxRate: isTaxable === false ? 0 : p.taxRate, price: salePrice, needsChoice: (_count?.variants || 0) > 0,
+      })),
       ecf: { enabled: !!company?.ecfEnabled, sequences },
+      ...(buyer && { billing: {
+        taxpayerType: buyer.taxpayerType,
+        category,
+        discountPercent: categoryDiscount(category || 'Sin categoría', company?.settings?.pricing?.categoryDiscounts),
+        exempt: isTaxExempt(buyer, todayRD()),
+      } }),
     });
   } catch (error) {
     next(error);

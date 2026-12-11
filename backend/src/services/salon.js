@@ -2,6 +2,20 @@
 import prisma from '../db.js';
 import { httpError } from './ncfService.js';
 import { overlaps, ticketLabel } from './salonQueue.js';
+import { customerIdError } from './customerTax.js';
+import { suggestedVoucher } from './tax.js';
+
+export function requireSalonBuyer(customer) {
+  if (!customer || customer.status === 'inactive' || customerIdError(customer.taxpayerType, customer.rnc)) {
+    throw httpError(409, 'Revisa los datos del cliente registrado en caja antes de cobrar este turno');
+  }
+  return customer;
+}
+
+export function salonVoucherMatches(customer, voucher, { ecf, exempt }) {
+  return voucher === suggestedVoucher(customer, { ecf, exempt })
+    || (voucher === 'NoFiscal' && customer.taxpayerType === 'consumidor_final' && !exempt);
+}
 
 // Caja propia del barbero: así no choca con la regla "un turno abierto por caja" (registerId nulo cuenta como una caja)
 export const barberRegisterId = (userId) => 'barber:' + userId;

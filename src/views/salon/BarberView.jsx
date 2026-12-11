@@ -122,7 +122,7 @@ export const BarberQueue = ({ onCharging }) => {
             {finished && (
                 <div role="dialog" aria-label={`${finished.label} terminado`} className={CARD}>
                     <p><b>{finished.label}</b> · {finished.customerName} terminado</p>
-                    {!finished.customerId && <button type="button" className={BTN} disabled={busy} onClick={() => charge(finished)}>Cobrar</button>}
+                    <button type="button" className={BTN} disabled={busy} onClick={() => charge(finished)}>Cobrar</button>
                     <button type="button" className={BTN2} onClick={() => setFinished(null)}>Mandar a caja</button>
                 </div>
             )}
@@ -154,9 +154,7 @@ export const BarberQueue = ({ onCharging }) => {
                         <div key={t.id} className={CARD}>
                             <p><b>{t.label}</b> · {t.customerName}</p>
                             <p className="text-sm text-gray-600 dark:text-gray-400">{ticketServicesLabel(t)}</p>
-                            {t.customerId ? <p className="text-sm text-ink-muted">Cobrar en caja</p> : (
-                                <button type="button" className={BTN2} disabled={busy} onClick={() => charge(t)}>Cobrar</button>
-                            )}
+                            <button type="button" className={BTN2} disabled={busy} onClick={() => charge(t)}>Cobrar</button>
                         </div>
                     ))}
                 </section>
