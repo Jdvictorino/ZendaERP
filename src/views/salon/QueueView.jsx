@@ -1,5 +1,6 @@
 // Fila del salón en la caja: una columna por barbero, "Primero libre", citas con barbero ausente y lo que falta por cobrar
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { CHARGE_KEY, ticketServicesLabel } from '../../utils/salonModule.js';
 import toast from 'react-hot-toast';
 import { useApi } from '../../hooks/useApi.js';
 import { salon } from '../../api/client.js';
@@ -7,11 +8,10 @@ import Button from '../../components/ui/Button.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import { confirmDialog } from '../../utils/confirmDialog.jsx';
 import { badgeClass } from '../../components/ui/Badge.jsx';
+import NewSalonTicketModal from './NewSalonTicketModal.jsx';
 
-export const CHARGE_KEY = 'salon:chargeTicket'; // el POS lo lee al abrir
 const field = 'input-base w-full';
 
-const servicesOf = (t) => (t.services || []).map((s) => s.name).join(', ');
 
 const TicketCard = ({ t, onStart, onChange, onCancel, onNoShow }) => (
     <li className="rounded-lg border border-line bg-surface p-3 text-sm text-ink space-y-2">
@@ -19,7 +19,7 @@ const TicketCard = ({ t, onStart, onChange, onCancel, onNoShow }) => (
             <p><b>{t.label}</b> · {t.customerName}</p>
             {t.late && <span className={badgeClass('warning', 'sm')}>Atrasada</span>}
         </div>
-        <p className="text-xs text-ink-muted">{servicesOf(t)}</p>
+        <p className="text-xs text-ink-muted">{ticketServicesLabel(t)}</p>
         {t.waitMinutes != null && <p className="text-xs text-ink-muted">Espera: {t.waitMinutes} min</p>}
         <div className="flex flex-wrap gap-1.5">
             <Button size="sm" onClick={() => onStart(t)}>Empezar</Button>
@@ -51,56 +51,6 @@ const BarberModal = ({ ask, barbers, onClose, onDone }) => {
                 </select>
             </label>
             <div className="mt-4 flex justify-end"><Button disabled={start && !barberId} onClick={go}>{start ? 'Empezar' : 'Guardar'}</Button></div>
-        </Modal>
-    );
-};
-
-const NewTicketModal = ({ barbers, onClose, onDone }) => {
-    const [name, setName] = useState('');
-    const [phone, setPhone] = useState('');
-    const [barberId, setBarberId] = useState('');
-    const [picked, setPicked] = useState([]);
-    const [catalog, setCatalog] = useState([]);
-    const [busy, setBusy] = useState(false);
-    useEffect(() => { salon.catalog().then((r) => setCatalog((r.data || []).filter((p) => p.isService))).catch(() => toast.error('No se pudieron cargar los servicios.')); }, []);
-    const toggle = (id) => setPicked((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
-    const save = async () => {
-        if (!name.trim()) { toast.error('Escribe el nombre del cliente.'); return; }
-        if (!picked.length) { toast.error('Elige al menos un servicio.'); return; }
-        setBusy(true);
-        try {
-            await salon.createTicket({
-                customerName: name.trim(),
-                ...(phone.trim() && { customerPhone: phone.trim() }),
-                barberId: barberId || null,
-                services: picked.map((productId) => ({ productId, quantity: 1 })),
-            });
-            onDone();
-        } catch (e) { toast.error(e?.message || 'No se pudo anotar al cliente.'); setBusy(false); }
-    };
-    return (
-        <Modal isOpen onClose={onClose} title="Anotar cliente" size="md">
-            <div className="space-y-3 text-sm text-ink">
-                <label className="block">Nombre<input className={field} value={name} onChange={(e) => setName(e.target.value)} /></label>
-                <label className="block">Teléfono (opcional)<input className={field} value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
-                <label className="block">Barbero
-                    <select className={field} value={barberId} onChange={(e) => setBarberId(e.target.value)}>
-                        <option value="">Primero libre</option>
-                        {barbers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                    </select>
-                </label>
-                <fieldset>
-                    <legend className="mb-1">Servicios</legend>
-                    {catalog.length === 0 && <p className="text-xs text-ink-muted">No hay servicios creados.</p>}
-                    {catalog.map((p) => (
-                        <label key={p.id} className="flex items-center gap-2 py-1">
-                            <input type="checkbox" checked={picked.includes(p.id)} onChange={() => toggle(p.id)} />
-                            {p.name}
-                        </label>
-                    ))}
-                </fieldset>
-                <div className="flex justify-end"><Button disabled={busy} onClick={save}>Anotar</Button></div>
-            </div>
         </Modal>
     );
 };
@@ -162,7 +112,7 @@ export default function QueueView({ setView, currentUserProfile }) {
                     <ul className="space-y-2">
                         {q.absentAppointments.map((t) => (
                             <li key={t.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface p-3 text-sm text-ink">
-                                <span><b>{t.label}</b> · {t.customerName} · <span className="text-xs text-ink-muted">{servicesOf(t)}</span></span>
+                                <span><b>{t.label}</b> · {t.customerName} · <span className="text-xs text-ink-muted">{ticketServicesLabel(t)}</span></span>
                                 <Button size="sm" variant="secondary" onClick={() => change(t)}>Cambiar barbero</Button>
                             </li>
                         ))}
@@ -175,7 +125,7 @@ export default function QueueView({ setView, currentUserProfile }) {
                 <ul className="space-y-2">
                     {(q?.toCharge || []).map((t) => (
                         <li key={t.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface p-3 text-sm text-ink">
-                            <span><b>{t.label}</b> · {t.customerName} · <span className="text-xs text-ink-muted">{servicesOf(t)}</span></span>
+                            <span><b>{t.label}</b> · {t.customerName} · <span className="text-xs text-ink-muted">{ticketServicesLabel(t)}</span></span>
                             <div className="flex flex-wrap gap-1.5">
                                 <Button size="sm" onClick={() => charge(t)}>Cobrar en caja</Button>
                                 {manager && <Button size="sm" variant="ghost" onClick={() => cancel(t)}>Cancelar</Button>}
@@ -184,7 +134,7 @@ export default function QueueView({ setView, currentUserProfile }) {
                     ))}
                 </ul>
             </section>
-            {showNew && <NewTicketModal barbers={barbers} onClose={() => setShowNew(false)} onDone={done} />}
+            {showNew && <NewSalonTicketModal barbers={barbers} onClose={() => setShowNew(false)} onDone={done} />}
             {ask && <BarberModal key={`${ask.mode}:${ask.ticket.id}`} ask={ask} barbers={barbers} onClose={() => setAsk(null)} onDone={done} />}
         </div>
     );

@@ -1,5 +1,6 @@
-// Agenda del día: una columna por barbero (7:00 a 21:00, franjas de 15 min) con las citas como bloques; en el celular, una lista por barbero
+// Agenda del día por barbero, con franjas de 15 minutos o una lista en móvil.
 import React, { useEffect, useState } from 'react';
+import { ticketServicesLabel } from '../../utils/salonModule.js';
 import toast from 'react-hot-toast';
 import { useApi } from '../../hooks/useApi.js';
 import { salon } from '../../api/client.js';
@@ -7,13 +8,13 @@ import Button from '../../components/ui/Button.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import { confirmDialog } from '../../utils/confirmDialog.jsx';
 import { badgeClass } from '../../components/ui/Badge.jsx';
+import NewSalonTicketModal, { appointmentIso } from './NewSalonTicketModal.jsx';
 
 const field = 'input-base w-full';
 const START_HOUR = 7;
 const END_HOUR = 21;
 const SLOT = 15; // minutos por franja
 const SLOT_PX = 20;
-const SLOTS = ((END_HOUR - START_HOUR) * 60) / SLOT;
 const ANY = 'any'; // columna de las citas sin barbero
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -21,10 +22,15 @@ const pad = (n) => String(n).padStart(2, '0');
 const RD_MS = 4 * 3600000;
 const rd = (d) => new Date(+d - RD_MS);
 const hhmm = (d) => { const r = rd(d); return `${pad(r.getUTCHours())}:${pad(r.getUTCMinutes())}`; };
-const slotTime = (i) => { const m = START_HOUR * 60 + i * SLOT; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
+const minutesInDay = (date) => {
+    const local = rd(date);
+    return local.getUTCHours() * 60 + local.getUTCMinutes();
+};
+const slotTime = (index, start) => {
+    const minute = start + index * SLOT;
+    return pad(Math.floor(minute / 60)) + ':' + pad(minute % 60);
+};
 const todayKey = () => rd(new Date()).toISOString().slice(0, 10);
-const toIso = (date, time) => new Date(`${date}T${time}:00-04:00`).toISOString();
-const servicesOf = (t) => (t.services || []).map((s) => s.name).join(', ');
 const useWide = () => {
     const query = () => window.matchMedia?.('(min-width: 768px)');
     const [wide, setWide] = useState(() => query()?.matches ?? true);
@@ -47,54 +53,6 @@ const BarberSelect = ({ value, onChange, barbers }) => (
     </label>
 );
 
-const NewAppointmentModal = ({ init, date, barbers, onClose, onDone }) => {
-    const [name, setName] = useState('');
-    const [phone, setPhone] = useState('');
-    const [time, setTime] = useState(init.time);
-    const [barberId, setBarberId] = useState(init.barberId);
-    const [picked, setPicked] = useState([]);
-    const [catalog, setCatalog] = useState([]);
-    const [busy, setBusy] = useState(false);
-    useEffect(() => { salon.catalog().then((r) => setCatalog((r.data || []).filter((p) => p.isService))).catch(() => toast.error('No se pudieron cargar los servicios.')); }, []);
-    const toggle = (id) => setPicked((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
-    const save = async () => {
-        if (!name.trim()) { toast.error('Escribe el nombre del cliente.'); return; }
-        if (!picked.length) { toast.error('Elige al menos un servicio.'); return; }
-        setBusy(true);
-        try {
-            await salon.createTicket({
-                customerName: name.trim(),
-                ...(phone.trim() && { customerPhone: phone.trim() }),
-                barberId: barberId || null,
-                scheduledAt: toIso(date, time),
-                services: picked.map((productId) => ({ productId, quantity: 1 })),
-            });
-            onDone();
-        } catch (e) { toast.error(e?.message || 'No se pudo crear la cita.'); setBusy(false); }
-    };
-    return (
-        <Modal isOpen onClose={onClose} title="Nueva cita" size="md">
-            <div className="space-y-3 text-sm text-ink">
-                <label className="block">Nombre<input className={field} value={name} onChange={(e) => setName(e.target.value)} /></label>
-                <label className="block">Teléfono (opcional)<input className={field} value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
-                <label className="block">Hora<input type="time" step={SLOT * 60} className={field} value={time} onChange={(e) => setTime(e.target.value)} /></label>
-                <BarberSelect value={barberId} onChange={setBarberId} barbers={barbers} />
-                <fieldset>
-                    <legend className="mb-1">Servicios</legend>
-                    {catalog.length === 0 && <p className="text-xs text-ink-muted">No hay servicios creados.</p>}
-                    {catalog.map((p) => (
-                        <label key={p.id} className="flex items-center gap-2 py-1">
-                            <input type="checkbox" checked={picked.includes(p.id)} onChange={() => toggle(p.id)} />
-                            {p.name}
-                        </label>
-                    ))}
-                </fieldset>
-                <div className="flex justify-end"><Button disabled={busy} onClick={save}>Crear cita</Button></div>
-            </div>
-        </Modal>
-    );
-};
-
 // Una cita: el estado y, si sigue en espera, Mover / Cancelar / No vino
 const AppointmentModal = ({ t, date, barbers, onClose, onDone, onSure }) => {
     const [moving, setMoving] = useState(false);
@@ -102,13 +60,13 @@ const AppointmentModal = ({ t, date, barbers, onClose, onDone, onSure }) => {
     const [barberId, setBarberId] = useState(t.barberId || '');
     const waiting = t.status === 'waiting';
     const move = async () => {
-        try { await salon.updateTicket(t.id, { scheduledAt: toIso(date, time), barberId: barberId || null }); onDone(); }
+        try { await salon.updateTicket(t.id, { scheduledAt: appointmentIso(date, time), barberId: barberId || null }); onDone(); }
         catch (e) { toast.error(e?.message || 'No se pudo mover la cita.'); }
     };
     return (
         <Modal isOpen onClose={onClose} title={`${t.label} · ${t.customerName}`} size="sm">
             <div className="space-y-3 text-sm text-ink">
-                <p>{hhmm(new Date(t.scheduledAt))} · {t.durationMinutes} min · {servicesOf(t)}</p>
+                <p>{hhmm(new Date(t.scheduledAt))} · {t.durationMinutes} min · {ticketServicesLabel(t)}</p>
                 {t.late && <span className={badgeClass('warning', 'sm')}>Atrasada</span>}
                 {!waiting && <p className="text-ink-muted">Esta cita ya no se puede cambiar.</p>}
                 {waiting && !moving && (
@@ -130,30 +88,42 @@ const AppointmentModal = ({ t, date, barbers, onClose, onDone, onSure }) => {
     );
 };
 
-// Citas que se pisan (columna "Cualquiera"): cada una en su carril, lado a lado
-const layLanes = (list) => {
-    const ends = [];
-    const out = list.map((t) => {
-        const a = +new Date(t.scheduledAt);
-        let lane = ends.findIndex((e) => e <= a);
-        if (lane < 0) lane = ends.length;
-        ends[lane] = a + t.durationMinutes * 60000;
-        return { t, lane };
-    });
-    return out.map((o) => ({ ...o, lanes: ends.length }));
+// Las citas conectadas por un solapamiento comparten el ancho de su grupo.
+const layLanes = (appointments) => {
+    const placed = [];
+    let group = [];
+    let laneEnds = [];
+    let groupEnd = -Infinity;
+    const flushGroup = () => {
+        placed.push(...group.map((item) => ({ ...item, lanes: laneEnds.length })));
+        group = [];
+        laneEnds = [];
+    };
+    for (const ticket of appointments) {
+        const start = Date.parse(ticket.scheduledAt);
+        if (start >= groupEnd) flushGroup();
+        const end = start + ticket.durationMinutes * 60000;
+        const available = laneEnds.findIndex((laneEnd) => laneEnd <= start);
+        const lane = available === -1 ? laneEnds.length : available;
+        laneEnds[lane] = end;
+        groupEnd = Math.max(groupEnd, end);
+        group.push({ t: ticket, lane });
+    }
+    flushGroup();
+    return placed;
 };
 
-const Block = ({ t, onOpen, lane = 0, lanes = 1 }) => {
+const Block = ({ t, onOpen, lane, lanes, gridStart, gridEnd }) => {
     const start = new Date(t.scheduledAt);
-    const r = rd(start);
-    const first = Math.min(SLOTS - 1, Math.max(0, Math.floor(((r.getUTCHours() - START_HOUR) * 60 + r.getUTCMinutes()) / SLOT)));
-    const slots = Math.min(SLOTS - first, Math.max(1, Math.ceil(t.durationMinutes / SLOT)));
+    const minute = minutesInDay(start);
+    const top = (minute - gridStart) * SLOT_PX / SLOT;
+    const height = Math.min(gridEnd - minute, t.durationMinutes) * SLOT_PX / SLOT;
     const tone = t.late ? 'border-warning-500 bg-warning-50 dark:bg-warning-950/40' : 'border-brand-500 bg-brand-50 dark:bg-brand-950/40';
     return (
         <button type="button" onClick={() => onOpen(t)} aria-label={`${t.label} ${t.customerName} ${hhmm(start)}`}
             className={`absolute z-10 overflow-hidden rounded border-l-4 px-1.5 text-left text-xs leading-tight text-ink ${tone}`}
-            style={{ top: first * SLOT_PX, height: slots * SLOT_PX, left: `calc(${(lane * 100) / lanes}% + 4px)`, width: `calc(${100 / lanes}% - 8px)` }}>
-            <b>{t.customerName}</b> {servicesOf(t)}
+            style={{ top, height, left: `calc(${(lane * 100) / lanes}% + 4px)`, width: `calc(${100 / lanes}% - 8px)` }}>
+            <b>{t.customerName}</b> {ticketServicesLabel(t)}
         </button>
     );
 };
@@ -166,7 +136,15 @@ export default function AgendaView() {
     const wide = useWide();
     const barbers = q?.branchBarbers || [];
     const columns = [...barbers.map((b) => ({ ...b })), { id: ANY, name: 'Cualquiera' }];
-    const appts = (q?.appointments || []).filter((t) => t.scheduledAt);
+    const appts = (q?.appointments || []).filter((ticket) => ticket.scheduledAt);
+    const window = appts.reduce((range, ticket) => {
+        const start = minutesInDay(new Date(ticket.scheduledAt));
+        return {
+            start: Math.min(range.start, Math.floor(start / 60) * 60),
+            end: Math.max(range.end, Math.min(1440, Math.ceil((start + ticket.durationMinutes) / 60) * 60)),
+        };
+    }, { start: START_HOUR * 60, end: END_HOUR * 60 });
+    const slots = (window.end - window.start) / SLOT;
     const of = (col) => appts.filter((t) => (col.id === ANY ? !t.barberId : t.barberId === col.id)).sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt));
     const done = () => { setCreating(null); setOpen(null); refetch(); };
     const sure = async (text, status, t) => {
@@ -187,17 +165,17 @@ export default function AgendaView() {
                     <div className="flex min-w-max">
                         <div className="w-14 shrink-0 text-xs text-ink-muted">
                             <div className="h-9" />
-                            {Array.from({ length: SLOTS }, (_, i) => <div key={i} style={{ height: SLOT_PX }} className="pr-1 text-right">{i % 4 === 0 ? slotTime(i) : ''}</div>)}
+                            {Array.from({ length: slots }, (_, i) => <div key={i} style={{ height: SLOT_PX }} className="pr-1 text-right">{i % 4 === 0 ? slotTime(i, window.start) : ''}</div>)}
                         </div>
                         {columns.map((col) => (
                             <section key={col.id} aria-label={col.name} className="w-44 shrink-0 border-l border-line">
                                 <h3 className="flex h-9 items-center justify-center text-sm font-semibold text-ink">{col.name}</h3>
                                 <div className="relative">
-                                    {Array.from({ length: SLOTS }, (_, i) => (
-                                        <button key={i} type="button" onClick={() => newAt(col, slotTime(i))} aria-label={`${col.name} ${slotTime(i)}`} style={{ height: SLOT_PX }}
+                                    {Array.from({ length: slots }, (_, i) => (
+                                        <button key={i} type="button" onClick={() => newAt(col, slotTime(i, window.start))} aria-label={`${col.name} ${slotTime(i, window.start)}`} style={{ height: SLOT_PX }}
                                             className={`block w-full border-t hover:bg-brand-50 dark:hover:bg-brand-950/40 ${i % 4 === 0 ? 'border-line' : 'border-line/40'}`} />
                                     ))}
-                                    {layLanes(of(col)).map(({ t, lane, lanes }) => <Block key={t.id} t={t} onOpen={setOpen} lane={lane} lanes={lanes} />)}
+                                    {layLanes(of(col)).map(({ t, lane, lanes }) => <Block key={t.id} t={t} onOpen={setOpen} lane={lane} lanes={lanes} gridStart={window.start} gridEnd={window.end} />)}
                                 </div>
                             </section>
                         ))}
@@ -209,14 +187,14 @@ export default function AgendaView() {
                         <section key={col.id} aria-label={col.name} className="rounded-xl border border-line bg-surface-muted p-3 space-y-2">
                             <div className="flex items-center justify-between gap-2">
                                 <h3 className="font-semibold text-ink">{col.name}</h3>
-                                <Button size="sm" variant="secondary" className="min-h-[44px]" onClick={() => newAt(col, slotTime(0))}>Nueva cita</Button>
+                                <Button size="sm" variant="secondary" className="min-h-[44px]" onClick={() => newAt(col, slotTime(0, window.start))}>Nueva cita</Button>
                             </div>
                             {of(col).length === 0 && <p className="text-sm text-ink-muted">Sin citas.</p>}
                             <ul className="space-y-2">
                                 {of(col).map((t) => (
                                     <li key={t.id}>
                                         <button type="button" onClick={() => setOpen(t)} className="min-h-[44px] w-full rounded-lg border border-line bg-surface p-3 text-left text-sm text-ink">
-                                            <b>{hhmm(new Date(t.scheduledAt))}</b> · {t.customerName} · <span className="text-xs text-ink-muted">{servicesOf(t)}</span>
+                                            <b>{hhmm(new Date(t.scheduledAt))}</b> · {t.customerName} · <span className="text-xs text-ink-muted">{ticketServicesLabel(t)}</span>
                                         </button>
                                     </li>
                                 ))}
@@ -225,7 +203,7 @@ export default function AgendaView() {
                     ))}
                 </div>
             )}
-            {creating && <NewAppointmentModal init={creating} date={date} barbers={barbers} onClose={() => setCreating(null)} onDone={done} />}
+            {creating && <NewSalonTicketModal date={date} initialTime={creating.time} initialBarber={creating.barberId} barbers={barbers} onClose={() => setCreating(null)} onDone={done} />}
             {open && <AppointmentModal key={open.id} t={open} date={date} barbers={barbers} onClose={() => setOpen(null)} onDone={done} onSure={sure} />}
         </div>
     );

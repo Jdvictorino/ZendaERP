@@ -4,8 +4,8 @@ import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-libra
 
 const api = vi.hoisted(() => ({ salon: { createTicket: vi.fn(), updateTicket: vi.fn(), catalog: vi.fn() } }));
 vi.mock('../src/api/client.js', () => ({ default: api, ...api }));
-const queue = vi.hoisted(() => ({ data: null }));
-vi.mock('../src/hooks/useApi.js', () => ({ useApi: () => ({ data: queue.data, error: null, refetch: vi.fn() }) }));
+const queue = vi.hoisted(() => ({ data: null, customers: [] }));
+vi.mock('../src/hooks/useApi.js', () => ({ useApi: (endpoint) => ({ data: endpoint === '/customers' ? queue.customers : queue.data, error: null, refetch: vi.fn() }) }));
 const confirmDialog = vi.hoisted(() => vi.fn());
 vi.mock('../src/utils/confirmDialog.jsx', () => ({ confirmDialog }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
@@ -24,6 +24,7 @@ beforeEach(() => {
     cleanup(); vi.clearAllMocks(); confirmDialog.mockResolvedValue(true);
     api.salon.createTicket.mockResolvedValue({}); api.salon.updateTicket.mockResolvedValue({});
     api.salon.catalog.mockResolvedValue({ data: [{ id: 'p1', name: 'Corte', isService: true }] });
+    queue.customers = [];
     queue.data = {
         branchBarbers: [{ id: 'b1', name: 'Pedro Gil' }, { id: 'b2', name: 'Ana Ruiz' }],
         appointments: [{ id: 't1', label: 'A-001', customerName: 'Luis', barberId: 'b1', status: 'waiting', late: false, durationMinutes: 45, scheduledAt: local('10:00'), services: [{ name: 'Corte' }] }],
@@ -37,6 +38,20 @@ describe('Agenda', () => {
         expect(block.style.height).toBe('60px'); // 3 franjas de 20 px
         expect(block.style.top).toBe('240px'); // 12 franjas desde las 7:00
         expect(screen.getByLabelText('Pedro Gil').contains(block)).toBe(true);
+    });
+
+    it('muestra citas fuera de horario y limita los carriles a cada grupo que se solapa', () => {
+        const [template] = queue.data.appointments;
+        queue.data.appointments.push(
+            { ...template, id: 't2', customerName: 'Eva', scheduledAt: local('10:15') },
+            { ...template, id: 't3', customerName: 'Rosa', scheduledAt: local('22:00') },
+        );
+        render(<AgendaView />);
+        expect(screen.getByRole('button', { name: /Luis/ }).style.width).toBe('calc(50% - 8px)');
+        expect(screen.getByRole('button', { name: /Eva/ }).style.width).toBe('calc(50% - 8px)');
+        const afterHours = screen.getByRole('button', { name: /Rosa 22:00/ });
+        expect(afterHours.style.width).toBe('calc(100% - 8px)');
+        expect(afterHours.style.top).toBe('1200px');
     });
 
     it('en el celular pasa a una lista por barbero', () => {
@@ -62,6 +77,20 @@ describe('Agenda', () => {
         expect(api.salon.createTicket).toHaveBeenCalledWith({
             customerName: 'María', barberId: 'b2', scheduledAt: local('09:30'), services: [{ productId: 'p1', quantity: 1 }],
         });
+    });
+
+    it('permite buscar y asociar un cliente registrado a la cita', async () => {
+        queue.customers = [{ id: 'c1', name: 'María Díaz', phone: '8095550102' }];
+        render(<AgendaView />);
+        fireEvent.click(screen.getByRole('button', { name: 'Ana Ruiz 09:30' }));
+        fireEvent.change(screen.getByLabelText('Buscar cliente registrado'), { target: { value: 'María' } });
+        fireEvent.click(screen.getByRole('button', { name: /María Díaz/ }));
+        fireEvent.click(await screen.findByLabelText('Corte'));
+        fireEvent.click(screen.getByRole('button', { name: 'Crear cita' }));
+        await closed();
+        expect(api.salon.createTicket).toHaveBeenCalledWith(expect.objectContaining({
+            customerId: 'c1', customerName: 'María Díaz', customerPhone: '8095550102',
+        }));
     });
 
     it('"Cualquiera" manda barberId null', async () => {

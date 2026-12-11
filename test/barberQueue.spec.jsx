@@ -52,6 +52,14 @@ describe('BarberQueue', () => {
         expect(await screen.findByText('No hay nadie en tu fila')).toBeTruthy();
     });
 
+    it('indica que el turno de un cliente registrado se cobra en caja', () => {
+        queue.data = { inService: null, queue: [], toCharge: [{ ...TICKET, customerId: 'c1' }] };
+        render(<BarberQueue />);
+        const pending = within(screen.getByRole('region', { name: 'Por cobrar' }));
+        expect(pending.getByText('Cobrar en caja')).toBeInTheDocument();
+        expect(pending.queryByRole('button', { name: 'Cobrar' })).toBeNull();
+    });
+
     it('la espera se ve en minutos y "Empezar" toma ese turno', async () => {
         api.salon.startTicket.mockResolvedValue({});
         queue.data = { inService: null, queue: [{ ...TICKET, waitMinutes: 25 }], toCharge: [] };

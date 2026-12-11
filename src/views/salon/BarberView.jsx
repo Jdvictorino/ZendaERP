@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ticketServicesLabel } from '../../utils/salonModule.js';
 import { auth, salon, shifts } from '../../api/client.js';
 import useApproval from '../../hooks/useApproval.js';
 import { useApi } from '../../hooks/useApi.js';
@@ -89,7 +90,6 @@ export const CheckOut = ({ label = 'Salir', shiftId: knownShift, onDone, checkOu
 
 const BTN2 = 'w-full min-h-[44px] rounded-lg border border-gray-300 dark:border-gray-600 px-4';
 const CARD = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-3 flex flex-col gap-2';
-const servicesOf = (t) => (t.services || []).map((s) => s.name).join(', ');
 
 // La fila del barbero: el turno en curso, los que esperan por él (o por el primero libre) y sus terminados por cobrar
 export const BarberQueue = ({ onCharging }) => {
@@ -122,7 +122,7 @@ export const BarberQueue = ({ onCharging }) => {
             {finished && (
                 <div role="dialog" aria-label={`${finished.label} terminado`} className={CARD}>
                     <p><b>{finished.label}</b> · {finished.customerName} terminado</p>
-                    <button type="button" className={BTN} disabled={busy} onClick={() => charge(finished)}>Cobrar</button>
+                    {!finished.customerId && <button type="button" className={BTN} disabled={busy} onClick={() => charge(finished)}>Cobrar</button>}
                     <button type="button" className={BTN2} onClick={() => setFinished(null)}>Mandar a caja</button>
                 </div>
             )}
@@ -130,7 +130,7 @@ export const BarberQueue = ({ onCharging }) => {
                 <section aria-label="Atendiendo" className={CARD}>
                     <h2 className="font-semibold">Atendiendo</h2>
                     <p><b>{q.inService.label}</b> · {q.inService.customerName}</p>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">{servicesOf(q.inService)}</p>
+                    <p className="text-sm text-gray-600 dark:text-gray-400">{ticketServicesLabel(q.inService)}</p>
                     <button type="button" className={BTN} disabled={busy} onClick={() => finish(q.inService)}>Terminar</button>
                 </section>
             )}
@@ -141,7 +141,7 @@ export const BarberQueue = ({ onCharging }) => {
                 {q.queue.map((t) => (
                     <div key={t.id} className={CARD}>
                         <p><b>{t.label}</b> · {t.customerName}</p>
-                        <p className="text-sm text-gray-600 dark:text-gray-400">{servicesOf(t)}</p>
+                        <p className="text-sm text-gray-600 dark:text-gray-400">{ticketServicesLabel(t)}</p>
                         {t.waitMinutes != null && <p className="text-sm">Espera: {t.waitMinutes} min</p>}
                         {!q.inService && <button type="button" className={BTN2} disabled={busy} onClick={() => run(() => salon.startTicket(t.id))}>Empezar</button>}
                     </div>
@@ -153,8 +153,10 @@ export const BarberQueue = ({ onCharging }) => {
                     {q.toCharge.map((t) => (
                         <div key={t.id} className={CARD}>
                             <p><b>{t.label}</b> · {t.customerName}</p>
-                            <p className="text-sm text-gray-600 dark:text-gray-400">{servicesOf(t)}</p>
-                            <button type="button" className={BTN2} disabled={busy} onClick={() => charge(t)}>Cobrar</button>
+                            <p className="text-sm text-gray-600 dark:text-gray-400">{ticketServicesLabel(t)}</p>
+                            {t.customerId ? <p className="text-sm text-ink-muted">Cobrar en caja</p> : (
+                                <button type="button" className={BTN2} disabled={busy} onClick={() => charge(t)}>Cobrar</button>
+                            )}
                         </div>
                     ))}
                 </section>

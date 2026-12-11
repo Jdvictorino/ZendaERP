@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 
 const data = {
     '/products': [], '/customers': [{ id: 'c1', name: 'Juan', status: 'active' }],
@@ -70,6 +70,22 @@ describe('POS: por cobrar del salón', () => {
         renderPos();
         await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Ese turno ya no está por cobrar'));
     });
+    it('actualiza el contador sin abrir el listado y detiene la consulta al salir', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        try {
+            const { unmount } = renderPos();
+            await screen.findByRole('button', { name: 'Por cobrar del salón (1)' });
+            api.salon.queue.mockResolvedValue({ toCharge: [], branchBarbers: [] });
+            await act(() => vi.advanceTimersByTimeAsync(10000));
+            expect(screen.getByRole('button', { name: 'Por cobrar del salón (0)' })).toBeInTheDocument();
+            unmount();
+            await vi.advanceTimersByTimeAsync(10000);
+            expect(api.salon.queue).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('sin el módulo no aparece el botón', async () => {
         renderPos({ businessType: 'distribuidora' });
         await waitFor(() => expect(api.warehouses.list).toHaveBeenCalled());

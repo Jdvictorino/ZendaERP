@@ -315,6 +315,16 @@ router.get('/:id', async (req, res, next) => {
 router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, next) => {
   try {
     const data = invoiceSchema.parse(req.body);
+    // Cobro de un turno del salón. El barbero solo cobra sus turnos terminados, y sin caja a la cual cobrar no crea nada.
+    const isBarber = req.user.role === 'barber';
+    if (isBarber && !data.serviceTicketId) return res.status(403).json({ error: CHARGE_DENIED });
+    const ticket = data.serviceTicketId
+      ? await prisma.serviceTicket.findFirst({ where: { id: data.serviceTicketId, companyId: req.companyId, ...(isBarber ? { barberId: req.user.id } : scopeWhere(await branchScope(req))) } })
+      : null;
+    if (data.serviceTicketId && !ticket) return res.status(404).json({ error: 'Turno no encontrado' });
+    if (isBarber && (ticket.customerId || data.customerId)) {
+      return res.status(403).json({ error: 'Los turnos de clientes registrados se cobran en caja' });
+    }
     await assertSameCompany(prisma, req.companyId, data);
 
     // El servidor valida precio, ITBIS y descuento de cada línea contra el catálogo de la empresa
@@ -338,14 +348,8 @@ router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, ne
     const sale = planSaleTakes(data.items, byId);
     if (sale.error) return res.status(400).json({ error: sale.error });
 
-    // Cobro de un turno del salón. El barbero solo cobra sus turnos terminados, y sin caja a la cual cobrar no crea nada.
-    const isBarber = req.user.role === 'barber';
-    if (isBarber && !data.serviceTicketId) return res.status(403).json({ error: CHARGE_DENIED });
-    const ticket = data.serviceTicketId
-      ? await prisma.serviceTicket.findFirst({ where: { id: data.serviceTicketId, companyId: req.companyId, ...(isBarber ? { barberId: req.user.id } : scopeWhere(await branchScope(req))) } })
-      : null;
-    if (data.serviceTicketId && !ticket) return res.status(404).json({ error: 'Turno no encontrado' });
     if (ticket && (ticket.status === 'charged' || ticket.invoiceId)) return res.status(409).json({ error: 'Este turno ya se cobró' });
+    // El barbero solo puede cobrar servicios de su turno.
     if (isBarber && (ticket.status !== 'done' || !barberLinesOk(data.items, byId, ticket))) return res.status(403).json({ error: CHARGE_DENIED });
     if (ticket && ticket.status !== 'done') return res.status(409).json({ error: 'El turno aún no está terminado' });
     const lineBarbers = [...new Set(data.items.map((i) => !isBarber && i.barberId).filter(Boolean))];

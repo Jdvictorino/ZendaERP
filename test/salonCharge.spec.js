@@ -189,6 +189,17 @@ describe('regla del barbero', () => {
     expect(created[0]).toMatchObject({ amountPaid: 0, status: 'Pendiente', changeAmount: 0 });
   });
 
+  it('envía a caja un turno vinculado a un cliente y rechaza un cliente inyectado desde el móvil', async () => {
+    state.tickets[0].customerId = 'cliente-r';
+    const linked = await charge({}, BARBER);
+    expect(linked.code).toBe(403);
+    expect(linked.body.error).toBe('Los turnos de clientes registrados se cobran en caja');
+    state.tickets[0].customerId = null;
+    const injected = await charge({ customerId: '44444444-4444-4444-8444-444444444444' }, BARBER);
+    expect(injected.code).toBe(403);
+    expect(db.invoice.create).not.toHaveBeenCalled();
+  });
+
   it('no vende a crédito: 403', async () => {
     for (const body of [{ paymentMethod: 'Crédito' }, { paymentMethod: 'credito' }, { paymentTermDays: 30 }]) {
       const res = await charge(body, BARBER);

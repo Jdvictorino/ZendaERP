@@ -23,7 +23,6 @@ import ScannerLinkModal from '../components/modals/ScannerLinkModal.jsx';
 import CustomerModal from '../components/modals/CustomerModal.jsx';
 import OpenShiftModal from '../components/modals/OpenShiftModal.jsx';
 import CloseShiftModal from '../components/modals/CloseShiftModal.jsx';
-import CierreCajaModal from '../components/modals/CierreCajaModal.jsx';
 import CierreCajaReportModal from '../components/modals/CierreCajaReportModal.jsx';
 import { useScanner } from '../context/ScannerContext.jsx';
 import { generatePDF } from '../utils/pdfGenerator.js';
@@ -36,8 +35,7 @@ import useApproval from '../hooks/useApproval.js';
 import { round2, lineAmounts, isTaxExempt, exemptionStatus, suggestedVoucher, todayRD, voucherError } from '../utils/tax.js';
 import { paymentTermsOf, isCashTerm, downPayment } from '../utils/paymentTerms.js';
 import { cashTermId, proposedTermId, toggledTermId, termPayload, paysToday } from '../utils/saleTerms.js';
-import { CHARGE_KEY } from './salon/QueueView.jsx';
-import { salonModuleOn } from '../utils/salonModule.js';
+import { CHARGE_KEY, salonModuleOn } from '../utils/salonModule.js';
 import { buildVoucherOptions, missingVoucherWarning } from '../utils/voucherOptions.js';
 
 const TAX_RATE = 0.18;
@@ -479,7 +477,6 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   // Modal states
   const [showOpenShift, setShowOpenShift] = useState(false);
   const [showCloseShift, setShowCloseShift] = useState(false);
-  const [showCierreCajaModal, setShowCierreCajaModal] = useState(false);
   const [showCierreReports, setShowCierreReports] = useState(false);
   const [showScannerModal, setShowScannerModal] = useState(false);
 
@@ -497,7 +494,19 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   const [salonPay, setSalonPay] = useState(false); // la factura del turno espera su pago
   const pendingCustomer = useRef(false);
   const salonBarbers = salonQ.branchBarbers;
-  const refreshSalon = useCallback(() => api.salon.queue().then((q) => { setSalonQ({ toCharge: q.toCharge || [], branchBarbers: q.branchBarbers || [] }); return q; }).catch(() => null), []);
+  const salonRequest = useRef(0);
+  const refreshSalon = useCallback(async () => {
+    const request = ++salonRequest.current;
+    try {
+      const queue = await api.salon.queue();
+      if (request === salonRequest.current) {
+        setSalonQ({ toCharge: queue.toCharge || [], branchBarbers: queue.branchBarbers || [] });
+      }
+      return queue;
+    } catch {
+      return null;
+    }
+  }, []);
   const loadTicket = async (t) => {
     if (rows.length && !(await confirmDialog('Se reemplazará lo que hay en el carrito.', { title: 'Cargar turno', confirmText: 'Cargar turno' }))) return;
     try {
@@ -522,9 +531,21 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   useEffect(() => {
     if (!salonOn) return;
     const id = sessionStorage.getItem(CHARGE_KEY);
-    sessionStorage.removeItem(CHARGE_KEY);
-    refreshSalon().then((q) => { const t = id && q?.toCharge?.find((x) => x.id === id); if (t) loadTicket(t); else if (id) toast.error('Ese turno ya no está por cobrar'); });
-  }, [salonOn]); // eslint-disable-line react-hooks/exhaustive-deps
+    let active = true;
+    refreshSalon().then((queue) => {
+      if (!active || !id || sessionStorage.getItem(CHARGE_KEY) !== id) return;
+      sessionStorage.removeItem(CHARGE_KEY);
+      const nextTicket = queue?.toCharge?.find((item) => item.id === id);
+      if (nextTicket) loadTicket(nextTicket);
+      else toast.error('Ese turno ya no está por cobrar');
+    });
+    const timer = window.setInterval(refreshSalon, 10000);
+    return () => {
+      active = false;
+      salonRequest.current += 1;
+      window.clearInterval(timer);
+    };
+  }, [salonOn, refreshSalon]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const c = pendingCustomer.current && ticket?.customerId && customersList.find((x) => x.id === ticket.customerId);
     if (c) { pendingCustomer.current = false; handleCustomerSelect(c); }
@@ -589,7 +610,6 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
         showScannerModal ||
         showOpenShift ||
         showCloseShift ||
-        showCierreCajaModal ||
         showCierreReports
       );
 
@@ -624,7 +644,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [paymentForOrder, showAddCustomerModal, showScannerModal, showOpenShift, showCloseShift, showCierreCajaModal, showCierreReports, condicion, selectedCustomer, terms]);
+  }, [paymentForOrder, showAddCustomerModal, showScannerModal, showOpenShift, showCloseShift, showCierreReports, condicion, selectedCustomer, terms]);
 
   // Focus product search on mount
   useEffect(() => {
@@ -1128,15 +1148,6 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
           existingShifts={cashShifts}
           registerId={selectedRegisterId}
           onClose={(changed) => { setShowOpenShift(false); if (changed) refetchShifts(); }}
-          useApi={true}
-        />
-      )}
-
-      {showCierreCajaModal && (
-        <CierreCajaModal
-          currentUserProfile={currentUserProfile}
-          companyProfile={companyProfile}
-          onClose={() => { setShowCierreCajaModal(false); refetchShifts(); }}
           useApi={true}
         />
       )}
