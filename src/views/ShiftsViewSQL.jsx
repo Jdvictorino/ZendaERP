@@ -19,6 +19,7 @@ import EmptyState from '../components/ui/EmptyState.jsx';
 import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 import FilterBar, { DateRangeField, FilterField, SearchField } from '../components/ui/FilterBar.jsx';
 import CloseShiftModal from '../components/modals/CloseShiftModal.jsx';
+import { invoices as invoicesApi } from '../api/client.js';
 
 const isBarberShift = (s) => !!s?.registerId?.startsWith('barber:');
 // "Barbero <nombre>" en lugar del barber:<uuid> crudo
@@ -30,6 +31,12 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
   // includeBarbers: sin él el servidor oculta los turnos de barbero (así el POS no los toma por la caja)
   const { data: cashShifts, loading, error, remove, refetch } = useApiCrud('/shifts', { params: { includeBarbers: 1, ...(branchId ? { branchId } : {}) } });
   const [closing, setClosing] = useState(null);
+  const [closingInvoices, setClosingInvoices] = useState([]);
+  // El cuadre del barbero necesita los cobros hechos en su turno
+  const startClosing = async (s) => {
+    try { setClosingInvoices((await invoicesApi.list({ paymentShiftId: s.id })).data || []); setClosing(s); }
+    catch (e) { toast.error(e?.message || 'No se pudieron cargar los cobros del turno.'); }
+  };
   
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
@@ -223,7 +230,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
                       {hasActions && (
                         <td className="p-3 text-right">
                           {canCloseBarber && s.status === 'open' && isBarberShift(s) && (
-                            <Button variant="secondary" size="sm" className="mr-2" onClick={() => setClosing(s)}>Cerrar turno</Button>
+                            <Button variant="secondary" size="sm" className="mr-2" onClick={() => startClosing(s)}>Cerrar turno</Button>
                           )}
                           {isAdminUser && <Button
                             variant="danger"
@@ -245,8 +252,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
         </CardBody>
       </Card>
       {closing && (
-        // shortcut: el barbero no cobra en el PR 1, así que no se cargan facturas (el servidor calcula el esperado real); el PR 2 debe pasar las suyas
-        <CloseShiftModal openShift={closing} registerId={registerLabel(closing)} movements={closing.movements || []} invoices={[]}
+        <CloseShiftModal openShift={closing} registerId={registerLabel(closing)} movements={closing.movements || []} invoices={closingInvoices}
           companyProfile={companyProfile} currentUserProfile={currentUserProfile}
           onClose={(done) => { setClosing(null); if (done) refetch(); }} />
       )}

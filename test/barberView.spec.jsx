@@ -6,13 +6,15 @@ vi.mock('../src/api/client.js', async (importOriginal) => {
     const actual = await importOriginal();
     return {
         ...actual,
+        // useApi lee la fila del barbero con api.get
+        default: { ...actual.default, get: vi.fn(async () => ({ inService: null, queue: [], toCharge: [] })) },
         auth: { ...actual.auth, login: vi.fn(), isAuthenticated: vi.fn(), getCurrentUser: vi.fn(), getProfile: vi.fn(), logout: vi.fn(), approve: vi.fn() },
         settings: { ...actual.settings, get: vi.fn() },
-        salon: { me: vi.fn(), checkIn: vi.fn(), checkOut: vi.fn() },
+        salon: { me: vi.fn(), checkIn: vi.fn(), checkOut: vi.fn(), catalog: vi.fn(async () => ({ data: [] })) },
         shifts: { ...actual.shifts, close: vi.fn() },
     };
 });
-import { auth, salon, shifts, settings } from '../src/api/client.js';
+import api, { auth, salon, shifts, settings } from '../src/api/client.js';
 import App from '../src/App.jsx';
 import BarberView from '../src/views/salon/BarberView.jsx';
 import StaffCheckInView from '../src/views/salon/StaffCheckInView.jsx';
@@ -83,7 +85,7 @@ describe('BarberView', () => {
         render(<BarberView />);
         expect(await screen.findByText('Sucursal Centro')).toBeTruthy();
         expect(screen.getByRole('heading', { name: 'Pedro Pérez' })).toBeTruthy();
-        expect(screen.getByText('Tu fila aparecerá aquí')).toBeTruthy();
+        expect(await screen.findByRole('heading', { name: 'Tu fila' })).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: 'Salir' }));
         await waitFor(() => expect(salon.checkOut).toHaveBeenCalled());
         expect(await screen.findByText(/No has marcado tu entrada/)).toBeTruthy();
@@ -101,6 +103,20 @@ describe('BarberView', () => {
         await waitFor(() => expect(shifts.close).toHaveBeenCalledWith('s1', 1500, undefined, undefined));
         await waitFor(() => expect(salon.checkOut).toHaveBeenCalled());
         expect(await screen.findByText(/No has marcado tu entrada/)).toBeTruthy();
+    });
+});
+
+describe('BarberView: cobro abierto', () => {
+    it('mientras cobra no se ve "Salir" (no cierra el turno a medio cobro); al volver, sí', async () => {
+        salon.me.mockResolvedValue(present({ id: 's1' }));
+        settings.get.mockResolvedValue({});
+        api.get.mockResolvedValue({ inService: null, queue: [], toCharge: [{ id: 't1', label: 'A-001', customerName: 'Juan', services: [{ productId: 'p1', name: 'Corte' }] }] });
+        render(<BarberView />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Cobrar' }));
+        expect(await screen.findByRole('button', { name: 'Volver' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Salir' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
+        expect(await screen.findByRole('button', { name: 'Salir' })).toBeTruthy();
     });
 });
 

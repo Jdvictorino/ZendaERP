@@ -47,7 +47,7 @@ describe('Configuración: estructura', () => {
         const nav = screen.getByRole('navigation', { name: 'Secciones de configuración' });
         const items = [...nav.querySelectorAll('h3, button')].map((el) => el.textContent.trim());
         expect(items).toEqual([
-            'General', 'Preferencias',
+            'General', 'Preferencias', 'Temas del sistema',
             'Ventas y caja', 'Cajas y terminales', 'Impresora de tickets', 'Modo de pedidos', 'Servicios y turnos',
             'Clientes y cobro', 'Categorías y precios', 'Condiciones de pago', 'Recordatorios de cobro',
             'Fiscal', 'Talonarios NCF', 'Configuración e-CF', 'Retenciones',

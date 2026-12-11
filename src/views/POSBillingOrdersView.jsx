@@ -18,11 +18,11 @@ import { repriceRow } from './pos/linePricing.js';
 import { sameCategory } from '../utils/categoryPricing.js';
 import { baseQuantity, quantityError, formatQty, roundQty, unitOf } from '../utils/units.js';
 import PaymentModal from '../components/modals/PaymentModal.jsx';
+import Modal from '../components/ui/Modal.jsx';
 import ScannerLinkModal from '../components/modals/ScannerLinkModal.jsx';
 import CustomerModal from '../components/modals/CustomerModal.jsx';
 import OpenShiftModal from '../components/modals/OpenShiftModal.jsx';
 import CloseShiftModal from '../components/modals/CloseShiftModal.jsx';
-import CierreCajaModal from '../components/modals/CierreCajaModal.jsx';
 import CierreCajaReportModal from '../components/modals/CierreCajaReportModal.jsx';
 import { useScanner } from '../context/ScannerContext.jsx';
 import { generatePDF } from '../utils/pdfGenerator.js';
@@ -35,6 +35,7 @@ import useApproval from '../hooks/useApproval.js';
 import { round2, lineAmounts, isTaxExempt, exemptionStatus, suggestedVoucher, todayRD, voucherError } from '../utils/tax.js';
 import { paymentTermsOf, isCashTerm, downPayment } from '../utils/paymentTerms.js';
 import { cashTermId, proposedTermId, toggledTermId, termPayload, paysToday } from '../utils/saleTerms.js';
+import { CHARGE_KEY, salonModuleOn } from '../utils/salonModule.js';
 import { buildVoucherOptions, missingVoucherWarning } from '../utils/voucherOptions.js';
 
 const TAX_RATE = 0.18;
@@ -227,6 +228,20 @@ function LineDesc({ row, onDesc, className = '' }) {
   );
 }
 
+// Solo en la venta de un turno del salón: quién hizo el servicio (puede cambiarse por línea)
+function BarberPick({ row, barbers, onBarber }) {
+  if (!('barberId' in row)) return null;
+  return (
+    <label className="mt-1 flex items-center gap-2 text-xs font-normal text-ink-muted">Lo hizo
+      <select className="input-base h-8 w-auto py-0 pl-2 pr-7 text-xs" value={row.barberId || ''} onChange={e => onBarber(row.id, e.target.value || null)}>
+        {!row.barberId && <option value="" disabled>Elige el barbero</option>}
+        {row.barberId && !barbers.some(b => b.id === row.barberId) && <option value={row.barberId}>Barbero del turno</option>}
+        {barbers.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+      </select>
+    </label>
+  );
+}
+
 // Cantidad + unidad en un solo control (como la UdM de las líneas de venta en un ERP):
 // ± suman 1; en la unidad base con fracciones la cantidad también se escribe; la unidad va a la derecha.
 function QtyControl({ row, onQty, onQtySet, onUnit, btnCls, size }) {
@@ -257,7 +272,7 @@ function UnitSelect({ row, onUnit }) {
 
 const qtyBtnCls = "w-8 h-8 flex justify-center items-center rounded-lg border border-line bg-surface text-ink-soft hover:bg-surface-muted font-semibold";
 
-function MobileGridCard({ row, exempt, onQty, onQtySet, onUnit, onPrice, onDelete, onDesc }) {
+function MobileGridCard({ row, exempt, onQty, onQtySet, onUnit, onPrice, onDelete, onDesc, barbers, onBarber }) {
   const { base, itbis } = lineAmounts({ quantity: row.qty, unitPrice: row.price, discountPercent: row.disc, taxRate: exempt ? 0 : rateOf(row) * 100 });
   const total = round2(base + itbis);
   return (
@@ -265,6 +280,7 @@ function MobileGridCard({ row, exempt, onQty, onQtySet, onUnit, onPrice, onDelet
       <div className="flex-1 min-w-0">
         <LineDesc row={row} onDesc={onDesc} className="block text-sm font-semibold text-ink truncate" />
         {row.code && row.code !== '-' && <p className="text-xs text-ink-muted mt-0.5 font-mono">{row.code}</p>}
+        <BarberPick row={row} barbers={barbers} onBarber={onBarber} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-2">
           <QtyControl row={row} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} btnCls={qtyBtnCls} size={14} />
           <div className="flex items-center gap-2">
@@ -282,7 +298,7 @@ function MobileGridCard({ row, exempt, onQty, onQtySet, onUnit, onPrice, onDelet
   );
 }
 
-function GridRow({ row, index, exempt, onQty, onQtySet, onUnit, onDisc, onPrice, onDelete, onDesc }) {
+function GridRow({ row, index, exempt, onQty, onQtySet, onUnit, onDisc, onPrice, onDelete, onDesc, barbers, onBarber }) {
   const { base, itbis } = lineAmounts({ quantity: row.qty, unitPrice: row.price, discountPercent: row.disc, taxRate: exempt ? 0 : rateOf(row) * 100 });
   const total = round2(base + itbis);
   const cellInput = "input-base h-8 px-2 text-right tabular-nums";
@@ -292,6 +308,7 @@ function GridRow({ row, index, exempt, onQty, onQtySet, onUnit, onDisc, onPrice,
       <td className="px-3 py-2 text-sm font-medium text-ink">
         <LineDesc row={row} onDesc={onDesc} />
         {row.code && row.code !== '-' && <p className="text-xs text-ink-muted font-mono font-normal mt-0.5">{row.code}</p>}
+        <BarberPick row={row} barbers={barbers} onBarber={onBarber} />
       </td>
       <td className="px-3 py-2">
         <QtyControl row={row} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} size={12} btnCls="w-7 h-7 flex justify-center items-center rounded-md border border-line bg-surface text-ink-soft hover:bg-surface-muted" />
@@ -305,7 +322,7 @@ function GridRow({ row, index, exempt, onQty, onQtySet, onUnit, onDisc, onPrice,
   );
 }
 
-function DataGrid({ rows, exempt, onQty, onQtySet, onUnit, onDisc, onPrice, onDelete, onDesc, onAddEmpty }) {
+function DataGrid({ rows, exempt, onQty, onQtySet, onUnit, onDisc, onPrice, onDelete, onDesc, onAddEmpty, barbers = [], onBarber }) {
   const thCls = "px-3 py-2.5 text-xs font-semibold text-ink-muted uppercase tracking-wide";
   const empty = <EmptyState icon={ShoppingCart} title="Sin artículos" description="Busca un producto (F2) o escanea su código para añadirlo." />;
   return (
@@ -314,7 +331,7 @@ function DataGrid({ rows, exempt, onQty, onQtySet, onUnit, onDisc, onPrice, onDe
         {/* Móvil: tarjetas */}
         <div className="lg:hidden flex flex-col gap-2 p-3">
           {rows.length === 0 ? empty : rows.map(r => (
-            <MobileGridCard key={r.id} row={r} exempt={exempt} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} onPrice={onPrice} onDelete={onDelete} onDesc={onDesc} />
+            <MobileGridCard key={r.id} row={r} exempt={exempt} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} onPrice={onPrice} onDelete={onDelete} onDesc={onDesc} barbers={barbers} onBarber={onBarber} />
           ))}
         </div>
         {/* Escritorio: tabla */}
@@ -335,7 +352,7 @@ function DataGrid({ rows, exempt, onQty, onQtySet, onUnit, onDisc, onPrice, onDe
             {rows.length === 0 ? (
               <tr><td colSpan="8" className="p-0">{empty}</td></tr>
             ) : rows.map((r, i) => (
-              <GridRow key={r.id} row={r} index={i} exempt={exempt} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} onDisc={onDisc} onPrice={onPrice} onDelete={onDelete} onDesc={onDesc} />
+              <GridRow key={r.id} row={r} index={i} exempt={exempt} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} onDisc={onDisc} onPrice={onPrice} onDelete={onDelete} onDesc={onDesc} barbers={barbers} onBarber={onBarber} />
             ))}
           </tbody>
         </table>
@@ -460,14 +477,82 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   // Modal states
   const [showOpenShift, setShowOpenShift] = useState(false);
   const [showCloseShift, setShowCloseShift] = useState(false);
-  const [showCierreCajaModal, setShowCierreCajaModal] = useState(false);
   const [showCierreReports, setShowCierreReports] = useState(false);
   const [showScannerModal, setShowScannerModal] = useState(false);
 
 
   // Settings modes
   const isDistributor = companyProfile?.orderMode === 'distributor' || companyProfile?.settings?.orderMode === 'distributor';
+  const salonOn = salonModuleOn(companyProfile);
+  const posUi = isDistributor || salonOn; // el salón usa el mismo turno de caja y atajos
   posCurrency = companyProfile?.currency || 'DOP';
+
+  // ── Por cobrar del salón: turnos terminados que se cargan al carrito ──
+  const [salonQ, setSalonQ] = useState({ toCharge: [], branchBarbers: [] });
+  const [showDone, setShowDone] = useState(false);
+  const [ticket, setTicket] = useState(null);
+  const [salonPay, setSalonPay] = useState(false); // la factura del turno espera su pago
+  const pendingCustomer = useRef(false);
+  const salonBarbers = salonQ.branchBarbers;
+  const salonRequest = useRef(0);
+  const refreshSalon = useCallback(async () => {
+    const request = ++salonRequest.current;
+    try {
+      const queue = await api.salon.queue();
+      if (request === salonRequest.current) {
+        setSalonQ({ toCharge: queue.toCharge || [], branchBarbers: queue.branchBarbers || [] });
+      }
+      return queue;
+    } catch {
+      return null;
+    }
+  }, []);
+  const loadTicket = async (t) => {
+    if (rows.length && !(await confirmDialog('Se reemplazará lo que hay en el carrito.', { title: 'Cargar turno', confirmText: 'Cargar turno' }))) return;
+    try {
+      const prods = new Map(((await api.salon.catalog()).data || []).map((p) => [p.id, p]));
+      const lines = (t.services || []).map((sv) => {
+        const p = prods.get(sv.productId);
+        return p && reprice({
+          id: uuidv4(), key: p.id, originalId: p.id, baseKey: p.id, baseDesc: p.name, options: [], packagingId: null, factor: 1,
+          allowFractions: !!p.allowFractions, unitAbbr: '', unitLabel: unitOf(p.unit).label, desc: p.name, code: '-',
+          price: Number(p.price) || 0, basePrice: Number(p.price) || 0, categoryPrices: [], qty: sv.quantity || 1, disc: 0,
+          taxable: Number(p.taxRate) > 0, taxRate: Number(p.taxRate) || 0, barberId: sv.barberId || t.barberId || null,
+        });
+      });
+      if (!lines.length || lines.some((l) => !l)) { toast.error('No se encontraron los servicios de este turno.'); return; }
+      setRows(lines); setTicket(t); setShowDone(false);
+      const known = t.customerId && customersList.find((x) => x.id === t.customerId);
+      if (known) handleCustomerSelect(known); else pendingCustomer.current = !!t.customerId; // si aún no cargan los clientes, lo elige el efecto
+    } catch (e) { toast.error(e?.message || 'No se pudo cargar el turno.'); }
+  };
+  const onBarber = (id, barberId) => setRows(r => r.map(x => x.id === id ? { ...x, barberId } : x));
+  useEffect(() => { if (!rows.length) setTicket(null); }, [rows.length]);
+  useEffect(() => {
+    if (!salonOn) return;
+    const id = sessionStorage.getItem(CHARGE_KEY);
+    let active = true;
+    refreshSalon().then((queue) => {
+      if (!active || !id || sessionStorage.getItem(CHARGE_KEY) !== id) return;
+      sessionStorage.removeItem(CHARGE_KEY);
+      const nextTicket = queue?.toCharge?.find((item) => item.id === id);
+      if (nextTicket) loadTicket(nextTicket);
+      else toast.error('Ese turno ya no está por cobrar');
+    });
+    const timer = window.setInterval(refreshSalon, 10000);
+    return () => {
+      active = false;
+      salonRequest.current += 1;
+      window.clearInterval(timer);
+    };
+  }, [salonOn, refreshSalon]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const c = pendingCustomer.current && ticket?.customerId && customersList.find((x) => x.id === ticket.customerId);
+    if (c) { pendingCustomer.current = false; handleCustomerSelect(c); }
+  }, [ticket, cData]); // eslint-disable-line react-hooks/exhaustive-deps
+  const salonButton = salonOn && (
+    <Button size="sm" variant="secondary" onClick={() => { refreshSalon(); setShowDone(true); }}>Por cobrar del salón ({salonQ.toCharge.length})</Button>
+  );
 
   // ── Comprobantes disponibles: NCF tradicional configurado + e-CF con secuencia activa ──
   const loadEcf = useCallback(() => {
@@ -525,7 +610,6 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
         showScannerModal ||
         showOpenShift ||
         showCloseShift ||
-        showCierreCajaModal ||
         showCierreReports
       );
 
@@ -560,14 +644,14 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [paymentForOrder, showAddCustomerModal, showScannerModal, showOpenShift, showCloseShift, showCierreCajaModal, showCierreReports, condicion, selectedCustomer, terms]);
+  }, [paymentForOrder, showAddCustomerModal, showScannerModal, showOpenShift, showCloseShift, showCierreReports, condicion, selectedCustomer, terms]);
 
   // Focus product search on mount
   useEffect(() => {
-    if (isDistributor) {
+    if (posUi) {
       setTimeout(focusProduct, 800);
     }
-  }, [isDistributor]);
+  }, [posUi]);
 
   const activeCustomers = useMemo(() => customersList.filter(c => c.status !== 'inactive'), [customersList]);
 
@@ -766,6 +850,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
       customizationNotes: '',
       customImageUrls: [],
       variantInfo: null,
+      ...('barberId' in r ? { barberId: r.barberId || null } : {}),
     }));
 
     const orderData = {
@@ -782,6 +867,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
       notes: '',
       status: 'Pendiente',
       ...(warehouseId ? { warehouseId } : {}),
+      ...(ticket ? { serviceTicketId: ticket.id } : {}),
     };
 
     try {
@@ -814,9 +900,11 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
       } else {
         setPaymentForOrder(finalOrder);
       }
+      if (ticket) { setSalonPay(!isCredit); refreshSalon(); }
       handleNew();
     } catch (err) {
-      toast.error('No se pudo guardar la venta: ' + err.message);
+      if (ticket && err.status === 409 && ['Este turno ya se cobró', 'El turno aún no está terminado'].includes(err.message)) { toast.error(err.message); handleNew(); refreshSalon(); } // ya cobrado o sin terminar: sale del carrito
+      else toast.error('No se pudo guardar la venta: ' + err.message);
       playErrorSound();
     } finally {
       setIsSubmitting(false);
@@ -842,6 +930,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   const handlePaymentSuccess = (paidInvoice) => {
       const invoice = paidInvoice || paymentForOrder;
       setPaymentForOrder(null);
+      setSalonPay(false);
       setIsBillAndPayFlow(false);
       if (invoice) {
           const customer = customersList.find(c => c.id === invoice.customerId);
@@ -867,7 +956,8 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
             </select>
           </label>
         )}
-        {isDistributor && (
+        {salonButton}
+        {posUi && (
           <>
             <span className={badgeClass(openShift ? 'success' : 'neutral', 'sm')}>{openShift ? 'Turno abierto' : 'Sin turno abierto'}</span>
             <Button size="sm" variant="secondary" onClick={() => (openShift ? setShowCloseShift(true) : setShowOpenShift(true))}>{openShift ? 'Cerrar turno' : 'Abrir turno'}</Button>
@@ -889,7 +979,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
               </p>
             )}
             <SearchBar productRef={productRefDesktop} onAdd={addProduct} catalog={catalog} barcodeScan={barcodeScan} setBarcodeScan={setBarcodeScan} handleBarcodeScan={handleBarcodeScan} isConnected={isConnected} linkedDeviceName={linkedDeviceName} disconnectDevice={disconnectDevice} initSession={initSession} setShowScannerModal={setShowScannerModal} />
-            <DataGrid rows={rows} exempt={exempt} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} onDisc={onDisc} onPrice={onPrice} onDelete={onDelete} onDesc={onDesc} onAddEmpty={() => addProduct(null)} />
+            <DataGrid rows={rows} exempt={exempt} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} onDisc={onDisc} onPrice={onPrice} onDelete={onDelete} onDesc={onDesc} onAddEmpty={() => addProduct(null)} barbers={salonBarbers} onBarber={onBarber} />
           </div>
           <div className="flex flex-col gap-4 p-4 xl:p-5 bg-surface border-l border-line overflow-y-auto custom-scrollbar">
             {/* Cliente */}
@@ -941,7 +1031,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
 
           {/* Product cards */}
           <div className="px-3">
-            <DataGrid rows={rows} exempt={exempt} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} onDisc={onDisc} onPrice={onPrice} onDelete={onDelete} onDesc={onDesc} onAddEmpty={() => addProduct(null)} />
+            <DataGrid rows={rows} exempt={exempt} onQty={onQty} onQtySet={onQtySet} onUnit={onUnit} onDisc={onDisc} onPrice={onPrice} onDelete={onDelete} onDesc={onDesc} onAddEmpty={() => addProduct(null)} barbers={salonBarbers} onBarber={onBarber} />
           </div>
 
           {/* Compact options row */}
@@ -1016,6 +1106,8 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
               companyProfile={companyProfile}
               minAmount={downPayment(paymentForOrder.paymentTerm)}
               onClose={() => {
+                  if (salonPay) toast.error('La factura quedó pendiente; cóbrala desde Facturas');
+                  setSalonPay(false);
                   setPaymentForOrder(null);
                   if (isBillAndPayFlow) setIsBillAndPayFlow(false);
               }}
@@ -1060,15 +1152,6 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
         />
       )}
 
-      {showCierreCajaModal && (
-        <CierreCajaModal
-          currentUserProfile={currentUserProfile}
-          companyProfile={companyProfile}
-          onClose={() => { setShowCierreCajaModal(false); refetchShifts(); }}
-          useApi={true}
-        />
-      )}
-
       {showCierreReports && (
         <CierreCajaReportModal
           onClose={() => setShowCierreReports(false)}
@@ -1092,7 +1175,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
       )}
 
       {/* Leyenda de atajos (siempre oscura) */}
-      {isDistributor && (
+      {posUi && (
         <div className="fixed bottom-0 left-0 right-0 bg-night-900/95 backdrop-blur-sm text-gray-300 py-1.5 px-4 hidden lg:flex justify-center items-center gap-6 text-xs z-[100] border-t border-gray-800">
           {[['F2', 'Buscar artículo'], ['F3', 'Buscar cliente'], ['F9', isCredit ? 'Cambiar a contado' : 'Cambiar a crédito'], ['F10', isCredit ? 'Registrar a crédito' : 'Cobrar y facturar'], ['Esc', 'Limpiar venta']].map(([k, label]) => (
             <div key={k} className={`flex items-center gap-1.5 ${k === 'F10' ? 'text-success-300 font-semibold' : ''}`}>
@@ -1102,6 +1185,17 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
           ))}
         </div>
       )}
+      <Modal isOpen={showDone} onClose={() => setShowDone(false)} title="Por cobrar del salón">
+        {salonQ.toCharge.length === 0 && <p className="text-sm text-ink-muted">No hay turnos por cobrar.</p>}
+        <ul className="space-y-2">
+          {salonQ.toCharge.map((t) => (
+            <li key={t.id} className="flex items-center justify-between gap-3 rounded-lg border border-line p-3">
+              <span className="text-sm text-ink"><b>{t.label}</b> · {t.customerName}<br /><span className="text-xs text-ink-muted">{(t.services || []).map((s) => s.name).join(', ')}</span></span>
+              <Button size="sm" onClick={() => loadTicket(t)}>Cobrar {t.label}</Button>
+            </li>
+          ))}
+        </ul>
+      </Modal>
       {approvalModal}
     </div>
   );

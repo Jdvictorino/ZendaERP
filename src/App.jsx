@@ -37,6 +37,9 @@ import AccountingView from './views/AccountingViewSQL.jsx';
 import ShipmentsView from './views/ShipmentsViewSQL.jsx';
 import DeliveryConfirmView from './views/DeliveryConfirmViewSQL.jsx';
 import MobileScannerView from './views/MobileScannerView.jsx';
+import QueueView from './views/salon/QueueView.jsx';
+import AgendaView from './views/salon/AgendaView.jsx';
+import { salonModuleOn } from './utils/salonModule.js';
 import BarberView from './views/salon/BarberView.jsx';
 import BarberDesktopNotice from './views/salon/BarberDesktopNotice.jsx';
 import StaffCheckInView from './views/salon/StaffCheckInView.jsx';
@@ -378,7 +381,7 @@ export default function App() {
     const currentRole = currentUserProfile?.role || 'viewer';
     const { isLimited, activeBranches, activeBranchCount } = useBranchScope(user);
     useEffect(() => { setPrintBranches(activeBranches, activeBranchCount); }, [activeBranches, activeBranchCount]);
-    const navItems = useNavigationItems(currentRole, isMasterUser, isLimited);
+    const navItems = useNavigationItems(currentRole, isMasterUser, isLimited, salonModuleOn(companyProfile));
 
     useEffect(() => {
         if (!user || user.role === 'barber') return;
@@ -508,9 +511,13 @@ export default function App() {
             case 'offers':
                 return <OffersView companyProfile={companyProfile} />;
             case 'orders':
-                return (companyProfile?.orderMode || companyProfile?.settings?.orderMode) === 'distributor'
+                return (companyProfile?.orderMode || companyProfile?.settings?.orderMode) === 'distributor' || salonModuleOn(companyProfile)
                     ? <POSBillingOrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} adminUser={user} />
                     : <OrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} />;
+            case 'salon-queue':
+                return <QueueView setView={setViewWithGuard} currentUserProfile={currentUserProfile} />;
+            case 'salon-agenda':
+                return <AgendaView />;
             case 'invoices':
                 return <InvoicesView companyProfile={companyProfile} isMasterUser={isMasterUser} currentUserProfile={currentUserProfile} />;
             case 'company-profile':
@@ -600,7 +607,7 @@ export default function App() {
                     onNavigate={setViewWithGuard}
             />
             <div className="flex min-h-0 flex-1">
-                <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} />
+                <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} salonOn={salonModuleOn(companyProfile)} />
                 <main id="workspace-content" tabIndex={-1} className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                 <div key={view} className="flex-1 overflow-x-hidden overflow-y-auto bg-surface-muted px-4 pt-5 pb-24 md:px-7 md:pt-7 lg:pb-8 xl:px-9 custom-scrollbar">
                     <div className="view-enter mx-auto w-full max-w-[100rem]">

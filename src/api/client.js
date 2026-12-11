@@ -304,7 +304,15 @@ export const salon = {
   checkOut: () => post('/salon/check-out', {}),
   presence: (branchId) => get('/salon/presence', { branchId }),
   closePresence: (id) => post(`/salon/presence/${id}/close`, {}),
-  regenerateStaffQr: (branchId) => post(`/salon/branches/${branchId}/staff-qr`, {})
+  regenerateStaffQr: (branchId) => post(`/salon/branches/${branchId}/staff-qr`, {}),
+  queue: (params) => get('/salon/queue', params),
+  createTicket: (body) => post('/salon/tickets', body),
+  updateTicket: (id, body) => patch(`/salon/tickets/${id}`, body),
+  nextTicket: () => post('/salon/tickets/next', {}),
+  startTicket: (id, body = {}) => post(`/salon/tickets/${id}/start`, body),
+  finishTicket: (id) => post(`/salon/tickets/${id}/finish`, {}),
+  myQueue: () => get('/salon/my-queue'),
+  catalog: () => get('/salon/catalog')
 };
 
 export const shifts = {

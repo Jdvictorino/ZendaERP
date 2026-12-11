@@ -10,8 +10,8 @@ import { saveSettings } from './saveSettings.js';
 import { warehouses, salon } from '../../api/client.js';
 import { confirmDialog } from '../../utils/confirmDialog.jsx';
 import { webBase } from '../../utils/webBase.js';
+import { salonModuleOn } from '../../utils/salonModule.js';
 
-const SALON_TYPES = ['salon', 'barberia'];
 const pick = (p) => ({ salon: { enabled: !!p.salon?.enabled, barberOwnShift: !!p.salon?.barberOwnShift } });
 
 const Toggle = ({ label, checked, onChange, disabled, hint }) => (
@@ -65,7 +65,7 @@ const SalonSettings = ({ profile, canEdit, canClosePresence, onSaved, setDirty }
     const [touchedOwn, setTouchedOwn] = useState(false); // el servidor solo guarda barberOwnShift si cambia
     const [branches, setBranches] = useState([]);
     const [present, setPresent] = useState([]);
-    const show = SALON_TYPES.includes(profile.businessType) || !!profile.salon?.enabled;
+    const show = salonModuleOn(profile);
 
     const loadPresence = useCallback(() => salon.presence().then((r) => setPresent(r.data || [])).catch(() => {}), []);
     useEffect(() => {

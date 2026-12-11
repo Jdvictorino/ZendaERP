@@ -51,7 +51,6 @@ vi.mock('../src/components/modals/ScannerLinkModal.jsx', () => ({ default: () =>
 vi.mock('../src/components/modals/CustomerModal.jsx', () => ({ default: () => null }));
 vi.mock('../src/components/modals/OpenShiftModal.jsx', () => ({ default: () => null }));
 vi.mock('../src/components/modals/CloseShiftModal.jsx', () => ({ default: () => null }));
-vi.mock('../src/components/modals/CierreCajaModal.jsx', () => ({ default: () => null }));
 vi.mock('../src/components/modals/CierreCajaReportModal.jsx', () => ({ default: () => null }));
 
 import POSBillingOrdersView from '../src/views/POSBillingOrdersView.jsx';
