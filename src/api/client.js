@@ -305,6 +305,7 @@ export const salon = {
   presence: (branchId) => get('/salon/presence', { branchId }),
   closePresence: (id) => post(`/salon/presence/${id}/close`, {}),
   regenerateStaffQr: (branchId) => post(`/salon/branches/${branchId}/staff-qr`, {}),
+  regeneratePublicQr: (branchId) => post(`/salon/branches/${branchId}/public-qr`, {}),
   queue: (params) => get('/salon/queue', params),
   createTicket: (body) => post('/salon/tickets', body),
   updateTicket: (id, body) => patch(`/salon/tickets/${id}`, body),

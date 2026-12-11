@@ -27,9 +27,11 @@ const Toggle = ({ label, checked, onChange, disabled, hint }) => (
     </div>
 );
 
-const BranchQr = ({ branch, canEdit, onNewToken }) => {
+const BranchQr = ({ branch, canEdit, onNewToken, publicQueue = false }) => {
     const [busy, setBusy] = useState(false);
     const card = useRef(null);
+    const token = publicQueue ? branch.publicQueueToken : branch.staffQrToken;
+    const url = token ? webBase() + (publicQueue ? '/turno/' : '/entrada/') + token : '';
     // Solo se imprime esta tarjeta: la regla de index.css oculta lo demás mientras body lleva printing-qr
     const print = () => {
         const done = () => { document.body.classList.remove('printing-qr'); card.current?.setAttribute('data-print-qr', ''); };
@@ -39,20 +41,24 @@ const BranchQr = ({ branch, canEdit, onNewToken }) => {
         window.print();
     };
     const regenerate = async () => {
-        if (!(await confirmDialog('El código impreso dejará de servir. ¿Generar otro?', { title: 'Generar otro código', confirmText: 'Generar otro código' }))) return;
+        if (token && !(await confirmDialog('El código impreso dejará de servir. ¿Generar otro?', { title: 'Generar otro código', confirmText: 'Generar otro código' }))) return;
         setBusy(true);
-        try { onNewToken(branch.id, (await salon.regenerateStaffQr(branch.id)).staffQrToken); }
+        try {
+            const result = publicQueue ? await salon.regeneratePublicQr(branch.id) : await salon.regenerateStaffQr(branch.id);
+            onNewToken(branch.id, result);
+        }
         catch (e) { toast.error(e?.message || 'No se pudo generar el código.'); } finally { setBusy(false); }
     };
     return (
         <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 p-4 dark:border-slate-800" data-print-qr="" ref={card}>
-            <div className="rounded-lg bg-white p-2"><QRCode value={`${webBase()}/entrada/${branch.staffQrToken}`} size={112} /></div>
+            {url && <div className="rounded-lg bg-white p-2"><QRCode value={url} size={112} /></div>}
             <div className="space-y-2">
                 <p className="font-medium text-slate-900 dark:text-slate-100">{branch.name}</p>
-                <p className="hidden print:block">Escanea para marcar tu entrada</p>
+                <p className="hidden print:block">{publicQueue ? 'Escanea para tomar un turno' : 'Escanea para marcar tu entrada'}</p>
                 <div className="flex flex-wrap gap-2 print:hidden">
-                    <Button variant="secondary" onClick={print}>Imprimir</Button>
-                    {canEdit && <Button variant="secondary" disabled={busy} onClick={regenerate}>Generar otro código</Button>}
+                    {url && <Button variant="secondary" onClick={print}>Imprimir</Button>}
+                    {publicQueue && token && <a className="self-center text-sm font-medium text-brand-700 dark:text-brand-300" href={webBase() + '/pantalla/' + token} target="_blank" rel="noreferrer">Abrir pantalla de turnos</a>}
+                    {canEdit && <Button variant="secondary" disabled={busy} onClick={regenerate}>{token ? 'Generar otro código' : 'Generar QR'}</Button>}
                 </div>
             </div>
         </div>
@@ -79,7 +85,7 @@ const SalonSettings = ({ profile, canEdit, canClosePresence, onSaved, setDirty }
         { salon: { enabled: formData.salon.enabled, ...(touchedOwn && { barberOwnShift: formData.salon.barberOwnShift }) } },
         { onSaved, onDone: () => { markSaved(); setTouchedOwn(false); } }
     );
-    const newToken = (id, staffQrToken) => setBranches((bs) => bs.map((b) => (b.id === id ? { ...b, staffQrToken } : b)));
+    const newToken = (id, token) => setBranches((bs) => bs.map((b) => (b.id === id ? { ...b, ...token } : b)));
     const closePresence = async (p) => {
         if (!(await confirmDialog('Se marcará su salida ahora. Si tiene su turno de caja abierto, ciérralo en Turnos de caja. ¿Cerrar la presencia?', { title: 'Cerrar presencia', confirmText: 'Cerrar presencia' }))) return;
         try { await salon.closePresence(p.id); setPresent((l) => l.filter((x) => x.id !== p.id)); } catch (e) { toast.error(e?.message || 'No se pudo cerrar la presencia.'); }
@@ -98,9 +104,13 @@ const SalonSettings = ({ profile, canEdit, canClosePresence, onSaved, setDirty }
                         <Toggle label="Cada barbero cuadra su propio dinero" checked={formData.salon.barberOwnShift} disabled={!canEdit}
                             onChange={() => set('barberOwnShift', !formData.salon.barberOwnShift)}
                             hint="Se enciende sola al crear el segundo barbero; luego puedes apagarla" />
-                        <section className="space-y-3">
+                        <section aria-label="Código de entrada de los barberos" className="space-y-3">
                             <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Código de entrada de los barberos</h4>
                             {branches.map((b) => <BranchQr key={b.id} branch={b} canEdit={canEdit} onNewToken={newToken} />)}
+                        </section>
+                        <section aria-label="QR para clientes y pantalla de turnos" className="space-y-3">
+                            <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">QR para clientes y pantalla de turnos</h4>
+                            {branches.map((b) => <BranchQr key={b.id} branch={b} canEdit={canEdit} onNewToken={newToken} publicQueue />)}
                         </section>
                         <section className="space-y-3">
                             <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Presentes ahora</h4>
