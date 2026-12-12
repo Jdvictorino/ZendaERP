@@ -1,4 +1,5 @@
 import { auditedChange } from '../services/companyChange.js';
+import { takeInternalNumber } from '../services/internalNumbering.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
@@ -130,12 +131,11 @@ function createOrder(req, data) {
   return auditedChange(prisma, req, async (tx) => {
     const { lines, totals } = await prepare(tx, req.companyId, data);
     const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
-    const last = await tx.purchaseOrder.findFirst({ where: { companyId: req.companyId }, orderBy: { number: 'desc' }, select: { number: true } });
-    const next = (last ? parseInt(last.number.slice(3), 10) : 0) + 1;
+    const number = await takeInternalNumber(tx, req.companyId, 'purchases');
     return tx.purchaseOrder.create({
       data: {
         companyId: req.companyId,
-        number: `OC-${String(next).padStart(5, '0')}`,
+        number,
         supplierId: data.supplierId,
         warehouseId: warehouse.id,
         branchId: warehouse.branchId,
@@ -153,13 +153,7 @@ function createOrder(req, data) {
 router.post('/', authorize(...rolesFor('purchases')), async (req, res, next) => {
   try {
     const data = orderSchema.parse(req.body);
-    let order;
-    try {
-      order = await createOrder(req, data);
-    } catch (e) {
-      if (e.code !== 'P2002') throw e;
-      order = await createOrder(req, data); // otro usuario tomó el mismo número: se reintenta una vez
-    }
+    const order = await createOrder(req, data);
     res.status(201).json(order);
   } catch (error) { next(error); }
 });

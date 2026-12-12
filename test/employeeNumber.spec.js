@@ -1,8 +1,10 @@
 import { formatEmployeeId, nextEmployeeId } from '../backend/src/services/employeeNumber.js';
 
 const fakeTx = (ids) => ({
-  $queryRaw: async () => [],
-  user: { findMany: async () => ids.map((employeeId) => ({ employeeId })) },
+  $queryRaw: async (query) => query.join('').includes('MAX') ? [{
+    last: Math.max(0, ...ids.map(id => Number(/^EMP-(\d+)$/.exec(id)?.[1] || 0))).toString(),
+  }] : [],
+  internalNumberSeries: { findUnique: async () => null, upsert: async () => {} },
 });
 
 test('formato EMP-00001', () => {

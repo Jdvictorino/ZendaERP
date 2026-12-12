@@ -11,6 +11,7 @@ import ChangeHistoryTab from '../components/settings/ChangeHistoryTab.jsx';
 import RegistersTab from '../components/settings/RegistersTab.jsx';
 import PrinterTab from '../components/settings/PrinterTab.jsx';
 import OrderModeTab from '../components/settings/OrderModeTab.jsx';
+import NumberingTab from '../components/settings/NumberingTab.jsx';
 import CustomerPricingTab from '../components/settings/CustomerPricingTab.jsx';
 import NcfTab, { ncfAlerts } from '../components/settings/NcfTab.jsx';
 import EmailTab from '../components/settings/EmailTab.jsx';
@@ -36,6 +37,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
             { id: 'caja', label: 'Cajas y terminales', icon: Monitor },
             { id: 'impresora', label: 'Impresora de tickets', icon: Printer },
             { id: 'pedidos', label: 'Modo de pedidos', icon: Package },
+            { id: 'numeracion', label: 'Numeración interna', icon: FileText },
         ] },
         { title: 'Clientes y cobro', tabs: [
             { id: 'clientes', label: 'Categorías y precios', icon: Users },
@@ -127,6 +129,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     {activeTab === 'caja' && <RegistersTab {...tabProps} />}
                     {activeTab === 'impresora' && <PrinterTab {...tabProps} />}
                     {activeTab === 'pedidos' && <OrderModeTab {...tabProps} />}
+                    {activeTab === 'numeracion' && <NumberingTab canEdit={canEdit} setDirty={setDirty} />}
                     {activeTab === 'clientes' && <CustomerPricingTab {...tabProps} canImportPrices={canImportPrices} />}
                     {activeTab === 'plazos' && <PaymentTermsTab {...legacyProps} />}
                     {activeTab === 'recordatorios' && <RemindersTab {...legacyProps} />}

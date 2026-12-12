@@ -1,4 +1,5 @@
 import { auditedChange } from '../services/companyChange.js';
+import { takeInternalNumber } from '../services/internalNumbering.js';
 import { assertSameCompany } from '../services/ownership.js';
 import { activeRegisterWhere } from '../services/cashRegisters.js';
 import { appendPayments } from '../services/payments.js';
@@ -354,15 +355,7 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
 
     // Crear factura con items en transacción
     const invoice = await auditedChange(prisma, req, async (tx) => {
-      // Bloqueo por empresa hasta el fin de la transacción: dos pedidos a la vez no reciben el mismo número
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${req.companyId}))::text`;
-      const lastInvoice = await tx.invoice.findFirst({
-        where: { companyId: req.companyId },
-        orderBy: { createdAt: 'desc' },
-        select: { orderNumber: true }
-      });
-      const nextNumber = lastInvoice ? parseInt(lastInvoice.orderNumber.replace(/\D/g, '')) + 1 : 1;
-      const orderNumber = `ORD-${String(nextNumber).padStart(6, '0')}`;
+      const orderNumber = await takeInternalNumber(tx, req.companyId, 'sales');
       const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
       const branchId = warehouse.branchId
         ?? (await tx.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
