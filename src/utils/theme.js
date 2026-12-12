@@ -1,8 +1,8 @@
-import { PALETTES } from './palettes.js';
+import { buildCustomPalette, CUSTOM_PALETTE_ID, PALETTES, SURFACE_ROLES } from './palettes.js';
 
 const PALETTE_KEY = 'zenda-erp-palette';
+const CUSTOM_PALETTE_KEY = 'zenda-erp-custom-palette';
 const BRAND_STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
-const SURFACE_TOKENS = ['surface', 'surface-muted', 'line', 'control-line', 'ink', 'ink-soft', 'ink-muted'];
 
 function rgbChannels(hex) {
   return hex.slice(1).match(/../g).map((channel) => Number.parseInt(channel, 16)).join(' ');
@@ -12,8 +12,17 @@ export function getPalette() {
   return document.documentElement.dataset.palette || PALETTES[0].id;
 }
 
+export function getCustomPalette() {
+  try {
+    return buildCustomPalette(JSON.parse(localStorage.getItem(CUSTOM_PALETTE_KEY)));
+  } catch {
+    return null;
+  }
+}
+
 function applyPalette(id) {
-  const palette = PALETTES.find((option) => option.id === id) ?? PALETTES[0];
+  const requested = id === CUSTOM_PALETTE_ID ? getCustomPalette() : PALETTES.find((option) => option.id === id);
+  const palette = requested ?? PALETTES[0];
   const { dataset, style } = document.documentElement;
   const write = (token, hex) => style.setProperty(`--${token}`, rgbChannels(hex));
 
@@ -28,7 +37,7 @@ function applyPalette(id) {
   write('brand-mark', palette.mark ?? palette.brand[6]);
   write('night-900', palette.night[0]);
   write('night-950', palette.night[1]);
-  SURFACE_TOKENS.forEach((token, index) => {
+  SURFACE_ROLES.forEach(([token], index) => {
     write(`light-${token}`, palette.light[index]);
     write(`dark-${token}`, palette.dark[index]);
   });
@@ -54,6 +63,14 @@ export function setPalette(id) {
     console.error('Error guardando la paleta:', error);
   }
   return selected;
+}
+
+export function saveCustomPalette(colors) {
+  const palette = buildCustomPalette(colors);
+  if (!palette) throw new Error('La paleta contiene colores inválidos.');
+  localStorage.setItem(CUSTOM_PALETTE_KEY, JSON.stringify(colors));
+  setPalette(palette.id);
+  return palette;
 }
 
 const THEME_KEY = 'zenda-erp-theme';
