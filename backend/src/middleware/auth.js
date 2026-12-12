@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import prisma from '../db.js';
+import { allowsSession } from '../services/sessionActivity.js';
 
 import { requireJwtSecret, isAccessPayload, isActiveAccount } from '../services/security.js';
 const BILLING_ENFORCEMENT_ENABLED = process.env.BILLING_ENFORCEMENT_ENABLED !== 'false';
@@ -88,6 +89,7 @@ export const authenticate = async (req, res, next) => {
     }
     
     if (!isAccessPayload(decoded)) return res.status(401).json({ error: 'Token inválido' });
+    if (!(await allowsSession(decoded))) return res.status(401).json({ error: 'Sesión vencida' });
 
     // Buscar usuario en la base de datos
     const user = await prisma.user.findUnique({
@@ -143,6 +145,7 @@ export const authenticate = async (req, res, next) => {
     
     // Añadir usuario y compañía al request
     req.user = user;
+    req.sessionId = decoded.sessionId;
     req.companyId = user.companyId;
     req.company = user.company;
     
@@ -197,7 +200,7 @@ export const optionalAuth = async (req, res, next) => {
     
     try {
       const decoded = jwt.verify(token, requireJwtSecret(process.env));
-      if (!isAccessPayload(decoded)) return next();
+      if (!isAccessPayload(decoded) || !(await allowsSession(decoded))) return next();
       
       const user = await prisma.user.findUnique({
         where: { id: decoded.userId },

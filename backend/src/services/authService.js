@@ -1,5 +1,6 @@
 import { formatEmployeeId } from './employeeNumber.js';
 import { hashPassword, verifyPassword } from './password.js';
+import { liveSessionWhere } from './sessionActivity.js';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import prisma from '../db.js';
@@ -224,15 +225,16 @@ export const authService = {
         throw new Error('Refresh token inválido');
       }
 
-      // Verificar que el refresh token existe en la base de datos
+      const now = new Date();
       const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
-      const storedToken = await prisma.refreshToken.findFirst({
-        where: {
-          userId: decoded.userId,
-          tokenHash,
-          expiresAt: { gt: new Date() }
-        }
-      });
+      const legacy = !Object.hasOwn(decoded, 'sessionId');
+      if (!legacy && (typeof decoded.sessionId !== 'string' || !decoded.sessionId)) {
+        throw new Error('Refresh token inválido');
+      }
+      const where = legacy
+        ? { userId: decoded.userId, expiresAt: { gt: now }, lastActivityAt: null }
+        : liveSessionWhere(decoded.sessionId, decoded.userId, now);
+      const storedToken = await prisma.refreshToken.findFirst({ where: { ...where, tokenHash } });
 
       if (!storedToken) {
         throw new Error('Refresh token inválido o expirado');
@@ -247,14 +249,20 @@ export const authService = {
         throw new Error('Usuario no encontrado o inactivo');
       }
 
-      // Generar nuevos tokens
-      const tokens = this.generateTokens(user);
-
-      await prisma.$transaction(async (tx) => {
-        const revoked = await tx.refreshToken.deleteMany({ where: { id: storedToken.id } });
-        if (revoked.count !== 1) throw new Error('Refresh token inválido');
-        await this.saveRefreshToken(user.id, tokens.refreshToken, tx);
+      const tokens = this.generateTokens(user, storedToken.id);
+      const rotationTime = new Date();
+      const sessionWindow = legacy
+        ? { lastActivityAt: null, expiresAt: { gt: rotationTime } }
+        : liveSessionWhere(storedToken.id, user.id, rotationTime);
+      const { count } = await prisma.refreshToken.updateMany({
+        where: { ...sessionWindow, id: storedToken.id, userId: user.id, tokenHash },
+        data: {
+          tokenHash: crypto.createHash('sha256').update(tokens.refreshToken).digest('hex'),
+          expiresAt: new Date(jwt.decode(tokens.refreshToken).exp * 1000),
+          ...(legacy ? { lastActivityAt: rotationTime } : {})
+        }
       });
+      if (count !== 1) throw new Error('Refresh token inválido');
 
       return {
         user: this.sanitizeUser(user),
@@ -271,12 +279,13 @@ export const authService = {
    */
   async logout(userId, refreshToken) {
     if (refreshToken) {
-      const { userId: tokenOwner, type } = jwt.verify(refreshToken, requireJwtSecret(process.env));
+      const { userId: tokenOwner, type, sessionId } = jwt.verify(refreshToken, requireJwtSecret(process.env));
       if (type !== 'refresh' || typeof tokenOwner !== 'string' || (userId && userId !== tokenOwner)) {
         throw Object.assign(new Error('Token de renovación inválido'), { status: 401 });
       }
       const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
-      await prisma.refreshToken.deleteMany({ where: { userId: tokenOwner, tokenHash } });
+      const session = typeof sessionId === 'string' && sessionId ? { id: sessionId } : { tokenHash };
+      await prisma.refreshToken.deleteMany({ where: { userId: tokenOwner, ...session } });
     } else {
       // Si no hay refresh token, eliminar todos los tokens del usuario
       await prisma.refreshToken.deleteMany({
@@ -371,10 +380,11 @@ export const authService = {
   /**
    * Generar access y refresh tokens
    */
-  generateTokens(user) {
+  generateTokens(user, sessionId = crypto.randomUUID()) {
     const accessToken = jwt.sign(
       {
         userId: user.id,
+        sessionId,
         companyId: user.companyId,
         role: user.role,
         isAdmin: user.isAdmin
@@ -384,7 +394,7 @@ export const authService = {
     );
 
     const refreshToken = jwt.sign(
-      { userId: user.id, type: 'refresh' },
+      { userId: user.id, sessionId, type: 'refresh' },
       requireJwtSecret(process.env),
       { expiresIn: REFRESH_TOKEN_EXPIRES_IN, jwtid: crypto.randomUUID() }
     );
@@ -395,28 +405,17 @@ export const authService = {
   /**
    * Guardar refresh token en la base de datos
    */
-  async saveRefreshToken(userId, refreshToken, db = prisma) {
-    const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
-    
-    // Calcular fecha de expiración
-    const expiresAt = new Date();
-    const days = parseInt(REFRESH_TOKEN_EXPIRES_IN) || 7;
-    expiresAt.setDate(expiresAt.getDate() + days);
-
-    // Limpiar tokens expirados del usuario
-    await db.refreshToken.deleteMany({
-      where: {
-        userId,
-        expiresAt: { lt: new Date() }
-      }
-    });
-
-    // Guardar nuevo token
-    await db.refreshToken.create({
+  async saveRefreshToken(userId, refreshToken) {
+    const { sessionId, exp } = jwt.decode(refreshToken);
+    const now = new Date();
+    await prisma.refreshToken.deleteMany({ where: { userId, expiresAt: { lte: now } } });
+    await prisma.refreshToken.create({
       data: {
+        id: sessionId,
         userId,
-        tokenHash,
-        expiresAt
+        tokenHash: crypto.createHash('sha256').update(refreshToken).digest('hex'),
+        expiresAt: new Date(exp * 1000),
+        lastActivityAt: now
       }
     });
   },

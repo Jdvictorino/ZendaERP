@@ -231,6 +231,7 @@ export const auth = {
   },
 
   approve: (pin, action) => post('/auth/approve', { pin, action }),
+  recordActivity: () => post('/auth/activity', {}),
 
   async getProfile() {
     return get('/auth/me');

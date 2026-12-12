@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit';
 import prisma from '../db.js';
 import { newPasswordSchema } from '../services/password.js';
 import { isRetiredBusinessType } from '../services/security.js';
+import { recordSessionActivity } from '../services/sessionActivity.js';
 import { verifyPin } from '../services/pin.js';
 import { APPROVERS, issueApproval } from '../services/approvals.js';
 
@@ -131,6 +132,17 @@ router.post('/logout', authenticateLogout, async (req, res, next) => {
     }
     await authService.logout(req.user?.id, refreshToken);
     res.json({ message: 'Sesión cerrada exitosamente' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/activity', authenticate, async (req, res, next) => {
+  try {
+    if (req.sessionId && !(await recordSessionActivity(req.sessionId, req.user.id))) {
+      return res.status(401).json({ error: 'Sesión vencida' });
+    }
+    res.json({ success: true });
   } catch (error) {
     next(error);
   }

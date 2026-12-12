@@ -2,11 +2,11 @@ import { describe, it, expect, vi } from 'vitest';
 import jwt from '../backend/node_modules/jsonwebtoken/index.js';
 
 const findUnique = vi.fn();
-vi.mock('../backend/src/db.js', () => ({ default: { user: { findUnique } } }));
+vi.mock('../backend/src/db.js', () => ({ default: { user: { findUnique }, refreshToken: { findFirst: vi.fn(async () => ({ id: 'session' })) } } }));
 process.env.JWT_SECRET = 'x'.repeat(40);
 const { authenticate, optionalAuth } = await import('../backend/src/middleware/auth.js');
 
-const reqWith = (payload) => ({ headers: { authorization: `Bearer ${jwt.sign(payload, process.env.JWT_SECRET)}` } });
+const reqWith = (payload) => ({ headers: { authorization: `Bearer ${jwt.sign({ sessionId: 'session', ...payload }, process.env.JWT_SECRET)}` } });
 const resMock = () => { const r = { status: vi.fn(() => r), json: vi.fn(() => r) }; return r; };
 
 it('el rol retirado no puede acceder con una sesión anterior', async () => {

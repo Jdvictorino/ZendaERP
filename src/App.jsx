@@ -137,7 +137,7 @@ export default function App() {
         toast(INACTIVITY_MESSAGE);
     }, [closeSession]);
 
-    useIdleSession(Boolean(user), expireSession);
+    useIdleSession(Boolean(user), expireSession, authApi.recordActivity);
 
     useEffect(() => {
         const soundConfig = companyProfile?.notifications?.sound || {};
