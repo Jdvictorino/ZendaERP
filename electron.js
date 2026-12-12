@@ -47,6 +47,14 @@ ipcMain.on('updates:check', (event, { token, apiUrl } = {}) => {
 // Sin este oyente, un fallo de red al descargar se lanza como excepción no capturada (ventana de error)
 autoUpdater.on('error', (error) => console.info('Actualización interrumpida:', error?.message || error));
 
+// Algunas peticiones internas de electron-updater no tienen oyente de 'error' y el corte de HTTP/2
+// (túnel de Cloudflare) llega como excepción no capturada. Solo se silencian esos fallos de red;
+// el resto mantiene el aviso de error que Electron mostraba por defecto.
+process.on('uncaughtException', (error) => {
+  if (/net::ERR_/.test(error?.message || '')) return console.info('Fallo de red en actualización:', error.message);
+  dialog.showErrorBox('Error inesperado', error?.stack || String(error));
+});
+
 autoUpdater.on('update-downloaded', (info) => {
   BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('updates:ready', { version: info.version }));
 });
