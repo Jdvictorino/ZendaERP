@@ -1,4 +1,5 @@
 import { FormPageHeader } from '../ui/PageBanner.jsx';
+import { PASSWORD_HINT, passwordPolicyError } from '../../../backend/src/services/passwordPolicy.js';
 import React, { useState, useEffect } from 'react';
 import { UserPlus, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -141,9 +142,8 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                 if (formData.password !== formData.confirmPassword) {
                     throw new Error("Las contraseñas no coinciden.");
                 }
-                if (!formData.password || formData.password.length < 6) {
-                    throw new Error('La contraseña debe tener al menos 6 caracteres.');
-                }
+                const passwordError = passwordPolicyError(formData.password || '');
+                if (passwordError) throw new Error(passwordError);
 
                 const newUserData = {
                     email: formData.email,
@@ -322,8 +322,9 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                             />
                             {!isEditing && (
                                 <>
-                                    <input type="password" name="password" value={formData.password} onChange={handleChange} placeholder="Contraseña" className="input-base" required />
-                                    <input type="password" name="confirmPassword" value={formData.confirmPassword} onChange={handleChange} placeholder="Confirmar Contraseña" className="input-base" required />
+                                    <input type="password" name="password" value={formData.password} onChange={handleChange} placeholder="Contraseña" className="input-base" autoComplete="new-password" aria-describedby="employee-password-hint" required />
+                                    <input type="password" name="confirmPassword" value={formData.confirmPassword} onChange={handleChange} placeholder="Confirmar Contraseña" className="input-base" autoComplete="new-password" required />
+                                    <p id="employee-password-hint" className="text-xs text-ink-muted">{PASSWORD_HINT}</p>
                                 </>
                             )}
                         </div>

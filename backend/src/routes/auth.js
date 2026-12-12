@@ -4,7 +4,7 @@ import authService from '../services/authService.js';
 import { authenticate } from '../middleware/auth.js';
 import rateLimit from 'express-rate-limit';
 import prisma from '../db.js';
-import { PASSWORD_MIN } from '../services/security.js';
+import { newPasswordSchema } from '../services/password.js';
 import { verifyPin } from '../services/pin.js';
 import { APPROVERS, issueApproval } from '../services/approvals.js';
 
@@ -13,7 +13,7 @@ const router = Router();
 // Schemas de validación
 const registerSchema = z.object({
   email: z.string().email('Email inválido'),
-  password: z.string().min(PASSWORD_MIN, 'La contraseña debe tener al menos 8 caracteres'),
+  password: newPasswordSchema,
   firstName: z.string().min(1, 'Nombre requerido'),
   lastName: z.string().min(1, 'Apellido requerido'),
   companyName: z.string().optional(),
@@ -44,7 +44,7 @@ const loginSchema = z.object({
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Contraseña actual requerida'),
-  newPassword: z.string().min(PASSWORD_MIN, 'La contraseña debe tener al menos 8 caracteres')
+  newPassword: newPasswordSchema
 });
 
 /**
@@ -116,10 +116,19 @@ router.post('/refresh', async (req, res, next) => {
  * POST /api/auth/logout
  * Cerrar sesión
  */
-router.post('/logout', authenticate, async (req, res, next) => {
+function authenticateLogout(req, res, next) {
+  // La llave de refresco permite revocar su propia sesión aunque el acceso haya vencido.
+  if (req.body?.refreshToken) return next();
+  return authenticate(req, res, next);
+}
+
+router.post('/logout', authenticateLogout, async (req, res, next) => {
   try {
-    const { refreshToken } = req.body;
-    await authService.logout(req.user.id, refreshToken);
+    const { refreshToken } = req.body || {};
+    if (refreshToken && (typeof refreshToken !== 'string' || refreshToken.length > 2048)) {
+      return res.status(400).json({ error: 'Token de renovación inválido' });
+    }
+    await authService.logout(req.user?.id, refreshToken);
     res.json({ message: 'Sesión cerrada exitosamente' });
   } catch (error) {
     next(error);

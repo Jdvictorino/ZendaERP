@@ -38,7 +38,7 @@ describe('UserModal: sucursal', () => {
         open(null);
         await screen.findByRole('option', { name: 'Norte' });
         set('branchId', 'b2');
-        set('email', 'a@b.com'); set('password', 'secreto1'); set('confirmPassword', 'secreto1');
+        set('email', 'a@b.com'); set('password', 'tres palmas junto al mar'); set('confirmPassword', 'tres palmas junto al mar');
         set('firstName', 'Ana'); set('lastName', 'P'); set('cargo', 'Cajero');
         submit();
         await waitFor(() => expect(api.post).toHaveBeenCalled());

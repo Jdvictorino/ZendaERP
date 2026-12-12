@@ -5,7 +5,7 @@ import { validateAdmin, validateCompany } from '../src/components/registration/v
 import StepAdminForm from '../src/components/registration/StepAdminForm.jsx';
 import StepCompanyForm from '../src/components/registration/StepCompanyForm.jsx';
 
-const okAdmin = { firstName: 'Ana', lastName: 'Pérez', email: 'ana@colmado.do', password: 'Clave#2026', confirmPassword: 'Clave#2026' };
+const okAdmin = { firstName: 'Ana', lastName: 'Pérez', email: 'ana@colmado.do', password: 'tres palmas junto al mar', confirmPassword: 'tres palmas junto al mar' };
 
 describe('validación del registro', () => {
   it('administrador: exige nombre, correo válido y contraseña fuerte que coincida', () => {

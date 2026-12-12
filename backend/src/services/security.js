@@ -1,5 +1,5 @@
 import { seal } from './secretBox.js';
-export const PASSWORD_MIN = 8;
+export { PASSWORD_MIN } from './passwordPolicy.js';
 
 const EXAMPLE_SECRET = 'default-secret-change-in-production';
 

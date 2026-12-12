@@ -18,6 +18,7 @@ import api, { auth, salon, shifts, settings } from '../src/api/client.js';
 import App from '../src/App.jsx';
 import BarberView from '../src/views/salon/BarberView.jsx';
 import StaffCheckInView from '../src/views/salon/StaffCheckInView.jsx';
+import { INACTIVITY_LIMIT_MS, SESSION_ACTIVITY_KEY } from '../src/hooks/sessionActivity.js';
 
 const absent = { present: false, presence: null, shift: null, branch: null, ownShift: false };
 const present = (shift = null) => ({
@@ -58,6 +59,18 @@ describe('App', () => {
         expect(screen.queryByRole('navigation')).toBeNull();
         expect(document.querySelector('aside')).toBeNull();
     });
+});
+
+it.each([
+    ['/barbero', BarberView, salon.me],
+    ['/entrada/token-estacion', StaffCheckInView, salon.checkIn],
+])('abre el login de %s sin ejecutar operaciones si venció la sesión', async (path, View, operation) => {
+    setPath(path);
+    sessionStorage.setItem(SESSION_ACTIVITY_KEY, String(Date.now() - INACTIVITY_LIMIT_MS));
+    render(<View />);
+    expect(await screen.findByText(/30 minutos de inactividad/)).toBeTruthy();
+    expect(auth.logout).toHaveBeenCalledTimes(1);
+    expect(operation).not.toHaveBeenCalled();
 });
 
 describe('BarberView', () => {

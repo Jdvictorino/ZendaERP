@@ -1,4 +1,6 @@
 import BrandLogo from './components/ui/BrandLogo.jsx';
+import { isSessionIdle } from './hooks/sessionActivity.js';
+import { INACTIVITY_MESSAGE, useIdleSession } from './hooks/useIdleSession.js';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Toaster } from 'react-hot-toast';
 import toast from 'react-hot-toast';
@@ -55,8 +57,6 @@ import { useNavigationItems } from './hooks/useNavigationItems.js';
 import { useBranchScope, rememberUser } from './hooks/useBranchScope.js';
 import { setPrintBranches } from './utils/branchLine.js';
 
-const INACTIVITY_LIMIT_MS = 30 * 60 * 1000;
-const ACTIVITY_EVENTS = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'];
 
 export default function App() {
     // --- Estados de la Aplicación ---
@@ -109,6 +109,11 @@ export default function App() {
                 const savedUser = authApi.getCurrentUser();
                 const hasToken = authApi.isAuthenticated();
                 
+                if (hasToken && isSessionIdle()) {
+                    void authApi.logout();
+                    toast(INACTIVITY_MESSAGE);
+                    return;
+                }
                 if (savedUser && hasToken) {
                     // Verificar que el token sigue siendo válido
                     try {
@@ -136,42 +141,22 @@ export default function App() {
         checkAuth();
     }, []);
 
-    const handleLogout = useCallback(async () => {
-        try {
-            await authApi.logout();
-        } catch (err) {
-            console.warn('Error en logout:', err);
-        }
+    const closeSession = useCallback(() => {
+        void authApi.logout();
         setUser(null);
         setCompanyProfile({});
+    }, []);
+    const handleLogout = useCallback(() => {
+        closeSession();
         toast.success('Sesión cerrada');
-    }, []);
+    }, [closeSession]);
 
-    const inactivityTimerRef = useRef(null);
+    const expireSession = useCallback(() => {
+        closeSession();
+        toast(INACTIVITY_MESSAGE);
+    }, [closeSession]);
 
-    const clearInactivityTimer = useCallback(() => {
-        if (inactivityTimerRef.current) {
-            clearTimeout(inactivityTimerRef.current);
-            inactivityTimerRef.current = null;
-        }
-    }, []);
-
-    const triggerSessionTimeout = useCallback(() => {
-        if (!user) return;
-        clearInactivityTimer();
-        toast('Por seguridad, tu sesión se cerró tras 30 minutos de inactividad.');
-        handleLogout();
-    }, [user, handleLogout, clearInactivityTimer]);
-
-    const scheduleInactivityTimer = useCallback(() => {
-        clearInactivityTimer();
-        inactivityTimerRef.current = setTimeout(triggerSessionTimeout, INACTIVITY_LIMIT_MS);
-    }, [clearInactivityTimer, triggerSessionTimeout]);
-
-    const registerActivity = useCallback(() => {
-        if (!user) return;
-        scheduleInactivityTimer();
-    }, [user, scheduleInactivityTimer]);
+    useIdleSession(Boolean(user), expireSession);
 
     useEffect(() => {
         const soundConfig = companyProfile?.notifications?.sound || {};
@@ -180,21 +165,6 @@ export default function App() {
             volume: typeof soundConfig.volume === 'number' ? soundConfig.volume : undefined,
         });
     }, [companyProfile]);
-
-    useEffect(() => {
-        if (!user) {
-            clearInactivityTimer();
-            return;
-        }
-
-        ACTIVITY_EVENTS.forEach(evt => window.addEventListener(evt, registerActivity));
-        scheduleInactivityTimer();
-
-        return () => {
-            clearInactivityTimer();
-            ACTIVITY_EVENTS.forEach(evt => window.removeEventListener(evt, registerActivity));
-        };
-    }, [user, registerActivity, scheduleInactivityTimer, clearInactivityTimer]);
 
     // App de escritorio: buscar actualización OTA al iniciar sesión (el servidor decide si a esta empresa le toca)
     const userId = user?.id;

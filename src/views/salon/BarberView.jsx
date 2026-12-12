@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ticketServicesLabel } from '../../utils/salonModule.js';
 import { auth, salon, shifts } from '../../api/client.js';
+import { isSessionIdle } from '../../hooks/sessionActivity.js';
+import { INACTIVITY_MESSAGE, useIdleSession } from '../../hooks/useIdleSession.js';
 import useApproval from '../../hooks/useApproval.js';
 import { useApi } from '../../hooks/useApi.js';
 import BarberCharge from './BarberCharge.jsx';
@@ -167,17 +169,30 @@ const BarberView = () => {
     const [authed, setAuthed] = useState(() => auth.isAuthenticated());
     const [me, setMe] = useState(null);
     const [error, setError] = useState('');
+    const [sessionNotice, setSessionNotice] = useState('');
     const [charging, setCharging] = useState(false);
     const load = useCallback(() => salon.me().then(setMe).catch((e) => (e.status === 401 ? setAuthed(false) : setError(e.message))), []);
-    useEffect(() => { if (authed) load(); }, [authed, load]);
+    useEffect(() => { if (authed && !isSessionIdle()) load(); }, [authed, load]);
 
-    if (!authed) return <LoginForm onDone={() => setAuthed(true)} />;
+    const logout = useCallback(() => {
+        void auth.logout();
+        setMe(null);
+        setError('');
+        setCharging(false);
+        setAuthed(false);
+    }, []);
+    const expireSession = useCallback(() => {
+        logout();
+        setSessionNotice(INACTIVITY_MESSAGE);
+    }, [logout]);
+    useIdleSession(authed, expireSession);
+
+    if (!authed) return <LoginForm notice={sessionNotice} onDone={() => { setSessionNotice(''); setAuthed(true); }} />;
     if (error) return <div className={`${PAGE} staff-page`}><ErrorText>{error}</ErrorText></div>;
     if (!me) return <div className={`${PAGE} staff-page`}><p>Cargando…</p></div>;
 
     const u = auth.getCurrentUser();
     const name = `${u?.firstName || ''} ${u?.lastName || ''}`.trim();
-    const logout = async () => { await auth.logout(); setMe(null); setAuthed(false); };
     const since = me.present && new Date(me.presence.checkInAt).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' });
     return (
         <div className={`${PAGE} staff-page`}>

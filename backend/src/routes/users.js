@@ -1,11 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import bcrypt from 'bcryptjs';
 import prisma from '../db.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { normalizeEmail } from '../services/authService.js';
 import { nextEmployeeId } from '../services/employeeNumber.js';
-import { PASSWORD_MIN } from '../services/security.js';
+import { hashPassword, newPasswordSchema } from '../services/password.js';
 import { hashPin } from '../services/pin.js';
 import { branchWarehouseDecision } from '../services/branchScope.js';
 import { autoEnableOwnShift } from '../services/salon.js';
@@ -25,7 +24,7 @@ const emptyToUndefined = (val) => (val === '' || val === null) ? undefined : val
 
 const userSchema = z.object({
   email: z.string().email('Email inválido'),
-  password: z.preprocess(emptyToUndefined, z.string().min(PASSWORD_MIN, 'La contraseña debe tener al menos 8 caracteres').optional()),
+  password: z.preprocess(emptyToUndefined, newPasswordSchema.optional()),
   firstName: z.preprocess(emptyToUndefined, z.string().optional()),
   lastName: z.preprocess(emptyToUndefined, z.string().optional()),
   // employeeId no se acepta del cliente: lo asigna el servidor al crear (EMP-00001)
@@ -149,7 +148,7 @@ router.get('/:id', async (req, res, next) => {
  */
 router.post('/', async (req, res, next) => {
   try {
-    const data = userSchema.parse(req.body);
+    const data = userSchema.extend({ password: newPasswordSchema }).parse(req.body);
     if (!(await warehouseOk(req.companyId, data.warehouseId))) return res.status(400).json({ error: 'Almacén no válido' });
     const rules = await branchRules(req.companyId, data);
     if (rules.error) return res.status(400).json({ error: rules.error });
@@ -168,9 +167,7 @@ router.post('/', async (req, res, next) => {
       return res.status(409).json({ error: 'El correo electrónico ya está registrado' });
     }
 
-    // Si no hay contraseña, generar una temporal
-    const password = data.password || Math.random().toString(36).slice(-8);
-    const hashedPassword = await bcrypt.hash(password, 12);
+    const hashedPassword = await hashPassword(data.password);
 
     // Preparar datos para Prisma (mapear photoURL -> photoUrl)
     const { password: _, pin, photoURL, ...rest } = data;
@@ -277,7 +274,7 @@ router.put('/:id', async (req, res, next) => {
 
     // Si hay nueva contraseña, hashearla
     if (data.password) {
-      updateData.passwordHash = await bcrypt.hash(data.password, 12);
+      updateData.passwordHash = await hashPassword(data.password);
     }
 
     const user = await prisma.user.update({

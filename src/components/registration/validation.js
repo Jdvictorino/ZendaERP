@@ -1,4 +1,4 @@
-import { isPasswordStrong, passwordCriteria } from '../../utils/password.js';
+import { passwordPolicyError } from '../../../backend/src/services/passwordPolicy.js';
 
 const digits = (v = '') => String(v).replace(/\D/g, '');
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -35,8 +35,9 @@ export function validateAdmin(f) {
   if (!f.email?.trim()) e.email = 'Escribe el correo con el que vas a entrar.';
   else { const em = emailError(f.email); if (em) e.email = em; }
   if (!f.password) e.password = 'Crea una contraseña.';
-  else if (f.password.length < passwordCriteria.minLength || !isPasswordStrong(f.password, 3)) {
-    e.password = 'Usa al menos 8 caracteres y combina mayúsculas, minúsculas, números o símbolos.';
+  else {
+    const message = passwordPolicyError(f.password);
+    if (message) e.password = message;
   }
   if (!f.confirmPassword) e.confirmPassword = 'Repite la contraseña.';
   else if (f.password !== f.confirmPassword) e.confirmPassword = 'Las contraseñas no coinciden.';
