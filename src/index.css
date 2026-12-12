@@ -400,7 +400,6 @@ button, a, [role="button"] {
 @media (min-width: 40rem) {
   .page-banner-actions { margin-inline-start: auto; justify-content: flex-end; }
 }
-.dashboard-primary-metric { border-inline-start: 3px solid theme('colors.brand.500'); }
 .module-menu-link {
   @apply flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-semibold text-ink-soft hover:bg-surface-muted hover:text-ink;
 }
