@@ -1,4 +1,5 @@
 import BrandLogo from './components/ui/BrandLogo.jsx';
+import AccountSecurityModal from './components/modals/AccountSecurityModal.jsx';
 import { isSessionIdle } from './hooks/sessionActivity.js';
 import { INACTIVITY_MESSAGE, useIdleSession } from './hooks/useIdleSession.js';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -123,6 +124,7 @@ export default function App() {
     }, []);
 
     const closeSession = useCallback(() => {
+        setShowAccountSecurity(false);
         void authApi.logout();
         setUser(null);
         setCompanyProfile({});
@@ -164,22 +166,33 @@ export default function App() {
         });
     }, [userId]);
 
+    const [showAccountSecurity, setShowAccountSecurity] = useState(false);
+    const finishSignIn = async (result) => {
+        setUser(result.user);
+        try {
+            setCompanyProfile(await settingsApi.get());
+        } catch (error) {
+            console.warn('No se pudo cargar configuración:', error);
+        }
+        toast.success('¡Bienvenido!');
+    };
+
+    const handleFactorLogin = async (challengeToken, code) => {
+        setAuthError(null);
+        try {
+            await finishSignIn(await authApi.completeFactorLogin(challengeToken, code));
+        } catch (error) {
+            setAuthError(error.message || 'No se pudo verificar el código.');
+        }
+    };
+
     const handleLogin = async (email, password) => {
         setAuthError(null);
         setIsLoading(true);
         try {
             const result = await authApi.login(email, password);
-            setUser(result.user);
-            
-            // Cargar configuración de la empresa
-            try {
-                const settings = await settingsApi.get();
-                setCompanyProfile(settings);
-            } catch (settingsErr) {
-                console.warn('No se pudo cargar configuración:', settingsErr);
-            }
-            
-            toast.success('¡Bienvenido!');
+            if (result.mfaRequired) return result.challengeToken;
+            await finishSignIn(result);
         } catch (error) {
             console.error("Error de autenticación:", error);
             if (error.status === 401) {
@@ -531,7 +544,7 @@ export default function App() {
                         progressMessage={progressMessage}
                     />
                 ) : (
-                    <LoginScreen onLogin={handleLogin} error={authError} onOpenRegister={() => setShowRegister(true)} onOpenForgot={handleOpenForgot} />
+                    <LoginScreen onLogin={handleLogin} onFactorLogin={handleFactorLogin} onClearError={() => setAuthError(null)} error={authError} onOpenRegister={() => setShowRegister(true)} onOpenForgot={handleOpenForgot} />
                 )}
 
                 {showForgotModal && (
@@ -550,6 +563,7 @@ export default function App() {
                     isMasterUser={isMasterUser} 
                     companyProfile={companyProfile} 
                     onLogout={handleLogout}
+                    onOpenSecurity={() => setShowAccountSecurity(true)}
                     onProfileUpdate={handleProfileUpdate}
                     currentUserProfile={currentUserProfile}
                     onEmployeeProfileUpdate={handleCurrentUserUpdate}
@@ -557,6 +571,7 @@ export default function App() {
                     onOpenModules={() => setIsModuleMenuOpen(true)}
                     onNavigate={setViewWithGuard}
             />
+            {showAccountSecurity && <AccountSecurityModal onClose={() => setShowAccountSecurity(false)} />}
             <div className="flex min-h-0 flex-1">
                 <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} />
                 <main id="workspace-content" tabIndex={-1} className="relative flex min-w-0 flex-1 flex-col overflow-hidden">

@@ -1,6 +1,7 @@
 import { formatEmployeeId } from './employeeNumber.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { liveSessionWhere } from './sessionActivity.js';
+import { beginTotpLogin, finishTotpLogin } from './accountTotp.js';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import prisma from '../db.js';
@@ -179,8 +180,17 @@ export const authService = {
       throw new Error('Credenciales inválidas');
     }
 
+    this.assertLoginAvailable(user);
+    return beginTotpLogin(user, (tx, current) => this.finishLogin(tx, current));
+  },
+
+  completeTotpLogin(challengeToken, code) {
+    return finishTotpLogin(challengeToken, code, (tx, user, factorVersion) => this.finishLogin(tx, user, factorVersion));
+  },
+
+  assertLoginAvailable(user) {
     if (!isActiveAccount(user)) {
-      throw new Error('Tu cuenta está desactivada. Contacta al administrador.');
+      throw Object.assign(new Error('Tu cuenta está desactivada. Contacta al administrador.'), { status: 401 });
     }
 
     const now = new Date();
@@ -192,20 +202,20 @@ export const authService = {
       (status === 'past_due' && !hasGrace && mode === 'hard');
 
     if (tenantBlocked) {
-      throw new Error('La cuenta de tu empresa está suspendida por pagos pendientes. Contacta a soporte administrativo.');
+      throw Object.assign(new Error('La cuenta de tu empresa está suspendida por pagos pendientes. Contacta a soporte administrativo.'), { status: 402 });
     }
 
-    // Actualizar último login
-    await prisma.user.update({
+  },
+
+  async finishLogin(db, user, factorVersion) {
+    this.assertLoginAvailable(user);
+    await db.user.update({
       where: { id: user.id },
       data: { lastLogin: new Date() }
     });
 
-    // Generar tokens
-    const tokens = this.generateTokens(user);
-
-    // Guardar refresh token
-    await this.saveRefreshToken(user.id, tokens.refreshToken);
+    const tokens = this.generateTokens(user, undefined, factorVersion);
+    await this.saveRefreshToken(user.id, tokens.refreshToken, db);
 
     return {
       user: this.sanitizeUser(user),
@@ -242,14 +252,15 @@ export const authService = {
 
       const user = await prisma.user.findUnique({
         where: { id: decoded.userId },
-        include: { company: true }
+        include: { company: true, accountTotp: { select: { version: true } } }
       });
 
       if (!user || !isActiveAccount(user)) {
         throw new Error('Usuario no encontrado o inactivo');
       }
 
-      const tokens = this.generateTokens(user, storedToken.id);
+      if (user.accountTotp?.version !== decoded.factorVersion) throw new Error('El segundo paso de la sesión cambió');
+      const tokens = this.generateTokens(user, storedToken.id, decoded.factorVersion);
       const rotationTime = new Date();
       const sessionWindow = legacy
         ? { lastActivityAt: null, expiresAt: { gt: rotationTime } }
@@ -380,11 +391,12 @@ export const authService = {
   /**
    * Generar access y refresh tokens
    */
-  generateTokens(user, sessionId = crypto.randomUUID()) {
+  generateTokens(user, sessionId = crypto.randomUUID(), factorVersion) {
     const accessToken = jwt.sign(
       {
         userId: user.id,
         sessionId,
+        ...(factorVersion ? { factorVersion } : {}),
         companyId: user.companyId,
         role: user.role,
         isAdmin: user.isAdmin
@@ -394,7 +406,7 @@ export const authService = {
     );
 
     const refreshToken = jwt.sign(
-      { userId: user.id, sessionId, type: 'refresh' },
+      { userId: user.id, sessionId, type: 'refresh', ...(factorVersion ? { factorVersion } : {}) },
       requireJwtSecret(process.env),
       { expiresIn: REFRESH_TOKEN_EXPIRES_IN, jwtid: crypto.randomUUID() }
     );
@@ -402,14 +414,30 @@ export const authService = {
     return { accessToken, refreshToken };
   },
 
+  async updateFactorSession(tx, user, sessionId, factorVersion) {
+    const now = new Date();
+    const tokens = this.generateTokens(user, sessionId, factorVersion);
+    const { count } = await tx.refreshToken.updateMany({
+      where: liveSessionWhere(sessionId, user.id, now),
+      data: {
+        tokenHash: crypto.createHash('sha256').update(tokens.refreshToken).digest('hex'),
+        expiresAt: new Date(jwt.decode(tokens.refreshToken).exp * 1000),
+        lastActivityAt: now
+      }
+    });
+    if (count !== 1) throw Object.assign(new Error('Sesión vencida'), { status: 401 });
+    await tx.refreshToken.deleteMany({ where: { userId: user.id, id: { not: sessionId } } });
+    return tokens;
+  },
+
   /**
    * Guardar refresh token en la base de datos
    */
-  async saveRefreshToken(userId, refreshToken) {
+  async saveRefreshToken(userId, refreshToken, db = prisma) {
     const { sessionId, exp } = jwt.decode(refreshToken);
     const now = new Date();
-    await prisma.refreshToken.deleteMany({ where: { userId, expiresAt: { lte: now } } });
-    await prisma.refreshToken.create({
+    await db.refreshToken.deleteMany({ where: { userId, expiresAt: { lte: now } } });
+    await db.refreshToken.create({
       data: {
         id: sessionId,
         userId,
@@ -424,7 +452,7 @@ export const authService = {
    * Sanitizar datos del usuario (remover campos sensibles)
    */
   sanitizeUser(user) {
-    const { passwordHash, pinHash, photoUrl, ...safeUser } = user;
+    const { passwordHash, pinHash, photoUrl, accountTotp, ...safeUser } = user;
     // Mapear photoUrl -> photoURL para el frontend
     return {
       ...safeUser,

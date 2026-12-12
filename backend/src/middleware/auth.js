@@ -100,6 +100,7 @@ export const authenticate = async (req, res, next) => {
         firstName: true,
         lastName: true,
         role: true,
+        accountTotp: { select: { version: true } },
         companyId: true,
         isAdmin: true,
         status: true,
@@ -143,8 +144,12 @@ export const authenticate = async (req, res, next) => {
       });
     }
     
+    const { accountTotp, ...safeUser } = user;
+    if (accountTotp?.version !== decoded.factorVersion) return res.status(401).json({ error: 'Verifica tu cuenta' });
+    req.totpEnabled = Boolean(accountTotp);
+
     // Añadir usuario y compañía al request
-    req.user = user;
+    req.user = safeUser;
     req.sessionId = decoded.sessionId;
     req.companyId = user.companyId;
     req.company = user.company;
@@ -210,6 +215,7 @@ export const optionalAuth = async (req, res, next) => {
           firstName: true,
           lastName: true,
           role: true,
+          accountTotp: { select: { version: true } },
           companyId: true,
           isAdmin: true,
           status: true,
@@ -229,8 +235,9 @@ export const optionalAuth = async (req, res, next) => {
         }
       });
       
-      if (isActiveAccount(user)) {
-        req.user = user;
+      if (isActiveAccount(user) && user.accountTotp?.version === decoded.factorVersion) {
+        const { accountTotp, ...safeUser } = user;
+        req.user = safeUser;
         req.companyId = user.companyId;
         req.company = user.company;
       }

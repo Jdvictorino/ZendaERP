@@ -7,10 +7,15 @@ import prisma from '../db.js';
 import { newPasswordSchema } from '../services/password.js';
 import { isRetiredBusinessType } from '../services/security.js';
 import { recordSessionActivity } from '../services/sessionActivity.js';
+import { prepareAccountTotp, enableAccountTotp, disableAccountTotp } from '../services/accountTotp.js';
 import { verifyPin } from '../services/pin.js';
 import { APPROVERS, issueApproval } from '../services/approvals.js';
 
 const router = Router();
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
 // Schemas de validación
 const registerSchema = z.object({
@@ -91,6 +96,58 @@ router.post('/login', async (req, res, next) => {
     if (error.message.includes('suspendida por pagos pendientes')) {
       return res.status(402).json({ error: error.message });
     }
+    next(error);
+  }
+});
+
+const factorLimiter = rateLimit({
+  windowMs: 5 * 60_000,
+  max: 10,
+  keyGenerator: (req) => req.user.id,
+  message: { error: 'Demasiados intentos. Espera cinco minutos.' }
+});
+const factorPassword = z.string().min(1).max(1024);
+const factorCode = z.string().trim().min(6).max(32);
+const signedFactorToken = z.string().min(1).max(2048);
+
+router.post('/login/totp', async (req, res, next) => {
+  try {
+    const data = z.object({ challengeToken: signedFactorToken, code: factorCode }).parse(req.body);
+    res.json(await authService.completeTotpLogin(data.challengeToken, data.code));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/totp', authenticate, (req, res) => {
+  res.json({ enabled: Boolean(req.totpEnabled) });
+});
+
+router.post('/totp/setup', authenticate, factorLimiter, async (req, res, next) => {
+  try {
+    const { password } = z.object({ password: factorPassword }).parse(req.body);
+    res.json(await prepareAccountTotp(req.user.id, password));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/totp/enable', authenticate, factorLimiter, async (req, res, next) => {
+  try {
+    const { setupToken, code } = z.object({ setupToken: signedFactorToken, code: z.string().regex(/^\d{6}$/) }).parse(req.body);
+    const replaceSession = (tx, user, factorVersion) => authService.updateFactorSession(tx, user, req.sessionId, factorVersion);
+    res.json(await enableAccountTotp(req.user.id, setupToken, code, replaceSession));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/totp/disable', authenticate, factorLimiter, async (req, res, next) => {
+  try {
+    const { password, code } = z.object({ password: factorPassword, code: factorCode }).parse(req.body);
+    const replaceSession = (tx, user, factorVersion) => authService.updateFactorSession(tx, user, req.sessionId, factorVersion);
+    res.json(await disableAccountTotp(req.user.id, password, code, replaceSession));
+  } catch (error) {
     next(error);
   }
 });

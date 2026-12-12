@@ -125,6 +125,7 @@ model User {
   
   // Relaciones
   refreshTokens        RefreshToken[]
+  accountTotp          AccountTotp?
   invoices             Invoice[]
   expenses             Expense[]
   purchaseOrders       PurchaseOrder[]
@@ -148,6 +149,21 @@ model User {
   @@index([email])
   @@index([companyId, branchId])
   @@map("users")
+}
+
+
+model AccountTotp {
+  userId          String    @id
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version         String    @default(uuid())
+  secret          String
+  lastStep        Int
+  recoveryDigests String[]
+  challengeDigest String?
+  attempts        Int       @default(0)
+  attemptsUntil   DateTime?
+
+  @@map("account_totp")
 }
 
 model RefreshToken {

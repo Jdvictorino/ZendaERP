@@ -192,6 +192,13 @@ export async function del(endpoint) {
 // API DE AUTENTICACIÓN
 // =============================================
 
+function rememberSignIn(data) {
+  setTokens(data.accessToken, data.refreshToken);
+  resetSessionActivity();
+  localStorage.setItem('user', JSON.stringify(data.user));
+  return data;
+}
+
 export const auth = {
   async login(email, password) {
     const response = await fetch(`${API_URL}/auth/login`, {
@@ -201,10 +208,31 @@ export const auth = {
     });
     
     const data = await handleResponse(response);
-    setTokens(data.accessToken, data.refreshToken);
-    resetSessionActivity();
-    localStorage.setItem('user', JSON.stringify(data.user));
-    return data;
+    return data.mfaRequired ? data : rememberSignIn(data);
+  },
+
+  async completeFactorLogin(challengeToken, code) {
+    const response = await fetch(`${API_URL}/auth/login/totp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ challengeToken, code })
+    });
+    return rememberSignIn(await handleResponse(response));
+  },
+
+  factorStatus: () => get('/auth/totp'),
+  prepareFactor: (password) => post('/auth/totp/setup', { password }),
+
+  async enableFactor(setupToken, code) {
+    const result = await post('/auth/totp/enable', { setupToken, code });
+    setTokens(result.accessToken, result.refreshToken);
+    return result;
+  },
+
+  async disableFactor(password, code) {
+    const result = await post('/auth/totp/disable', { password, code });
+    setTokens(result.accessToken, result.refreshToken);
+    return result;
   },
 
   async register(userData) {
@@ -218,10 +246,7 @@ export const auth = {
     });
     
     const data = await handleResponse(response);
-    setTokens(data.accessToken, data.refreshToken);
-    resetSessionActivity();
-    localStorage.setItem('user', JSON.stringify(data.user));
-    return data;
+    return data.mfaRequired ? data : rememberSignIn(data);
   },
 
   async logout() {

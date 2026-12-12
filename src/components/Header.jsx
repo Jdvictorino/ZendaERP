@@ -6,7 +6,7 @@ import { AlertCenter } from './AlertCenter.jsx';
 import './Header.css';
 
 // --- CAMBIO 1: Recibe 'onProfileUpdate' como prop ---
-const Header = ({ user, isMasterUser, companyProfile, onLogout, onProfileUpdate, currentUserProfile, onEmployeeProfileUpdate, onNavigate, onOpenModules, onEditCurrentUser }) => {
+const Header = ({ user, isMasterUser, companyProfile, onLogout, onProfileUpdate, currentUserProfile, onEmployeeProfileUpdate, onNavigate, onOpenModules, onEditCurrentUser, onOpenSecurity }) => {
 
     return (
         <>
@@ -105,6 +105,13 @@ const Header = ({ user, isMasterUser, companyProfile, onLogout, onProfileUpdate,
                           onNavigate={onNavigate}
                         />
                         
+                        {onOpenSecurity && (
+                            <button type="button" onClick={onOpenSecurity}
+                                className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-ink-soft hover:bg-surface-muted"
+                                aria-label="Seguridad de la cuenta" title="Seguridad de la cuenta">
+                                <ShieldCheck size={18} aria-hidden="true" />
+                            </button>
+                        )}
                         {/* Botón cerrar sesión */}
                         <button 
                             onClick={onLogout} 
