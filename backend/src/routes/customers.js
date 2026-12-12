@@ -1,4 +1,5 @@
 import { auditedChange } from '../services/companyChange.js';
+import { customFieldValuesSchema, customRecordPatch } from '../services/customFields.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import prisma from '../db.js';
@@ -15,6 +16,7 @@ router.use(authenticate);
 
 // Schema flexible que acepta los campos del frontend y los transforma
 const customerSchema = z.object({
+  customFields: customFieldValuesSchema,
   name: z.string().min(1, 'Nombre requerido'),
   customerCode: z.string().optional(),
   rnc: z.string().optional(),
@@ -41,11 +43,11 @@ function transformCustomerData(data) {
   const dbData = {
     name: data.name,
     customerCode: data.customerCode,
-    email: data.email || null,
-    phone: data.phone || null,
-    category: data.category || null,
-    creditLimit: data.creditLimit || 0,
-    status: data.status || 'active',
+    ...(data.email !== undefined && { email: data.email || null }),
+    ...(data.phone !== undefined && { phone: data.phone || null }),
+    ...(data.category !== undefined && { category: data.category || null }),
+    creditLimit: data.creditLimit,
+    status: data.status,
     ...(data.remindersOff !== undefined && { remindersOff: data.remindersOff }),
   };
 
@@ -176,9 +178,10 @@ router.post('/', authorize(...rolesFor('customers')), async (req, res, next) => 
       data.customerCode = `CLI-${Date.now()}`;
     }
     
-    const customer = await auditedChange(prisma, req, (tx) => tx.customer.create({
-      data: { ...data, companyId: req.companyId }
-    }));
+    const customer = await auditedChange(prisma, req, async tx => {
+      const custom = await customRecordPatch(tx, { companyId: req.companyId, entity: 'customers', changes: parsed.customFields });
+      return tx.customer.create({ data: { ...data, ...custom, companyId: req.companyId } });
+    });
 
     // Crear alerta para admin/manager sobre nuevo cliente
     try {
@@ -231,10 +234,10 @@ router.put('/:id', authorize(...rolesFor('customers')), async (req, res, next) =
 
     await applyPaymentTerm(data, parsed, req.companyId);
 
-    const customer = await auditedChange(prisma, req, (tx) => tx.customer.update({
-      where: { id: req.params.id },
-      data
-    }));
+    const customer = await auditedChange(prisma, req, async tx => {
+      const custom = await customRecordPatch(tx, { companyId: req.companyId, entity: 'customers', id: existing.id, changes: parsed.customFields });
+      return tx.customer.update({ where: { id: existing.id }, data: { ...data, ...custom } });
+    });
 
     res.json(customer);
   } catch (error) {

@@ -1,4 +1,5 @@
 import { auditedChange } from '../services/companyChange.js';
+import { customFieldValuesSchema, customRecordPatch } from '../services/customFields.js';
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -166,6 +167,7 @@ const assertWholeQuantities = (allowFractions, data) => {
 
 // Schema base de validación (flexible para aceptar datos del frontend)
 const productSchemaBase = z.object({
+  customFields: customFieldValuesSchema,
   name: z.string().min(1, 'Nombre requerido'),
   description: z.preprocess(emptyToNull, z.string().optional().nullable()),
   code: z.preprocess(emptyToNull, z.string().optional().nullable()),
@@ -412,7 +414,7 @@ router.get('/:id', async (req, res, next) => {
  */
 router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
-    let { packagings, categoryPrices, components, initialLot, ...data } = productSchema.parse(req.body);
+    let { packagings, categoryPrices, components, initialLot, customFields, ...data } = productSchema.parse(req.body);
     await assertSameCompany(prisma, req.companyId, data);
     const svcError = serviceError(null, data, packagings);
     if (svcError) throw bad(svcError);
@@ -425,9 +427,11 @@ router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
     assertWholeQuantities(data.allowFractions, data);
     const product = await auditedChange(prisma, req, async (tx) => {
       // Los disparadores no dejan escribir existencia directo: se crea en 0 y la inicial entra al almacén de trabajo
+      const custom = await customRecordPatch(tx, { companyId: req.companyId, entity: 'products', changes: customFields });
       const created = await tx.product.create({
         data: {
           ...data,
+          ...custom,
           stock: 0,
           companyId: req.companyId
         }
@@ -471,7 +475,7 @@ router.post('/', authorize(...rolesFor('products')), async (req, res, next) => {
  */
 router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) => {
   try {
-    let { packagings, categoryPrices, components, initialLot: _ignored, ...data } = updateProductSchema.parse(req.body);
+    let { packagings, categoryPrices, components, initialLot: _ignored, customFields, ...data } = updateProductSchema.parse(req.body);
     if (data.stock !== undefined && isLimited(req.user)) throw bad(STOCK_VIA_ADJUST);
     await assertSameCompany(prisma, req.companyId, data);
     // Verificar que existe y pertenece a la empresa
@@ -528,7 +532,8 @@ router.put('/:id', authorize(...rolesFor('products')), async (req, res, next) =>
       }
 
       const { stock: _moved, ...columns } = data; // la existencia ya se movió por almacén
-      await tx.product.update({ where: { id: req.params.id }, data: columns });
+      const custom = await customRecordPatch(tx, { companyId: req.companyId, entity: 'products', id: existing.id, changes: customFields });
+      await tx.product.update({ where: { id: req.params.id }, data: { ...columns, ...custom } });
       if (saveRecipe) await saveKit(tx, { companyId: req.companyId, kitId: existing.id, components, existing, data, packagings });
       // Sin `packagings` en el cuerpo no se tocan los empaques existentes
       if (packagings) await savePackagings(tx, { companyId: req.companyId, productId: existing.id, packagings, productBarcode: data.barcode, allowFractions: data.allowFractions ?? existing.allowFractions });

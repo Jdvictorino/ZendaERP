@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { CUSTOM_FIELD_ENTITIES, customFieldDefinitions, lockCustomFields } from '../services/customFields.js';
 import express from 'express';
 import { PrismaClient } from '@prisma/client';
 import { rolesFor } from '../permissions.js';
@@ -58,6 +61,7 @@ const withSettingsLock = (req, fn) => auditedChange(prisma, req, async (tx) => {
 
 // Campos guardados en settings JSON con sus valores por defecto: GET y PUT responden igual
 export const settingsFields = (settings) => ({
+  customFieldDefinitions: customFieldDefinitions(settings),
   emailTemplates: documentEmailOverrides(settings),
   allowCustomization: settings.allowCustomization ?? true,
   customerCategories: settings.customerCategories || DEFAULT_CUSTOMER_CATEGORIES,
@@ -329,6 +333,62 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
 // Secuencias NCF con el contador real: B01/B02 cuentan en sus columnas (las usa la facturación)
 const liveSequences = (company) => (Array.isArray(company.settings?.ncfSequences) ? company.settings.ncfSequences : [])
   .map((s) => (['B01', 'B02'].includes(s.code) ? { ...s, next: company[`ncf${s.code}SequenceNext`] ?? s.next } : s));
+
+const customFieldSchema = z.object({
+  id: z.string().uuid().optional(),
+  label: z.string().trim().min(1, 'Escribe un nombre para el campo.').max(60),
+  type: z.enum(['text', 'number', 'date', 'boolean', 'select']),
+  active: z.boolean(),
+  options: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
+}).superRefine((field, ctx) => {
+  if (field.type === 'select' && (!field.options.length ||
+      new Set(field.options.map(option => option.normalize('NFC').toLocaleLowerCase('es-DO'))).size !== field.options.length)) {
+    ctx.addIssue({ code: 'custom', path: ['options'], message: 'Escribe al menos una opción y evita duplicados.' });
+  }
+});
+
+router.put('/custom-fields/:entity', authorize('admin'), denyLimited, async (req, res, next) => {
+  try {
+    const { entity } = req.params;
+    if (!Object.hasOwn(CUSTOM_FIELD_ENTITIES, entity)) return res.status(404).json({ error: 'Formulario no encontrado.' });
+    const field = customFieldSchema.parse(req.body);
+    const result = await withSettingsLock(req, async tx => {
+      await lockCustomFields(tx, req.companyId, true);
+      const company = await tx.company.findUnique({ where: { id: req.companyId }, select: { settings: true } });
+      const settings = company?.settings || {};
+      const definitions = customFieldDefinitions(settings);
+      const fields = definitions[entity];
+      const previous = fields.find(item => item.id === field.id);
+      if (field.id && !previous) throw httpError(404, 'Campo personalizado no encontrado.');
+      if (previous && previous.type !== field.type) throw httpError(409, 'El tipo de un campo existente se conserva.');
+      const label = field.label.normalize('NFC');
+      if (fields.some(item => item.id !== field.id && item.label.toLocaleLowerCase('es-DO') === label.toLocaleLowerCase('es-DO'))) {
+        throw httpError(409, 'Ya existe un campo con ese nombre en este formulario.');
+      }
+      const saved = {
+        id: previous?.id || randomUUID(), label, type: field.type, active: field.active,
+        options: field.type === 'select' ? field.options : [],
+      };
+      if (previous && saved.label === previous.label && saved.active === previous.active &&
+          JSON.stringify(saved.options) === JSON.stringify(previous.options)) return definitions;
+      definitions[entity] = previous ? fields.map(item => item.id === field.id ? saved : item) : [...fields, saved];
+      await tx.company.update({ where: { id: req.companyId }, data: { settings: { ...settings, customFieldDefinitions: definitions } } });
+      await tx.companyChange.create({
+        data: {
+          companyId: req.companyId, entity: 'settings', recordId: saved.id,
+          recordName: `Campo personalizado · ${CUSTOM_FIELD_ENTITIES[entity]} · ${saved.label}`,
+          action: previous ? 'update' : 'create', actorId: req.user.id,
+          actorName: [req.user.firstName, req.user.lastName].filter(Boolean).join(' ') || null,
+          changes: { customFieldChanged: true },
+        }
+      });
+      return definitions;
+    });
+    res.json({ customFieldDefinitions: result });
+  } catch (error) {
+    next(error);
+  }
+});
 
 router.get('/email-templates', authorize('admin', 'manager', ...rolesFor('invoices', 'finance-accounts-receivable')), async (req, res, next) => {
   try {

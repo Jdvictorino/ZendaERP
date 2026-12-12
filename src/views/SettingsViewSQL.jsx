@@ -8,6 +8,7 @@ import {
 import PreferencesTab from '../components/settings/PreferencesTab.jsx';
 import ThemesTab from '../components/settings/ThemesTab.jsx';
 import ChangeHistoryTab from '../components/settings/ChangeHistoryTab.jsx';
+import CustomFieldsTab from '../components/settings/CustomFieldsTab.jsx';
 import RegistersTab from '../components/settings/RegistersTab.jsx';
 import PrinterTab from '../components/settings/PrinterTab.jsx';
 import OrderModeTab from '../components/settings/OrderModeTab.jsx';
@@ -33,7 +34,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
     const alertCount = ncfAlerts(profile.ncfSequences || []).length;
 
     const groups = [
-        { title: 'General', tabs: [{ id: 'preferencias', label: 'Preferencias', icon: Sliders }, { id: 'temas', label: 'Temas del sistema', icon: Palette }] },
+        { title: 'General', tabs: [{ id: 'preferencias', label: 'Preferencias', icon: Sliders }, { id: 'temas', label: 'Temas del sistema', icon: Palette }, { id: 'campos-personalizados', label: 'Campos personalizados', icon: FileText }] },
         { title: 'Ventas y caja', tabs: [
             { id: 'caja', label: 'Cajas y terminales', icon: Monitor },
             { id: 'impresora', label: 'Impresora de tickets', icon: Printer },
@@ -127,6 +128,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
 
                     {activeTab === 'preferencias' && <PreferencesTab {...tabProps} />}
                     {activeTab === 'temas' && <ThemesTab />}
+                    {activeTab === 'campos-personalizados' && <CustomFieldsTab {...tabProps} />}
                     {activeTab === 'caja' && <RegistersTab {...tabProps} />}
                     {activeTab === 'impresora' && <PrinterTab {...tabProps} />}
                     {activeTab === 'pedidos' && <OrderModeTab {...tabProps} />}

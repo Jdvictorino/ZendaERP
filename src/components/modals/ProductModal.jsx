@@ -1,3 +1,4 @@
+import CustomRecordFields, { useCustomRecordFields } from '../common/CustomRecordFields.jsx';
 import { FormPageHeader } from '../ui/PageBanner.jsx';
 import React, { useState, useEffect } from 'react';
 import { Loader2, Check, X, Settings, Trash2 } from 'lucide-react';
@@ -40,7 +41,8 @@ const ManageCategoriesModal = ({ onClose, categories, handleDeleteCategory, isMa
 
 const ITBIS_RATES = [18, 16, 0];
 
-const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMasterUser, onCategoryAdded, onSupplierAdded, currency = 'DOP', fullPage = false, customerCategories, products = [] }) => {
+const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMasterUser, onCategoryAdded, onSupplierAdded, currency = 'DOP', fullPage = false, customerCategories, products = [], customFieldDefinitions }) => {
+    const custom = useCustomRecordFields(customFieldDefinitions?.products, product);
     const [formData, setFormData] = useState({ 
         name: '', salePrice: 0, purchasePrice: 0, stock: 0, stockThreshold: 5,
         code: '', imageUrl: '', supplierId: '', supplierName: '',
@@ -137,6 +139,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
         setIsLoading(true);
         try {
             const { id, ...dataToSave } = formData;
+            Object.assign(dataToSave, custom.payload());
             dataToSave.taxRate = Number(dataToSave.taxRate);
             if (product?.id && !ITBIS_RATES.includes(dataToSave.taxRate) && dataToSave.taxRate === productRate(product)) delete dataToSave.taxRate;
             const byId = Object.fromEntries(products.map((p) => [p.id, p]));
@@ -413,6 +416,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                             <input type="file" id="imageUrl" name="imageUrl" onChange={handleImageChange} className="input-base" accept="image/*" />
                             {formData.imageUrl && <img src={formData.imageUrl} alt="Preview" className="mt-4 w-24 h-24 object-cover rounded-md"/>}
                         </div>
+                        <CustomRecordFields model={custom} />
                         <div className="flex flex-col sm:flex-row gap-2 sm:justify-end pt-4">
                             <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
                             <Button type="submit" disabled={isLoading} className="w-28">
@@ -438,7 +442,7 @@ const ProductModal = ({ product, onClose, onSave, suppliers, categories, isMaste
                 message={`¿Estás seguro de que quieres eliminar la categoría "${confirmDeleteCategory?.name}"? Esta acción es permanente.`}
             />
 
-            {showAddSupplier && <SupplierModal onSave={handleNewSupplierSave} isQuickAdd={true} onClose={() => setShowAddSupplier(false)} supplier={{}} />}
+            {showAddSupplier && <SupplierModal customFieldDefinitions={customFieldDefinitions} onSave={handleNewSupplierSave} isQuickAdd={true} onClose={() => setShowAddSupplier(false)} supplier={{}} />}
         </>
     );
 };

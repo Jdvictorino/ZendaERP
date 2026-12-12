@@ -198,6 +198,7 @@ const SuppliersViewSQL = ({ companyProfile }) => {
             <div className="space-y-6">
                 <SupplierModal
                     supplier={editingSupplier}
+                    customFieldDefinitions={companyProfile?.customFieldDefinitions}
                     onClose={() => { setEditingSupplier(null); refetch(); }}
                     onSave={handleSave}
                     fullPage

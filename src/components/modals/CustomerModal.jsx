@@ -1,3 +1,4 @@
+import CustomRecordFields, { useCustomRecordFields } from '../common/CustomRecordFields.jsx';
 import { FormPageHeader } from '../ui/PageBanner.jsx';
 import React, { useState, useEffect, useMemo } from 'react';
 import ProfilePicture from '../common/ProfilePicture.jsx';
@@ -24,6 +25,7 @@ function validateCedula(ced) {
 }
 
 const CustomerModal = ({ customer, onClose, onSave, companyProfile, fullPage = false }) => {
+        const custom = useCustomRecordFields(companyProfile?.customFieldDefinitions?.customers, customer);
         const terms = useMemo(() => paymentTermsOf(companyProfile), [companyProfile]);
         const [formData, setFormData] = useState({ 
                 name: '', email: '', phone: '', taxpayerType: 'consumidor_final', exemptionNumber: '', exemptionExpiresAt: '', identificationNumber: '',
@@ -100,6 +102,7 @@ const CustomerModal = ({ customer, onClose, onSave, companyProfile, fullPage = f
             if (!validateForm()) { toast.error('Revisa los campos marcados.'); return; }
             const payload = {
                 ...formData,
+                ...custom.payload(),
                 exemptionNumber: exemptible ? formData.exemptionNumber.trim() : '',
                 exemptionExpiresAt: exemptible ? formData.exemptionExpiresAt : '',
                 defaultDiscount: Number(formData.defaultDiscount || 0),
@@ -251,6 +254,7 @@ const CustomerModal = ({ customer, onClose, onSave, companyProfile, fullPage = f
                             </fieldset>
                         </div>
                     </div>
+                    <CustomRecordFields model={custom} />
                     <div className="flex justify-end gap-2 mt-2">
                         <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
                         <Button type="submit">Guardar Cliente</Button>

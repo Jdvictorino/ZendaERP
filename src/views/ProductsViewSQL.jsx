@@ -277,6 +277,7 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser, currentRole }) => {
             <div>
                 <ProductModal
                     product={editingProduct}
+                    customFieldDefinitions={companyProfile?.customFieldDefinitions}
                     products={products || []}
                     suppliers={suppliers || []}
                     categories={categories || []}

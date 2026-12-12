@@ -279,6 +279,8 @@ model Supplier {
   purchaseOrders PurchaseOrder[]
 
   @@index([companyId])
+  customFields Json @default("{}")
+
   @@map("suppliers")
 }
 
@@ -311,6 +313,8 @@ model Customer {
   collectionReminders CollectionReminder[]
 
   @@index([companyId])
+  customFields Json @default("{}")
+
   @@map("customers")
 }
 
@@ -370,6 +374,8 @@ model Product {
   @@index([companyId])
   @@index([barcode])
   @@index([sku])
+  customFields Json @default("{}")
+
   @@map("products")
 }
 
