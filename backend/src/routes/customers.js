@@ -1,3 +1,4 @@
+import { auditedChange } from '../services/companyChange.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import prisma from '../db.js';
@@ -175,9 +176,9 @@ router.post('/', authorize(...rolesFor('customers')), async (req, res, next) => 
       data.customerCode = `CLI-${Date.now()}`;
     }
     
-    const customer = await prisma.customer.create({
+    const customer = await auditedChange(prisma, req, (tx) => tx.customer.create({
       data: { ...data, companyId: req.companyId }
-    });
+    }));
 
     // Crear alerta para admin/manager sobre nuevo cliente
     try {
@@ -230,10 +231,10 @@ router.put('/:id', authorize(...rolesFor('customers')), async (req, res, next) =
 
     await applyPaymentTerm(data, parsed, req.companyId);
 
-    const customer = await prisma.customer.update({
+    const customer = await auditedChange(prisma, req, (tx) => tx.customer.update({
       where: { id: req.params.id },
       data
-    });
+    }));
 
     res.json(customer);
   } catch (error) {
@@ -254,7 +255,7 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res, next) => {
       return res.status(404).json({ error: 'Cliente no encontrado' });
     }
 
-    await prisma.customer.delete({ where: { id: req.params.id } });
+    await auditedChange(prisma, req, (tx) => tx.customer.delete({ where: { id: req.params.id } }));
     res.json({ message: 'Cliente eliminado' });
   } catch (error) {
     next(error);
@@ -268,10 +269,10 @@ router.patch('/:id/status', authorize('admin', 'manager'), async (req, res, next
   try {
     const { status } = req.body;
     
-    const customer = await prisma.customer.update({
+    const customer = await auditedChange(prisma, req, (tx) => tx.customer.update({
       where: { id: req.params.id },
       data: { status }
-    });
+    }));
 
     res.json(customer);
   } catch (error) {

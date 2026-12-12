@@ -2,6 +2,7 @@ import { formatEmployeeId } from './employeeNumber.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { liveSessionWhere } from './sessionActivity.js';
 import { beginTotpLogin, finishTotpLogin } from './accountTotp.js';
+import { auditedChange, setChangeActor } from './companyChange.js';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import prisma from '../db.js';
@@ -324,6 +325,7 @@ export const authService = {
     const hashedPassword = await hashPassword(newPassword);
     
     await prisma.$transaction(async (tx) => {
+      await setChangeActor(tx, user);
       const updated = await tx.user.updateMany({
         where: { id: userId, passwordHash: user.passwordHash },
         data: { passwordHash: hashedPassword }
@@ -364,7 +366,7 @@ export const authService = {
   /**
    * Actualizar perfil del usuario
    */
-  async updateProfile(userId, data) {
+  async updateProfile(req, data) {
     const allowedFields = ['firstName', 'lastName', 'phone', 'photoUrl'];
     const updateData = {};
     
@@ -374,11 +376,11 @@ export const authService = {
       }
     }
 
-    const user = await prisma.user.update({
-      where: { id: userId },
+    const user = await auditedChange(prisma, req, (tx) => tx.user.update({
+      where: { id: req.user.id },
       data: updateData,
       include: { company: true }
-    });
+    }));
 
     return {
       user: this.sanitizeUser(user),

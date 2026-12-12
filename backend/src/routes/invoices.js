@@ -1,3 +1,4 @@
+import { auditedChange } from '../services/companyChange.js';
 import { assertSameCompany } from '../services/ownership.js';
 import { activeRegisterWhere } from '../services/cashRegisters.js';
 import { appendPayments } from '../services/payments.js';
@@ -352,7 +353,7 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
     if (needsApproval && (await requireApproval(req, res, 'price_override')) === false) return;
 
     // Crear factura con items en transacción
-    const invoice = await prisma.$transaction(async (tx) => {
+    const invoice = await auditedChange(prisma, req, async (tx) => {
       // Bloqueo por empresa hasta el fin de la transacción: dos pedidos a la vez no reciben el mismo número
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${req.companyId}))::text`;
       const lastInvoice = await tx.invoice.findFirst({
@@ -501,10 +502,10 @@ router.patch('/:id/status', authorize(...rolesFor('orders', 'invoices')), async 
       return res.status(400).json({ error: 'Para anular usa la opción Anular: así se devuelve el inventario.' });
     }
 
-    const invoice = await prisma.invoice.update({
+    const invoice = await auditedChange(prisma, req, (tx) => tx.invoice.update({
       where: { id: existing.id },
       data: { status }
-    });
+    }));
 
     res.json(invoice);
   } catch (error) {
@@ -629,16 +630,20 @@ router.put('/:id', authorize(...rolesFor('orders', 'invoices')), async (req, res
     // De las líneas solo se editan las notas de personalización: cantidades y precios no cambian tras crear el pedido
     // (moverían el stock y el ITBIS ya calculados)
     const ownItems = new Set(invoice.items.map((i) => i.id));
-    const noteUpdates = Array.isArray(body.items)
-      ? body.items.filter((i) => i?.id && ownItems.has(i.id)).map((i) => prisma.invoiceItem.update({ where: { id: i.id }, data: { customizationNotes: i.customizationNotes || null } }))
-      : [];
+    const updated = await auditedChange(prisma, req, async (tx) => {
+      if (Array.isArray(body.items)) {
+        for (const item of body.items) {
+          if (!item?.id || !ownItems.has(item.id)) continue;
+          await tx.invoiceItem.update({ where: { id: item.id }, data: { customizationNotes: item.customizationNotes || null } });
+        }
+      }
+      return tx.invoice.update({
+        where: { id: invoice.id }, data: updateData,
+        include: { branch: BRANCH_SELECT, items: { include: { product: { select: { id: true, name: true, code: true, sku: true, unit: true, allowFractions: true } } } } }
+      });
+    });
 
-    const results = await prisma.$transaction([
-      ...noteUpdates,
-      prisma.invoice.update({ where: { id: invoice.id }, data: updateData, include: { branch: BRANCH_SELECT, items: { include: { product: { select: { id: true, name: true, code: true, sku: true, unit: true, allowFractions: true } } } } } })
-    ]);
-
-    res.json(results[results.length - 1]);
+    res.json(updated);
   } catch (error) {
     next(error);
   }
@@ -665,7 +670,7 @@ router.post('/:id/early-payment', authorize(...rolesFor('orders', 'invoices')), 
 
     const company = await prisma.company.findUnique({ where: { id: req.companyId } });
     const { voucher, reserved } = await reserveNoteVoucher(invoice, company);
-    const { note, updated } = await prisma.$transaction(async (tx) => {
+    const { note, updated } = await auditedChange(prisma, req, async (tx) => {
       // Bloqueo optimista: con dos cobros a la vez solo uno pasa. shortcut: el perdedor deja gastado su e-NCF reservado (igual que /credit-note si falla su transacción)
       const { count } = await tx.invoice.updateMany({
         where: { id: invoice.id, companyId: req.companyId, amountPaid: 0, creditedAmount: invoice.creditedAmount, status: { notIn: VOID_STATUSES } },
@@ -718,7 +723,7 @@ router.post('/:id/bill', authorize(...rolesFor('orders')), async (req, res, next
 
     // Orden craft: el plazo cuenta desde que se factura, no desde el pedido
     const rebill = planBillingTerms(invoice, paymentTermsOf((await prisma.company.findUnique({ where: { id: req.companyId }, select: { settings: true } }))?.settings), todayRD());
-    if (rebill) await prisma.invoice.update({ where: { id: invoice.id }, data: rebill });
+    if (rebill) await auditedChange(prisma, req, (tx) => tx.invoice.update({ where: { id: invoice.id }, data: rebill }));
 
     // ── e-CF: Tipos electrónicos (E31, E32, E33, E34, etc.) ──
     if (ncfType && ncfType.startsWith('E')) {
@@ -760,7 +765,7 @@ router.post('/:id/bill', authorize(...rolesFor('orders')), async (req, res, next
     if (ncfType && !['B01', 'B02', 'B14', 'B15', 'NoFiscal'].includes(ncfType)) {
       return res.status(400).json({ error: 'Tipo de comprobante no válido.' });
     }
-    const updatedInvoice = await prisma.$transaction(async (tx) => {
+    const updatedInvoice = await auditedChange(prisma, req, async (tx) => {
       // Se reserva la factura primero: dos clics o dos cajas a la vez no la facturan (ni gastan NCF) dos veces
       const claimed = await tx.invoice.updateMany({
         where: { id: invoice.id, companyId: req.companyId, isBilled: false },
@@ -801,7 +806,7 @@ router.post('/:id/cancel', authorize('admin', 'manager'), async (req, res, next)
       return res.status(400).json({ error: 'Esta factura tiene notas de crédito; emite una nota por el resto en vez de anularla.' });
     }
 
-    await prisma.$transaction(async (tx) => {
+    await auditedChange(prisma, req, async (tx) => {
       // Solo la primera anulación devuelve el inventario (dos clics no lo duplican)
       const { count } = await tx.invoice.updateMany({
         where: { id: invoice.id, companyId: req.companyId, status: { notIn: VOID_STATUSES } },
@@ -871,7 +876,7 @@ router.post('/:id/credit-note', authorize('admin', 'manager'), async (req, res, 
     const company = await prisma.company.findUnique({ where: { id: req.companyId } });
     const { voucher, reserved } = await reserveNoteVoucher(invoice, company);
 
-    const creditNote = await prisma.$transaction((tx) => createCreditNote(tx, { companyId: req.companyId, userId: req.user.id, invoice, voucher, reserved, value, reason, lines, full }));
+    const creditNote = await auditedChange(prisma, req, (tx) => createCreditNote(tx, { companyId: req.companyId, userId: req.user.id, invoice, voucher, reserved, value, reason, lines, full }));
 
     const ecfResult = await sendCreditNoteEcf(reserved, { note: creditNote, invoice, lines, full });
     res.status(201).json({ ...creditNote, ecfResult });
@@ -906,7 +911,7 @@ router.post('/:id/debit-note', authorize('admin', 'manager'), async (req, res, n
     const voucher = noteVoucher(invoice, company, 'B03');
     const reserved = voucher === 'ecf' ? await reserveEncf(company, 'E33') : null;
 
-    const debitNote = await prisma.$transaction(async (tx) => {
+    const debitNote = await auditedChange(prisma, req, async (tx) => {
       const ncfNumber = voucher === 'paper' ? (await takeNcf(tx, req.companyId, 'B03')).number : reserved?.eNcf ?? null;
       const note = await tx.debitNote.create({
         data: { companyId: req.companyId, invoiceId: invoice.id, amount: value, reason, ncfNumber }
@@ -957,7 +962,7 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res, next) => {
       return res.status(400).json({ error: 'Solo se pueden eliminar pedidos en estado Pendiente o Anulado' });
     }
 
-    await prisma.$transaction(async (tx) => {
+    await auditedChange(prisma, req, async (tx) => {
       await restoreStock(tx, { ...invoice, items: stockToRestoreOnDelete(invoice) }, req.user.id, `Factura eliminada - ${invoice.orderNumber}`, 'invoice_delete');
       await tx.creditNote.deleteMany({ where: { invoiceId: invoice.id } });
       await tx.debitNote.deleteMany({ where: { invoiceId: invoice.id } });

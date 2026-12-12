@@ -89,7 +89,27 @@ model Company {
   warehouses        Warehouse[]
   stockTransfers    StockTransfer[]
 
+  changeHistory CompanyChange[]
+
   @@map("companies")
+}
+
+model CompanyChange {
+  id         String   @id @default(dbgenerated("gen_random_uuid()::text"))
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  entity     String
+  recordId   String
+  recordName String?
+  action     String
+  actorId    String?
+  actorName  String?
+  changes    Json
+  createdAt  DateTime @default(now())
+
+  @@index([companyId, createdAt, id], map: "company_change_history_time_idx")
+  @@index([companyId, entity, createdAt, id], map: "company_change_history_entity_time_idx")
+  @@map("company_change_history")
 }
 
 model User {

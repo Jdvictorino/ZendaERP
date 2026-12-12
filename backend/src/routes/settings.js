@@ -8,6 +8,7 @@ import { paymentTermsOf, validatePaymentTerms, missingTermId } from '../services
 import { remindersOf, remindersUpdate } from '../services/collectionReminders.js';
 import { DEFAULT_CUSTOMER_CATEGORIES, planCategoryChanges } from '../services/categoryPrices.js';
 import { denyLimited } from '../services/branchScope.js';
+import { auditedChange } from '../services/companyChange.js';
 import { orderModeError } from '../services/orderModes.js';
 import { expiryWarningDays, validWarningDays } from '../services/lots.js';
 
@@ -47,7 +48,9 @@ router.use(authenticate);
 // GET /settings - Obtener configuraciones del usuario/empresa
 // Toda escritura de settings toma el mismo bloqueo por empresa que la emisión de NCF (takeNcf en invoices.js)
 // y relee la empresa dentro de él: un guardado de Configuración nunca pisa el contador de una secuencia.
-const withSettingsLock = (companyId, fn) => prisma.$transaction(async (tx) => {
+const withSettingsLock = (req, fn) => auditedChange(prisma, req, async (tx) => {
+  const companyId = req.companyId;
+  await tx.$queryRaw`SELECT set_config('zenda.change_source', 'settings', true)`;
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`ncf:${companyId}`}))::text`;
   return fn(tx);
 });
@@ -200,7 +203,7 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       if (ok !== regBranches.length) return res.status(400).json({ error: 'Una caja tiene una sucursal no válida' });
     }
 
-    const locked = await withSettingsLock(user.companyId, async (tx) => {
+    const locked = await withSettingsLock(req, async (tx) => {
     // Obtener settings y notifications actuales para merge
     const currentCompany = await tx.company.findUnique({
       where: { id: user.companyId },
@@ -328,7 +331,7 @@ const liveSequences = (company) => (Array.isArray(company.settings?.ncfSequences
 // PUT /settings/collection-reminders - Recordatorios de cobro: completa lo recibido con lo ya guardado
 router.put('/collection-reminders', authorize('admin', 'manager'), denyLimited, async (req, res) => {
   try {
-    const result = await withSettingsLock(req.companyId, async (tx) => {
+    const result = await withSettingsLock(req, async (tx) => {
       const company = await tx.company.findUnique({ where: { id: req.companyId }, select: { settings: true } });
       const current = company?.settings || {};
       const { error, value } = remindersUpdate(current, req.body?.collectionReminders);
@@ -350,7 +353,7 @@ router.put('/ncf', authorize(...rolesFor('finance-fiscal-management')), denyLimi
     if (!Array.isArray(req.body)) {
       return res.status(400).json({ error: 'Envía la lista de secuencias NCF.' });
     }
-    const updated = await withSettingsLock(req.companyId, async (tx) => {
+    const updated = await withSettingsLock(req, async (tx) => {
     const company = await tx.company.findUnique({ where: { id: req.companyId } });
     const current = Object.fromEntries(liveSequences(company).map((s) => [s.code, Number(s.next) || 1]));
 

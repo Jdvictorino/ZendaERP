@@ -224,7 +224,7 @@ router.get('/me', authenticate, async (req, res, next) => {
  */
 router.patch('/me', authenticate, async (req, res, next) => {
   try {
-    const result = await authService.updateProfile(req.user.id, req.body);
+    const result = await authService.updateProfile(req, req.body);
     res.json(result);
   } catch (error) {
     next(error);

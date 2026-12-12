@@ -52,6 +52,7 @@ describe('Configuración: estructura', () => {
             'Clientes y cobro', 'Categorías y precios', 'Condiciones de pago', 'Recordatorios de cobro',
             'Fiscal', 'Talonarios NCF', 'Configuración e-CF', 'Retenciones',
             'Inventario', 'Sucursales y almacenes',
+            'Seguridad', 'Historial de cambios',
             'Integraciones', 'Correo (SMTP)',
         ]);
         expect(within(nav).getByRole('button', { name: 'Preferencias' })).toHaveAttribute('aria-current', 'page');

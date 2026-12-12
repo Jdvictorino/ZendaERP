@@ -1,3 +1,4 @@
+import { auditedChange } from '../services/companyChange.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import prisma from '../db.js';
@@ -101,9 +102,9 @@ router.post('/', authorize(...rolesFor('suppliers')), async (req, res, next) => 
       data.identificationNumber = id.value;
     }
     
-    const supplier = await prisma.supplier.create({
+    const supplier = await auditedChange(prisma, req, (tx) => tx.supplier.create({
       data: { ...data, companyId: req.companyId }
-    });
+    }));
 
     // Crear alerta para admin/manager sobre nuevo proveedor
     try {
@@ -151,10 +152,10 @@ router.put('/:id', authorize(...rolesFor('suppliers')), async (req, res, next) =
       data.identificationNumber = id.value;
     }
 
-    const supplier = await prisma.supplier.update({
+    const supplier = await auditedChange(prisma, req, (tx) => tx.supplier.update({
       where: { id: req.params.id },
       data
-    });
+    }));
 
     res.json(supplier);
   } catch (error) {
@@ -175,7 +176,7 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res, next) => {
       return res.status(404).json({ error: 'Proveedor no encontrado' });
     }
 
-    await prisma.supplier.delete({ where: { id: req.params.id } });
+    await auditedChange(prisma, req, (tx) => tx.supplier.delete({ where: { id: req.params.id } }));
     res.json({ message: 'Proveedor eliminado' });
   } catch (error) {
     next(error);
@@ -189,10 +190,10 @@ router.patch('/:id/status', authorize('admin', 'manager'), async (req, res, next
   try {
     const { status } = req.body;
     
-    const supplier = await prisma.supplier.update({
+    const supplier = await auditedChange(prisma, req, (tx) => tx.supplier.update({
       where: { id: req.params.id },
       data: { status }
-    });
+    }));
 
     res.json(supplier);
   } catch (error) {

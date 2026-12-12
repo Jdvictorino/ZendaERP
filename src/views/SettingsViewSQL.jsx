@@ -3,10 +3,11 @@ import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useState } from 'react';
 import {
     Sliders, DollarSign, Printer, Package, Users,
-    Shield, Settings, Mail, Monitor, FileText, Bell, Palette
+    Shield, Settings, Mail, Monitor, FileText, Bell, Palette, History
 } from 'lucide-react';
 import PreferencesTab from '../components/settings/PreferencesTab.jsx';
 import ThemesTab from '../components/settings/ThemesTab.jsx';
+import ChangeHistoryTab from '../components/settings/ChangeHistoryTab.jsx';
 import RegistersTab from '../components/settings/RegistersTab.jsx';
 import PrinterTab from '../components/settings/PrinterTab.jsx';
 import OrderModeTab from '../components/settings/OrderModeTab.jsx';
@@ -21,9 +22,9 @@ import EcfConfigPanel from '../components/ecf/EcfConfigPanel.jsx';
 import useUnsavedGuard from '../hooks/useUnsavedGuard.js';
 
 // Pestañas con permisos propios (no dependen de ser administrador)
-const OWN_PERMISSIONS = ['ecf', 'almacenes', 'temas'];
+const OWN_PERMISSIONS = ['ecf', 'almacenes', 'temas', 'historial'];
 
-const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, canImportPrices = false, canManageWarehouses = false }) => {
+const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, canImportPrices = false, canManageWarehouses = false, canViewHistory = isMasterUser }) => {
     const [activeTab, setActiveTab] = useState('preferencias');
     const profile = companyProfile || {};
     const canEdit = !!isMasterUser;
@@ -47,6 +48,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
             { id: 'retenciones', label: 'Retenciones', icon: FileText },
         ] },
         ...(canManageWarehouses ? [{ title: 'Inventario', tabs: [{ id: 'almacenes', label: 'Sucursales y almacenes', icon: Package }] }] : []),
+        ...(canViewHistory ? [{ title: 'Seguridad', tabs: [{ id: 'historial', label: 'Historial de cambios', icon: History }] }] : []),
         { title: 'Integraciones', tabs: [{ id: 'correo', label: 'Correo (SMTP)', icon: Mail }] },
     ];
     const activeLabel = groups.flatMap((g) => g.tabs).find((t) => t.id === activeTab)?.label || '';
@@ -132,6 +134,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     {activeTab === 'ecf' && <div className="space-y-6"><EcfConfigPanel setDirty={setDirty} /></div>}
                     {activeTab === 'retenciones' && <WithholdingsTab {...legacyProps} />}
                     {activeTab === 'almacenes' && canManageWarehouses && <WarehousesTab />}
+                    {activeTab === 'historial' && canViewHistory && <ChangeHistoryTab />}
                     {activeTab === 'correo' && <EmailTab {...tabProps} />}
                 </div>
             </div>

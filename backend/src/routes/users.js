@@ -1,3 +1,4 @@
+import { auditedChange } from '../services/companyChange.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import prisma from '../db.js';
@@ -179,7 +180,7 @@ router.post('/', async (req, res, next) => {
       companyId: req.companyId
     };
 
-    const user = await prisma.$transaction(async (tx) => {
+    const user = await auditedChange(prisma, req, async (tx) => {
       const created = await tx.user.create({
         data: { ...createData, employeeId: await nextEmployeeId(tx, req.companyId) },
         select: {
@@ -275,7 +276,7 @@ router.put('/:id', async (req, res, next) => {
       updateData.passwordHash = await hashPassword(data.password);
     }
 
-    const user = await prisma.user.update({
+    const user = await auditedChange(prisma, req, (tx) => tx.user.update({
       where: { id: req.params.id },
       data: updateData,
       select: {
@@ -297,7 +298,7 @@ router.put('/:id', async (req, res, next) => {
         warehouseId: true,
         branchId: true
       }
-    });
+    }));
 
     // Mapear photoUrl -> photoURL para el frontend
     res.json({
@@ -333,7 +334,7 @@ router.delete('/:id', async (req, res, next) => {
       return res.status(400).json({ error: 'No puedes eliminarte a ti mismo' });
     }
 
-    await prisma.user.delete({ where: { id: req.params.id } });
+    await auditedChange(prisma, req, (tx) => tx.user.delete({ where: { id: req.params.id } }));
     res.json({ message: 'Usuario eliminado' });
   } catch (error) {
     next(error);
@@ -362,11 +363,11 @@ router.patch('/:id/status', async (req, res, next) => {
       return res.status(400).json({ error: 'Es el único administrador. Asigna otro administrador antes de desactivarlo.' });
     }
 
-    const updated = await prisma.user.update({
+    const updated = await auditedChange(prisma, req, (tx) => tx.user.update({
       where: { id: req.params.id },
       data: { status },
       select: { id: true, email: true, status: true }
-    });
+    }));
 
     res.json(updated);
   } catch (error) {
