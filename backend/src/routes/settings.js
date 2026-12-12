@@ -9,6 +9,7 @@ import { remindersOf, remindersUpdate } from '../services/collectionReminders.js
 import { DEFAULT_CUSTOMER_CATEGORIES, planCategoryChanges } from '../services/categoryPrices.js';
 import { denyLimited } from '../services/branchScope.js';
 import { auditedChange } from '../services/companyChange.js';
+import { DOCUMENT_EMAIL_TEMPLATES, documentEmailOverrides, documentTemplateError } from '../services/documentEmailTemplates.js';
 import { orderModeError } from '../services/orderModes.js';
 import { expiryWarningDays, validWarningDays } from '../services/lots.js';
 
@@ -57,6 +58,7 @@ const withSettingsLock = (req, fn) => auditedChange(prisma, req, async (tx) => {
 
 // Campos guardados en settings JSON con sus valores por defecto: GET y PUT responden igual
 export const settingsFields = (settings) => ({
+  emailTemplates: documentEmailOverrides(settings),
   allowCustomization: settings.allowCustomization ?? true,
   customerCategories: settings.customerCategories || DEFAULT_CUSTOMER_CATEGORIES,
   pricing: { categoryDiscounts: {}, maxDiscountPercent: 5, ...(settings.pricing || {}) },
@@ -327,6 +329,56 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
 // Secuencias NCF con el contador real: B01/B02 cuentan en sus columnas (las usa la facturación)
 const liveSequences = (company) => (Array.isArray(company.settings?.ncfSequences) ? company.settings.ncfSequences : [])
   .map((s) => (['B01', 'B02'].includes(s.code) ? { ...s, next: company[`ncf${s.code}SequenceNext`] ?? s.next } : s));
+
+router.get('/email-templates', authorize('admin', 'manager', ...rolesFor('invoices', 'finance-accounts-receivable')), async (req, res, next) => {
+  try {
+    const company = await prisma.company.findUnique({ where: { id: req.companyId }, select: { settings: true } });
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ emailTemplates: documentEmailOverrides(company?.settings) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/email-templates/:type', authorize('admin'), denyLimited, async (req, res, next) => {
+  try {
+    const { type } = req.params;
+    if (!Object.hasOwn(DOCUMENT_EMAIL_TEMPLATES, type)) return res.status(404).json({ error: 'Plantilla no encontrada.' });
+    const input = req.body?.template;
+    if (input !== null) {
+      const error = documentTemplateError(type, input);
+      if (error) return res.status(400).json({ error });
+    }
+    const emailTemplates = await withSettingsLock(req, async tx => {
+      const company = await tx.company.findUnique({ where: { id: req.companyId }, select: { settings: true } });
+      const settings = company?.settings || {};
+      const overrides = documentEmailOverrides(settings);
+      const previous = overrides[type];
+      if (input === null) {
+        if (!previous) return overrides;
+        delete overrides[type];
+      } else {
+        const template = { subject: input.subject.trim(), body: input.body.trim() };
+        if (previous?.subject === template.subject && previous?.body === template.body) return overrides;
+        overrides[type] = template;
+      }
+      await tx.company.update({ where: { id: req.companyId }, data: { settings: { ...settings, emailTemplates: overrides } } });
+      await tx.companyChange.create({
+        data: {
+          companyId: req.companyId, entity: 'settings', recordId: req.companyId,
+          recordName: `Plantilla de correo · ${DOCUMENT_EMAIL_TEMPLATES[type].name}`, action: 'update',
+          actorId: req.user.id,
+          actorName: [req.user.firstName, req.user.lastName].filter(Boolean).join(' ') || null,
+          changes: { emailTemplateChanged: { before: previous ? 'Personalizada' : 'Predeterminada', after: input === null ? 'Predeterminada' : 'Personalizada' } },
+        }
+      });
+      return overrides;
+    });
+    res.json({ emailTemplates });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // PUT /settings/collection-reminders - Recordatorios de cobro: completa lo recibido con lo ya guardado
 router.put('/collection-reminders', authorize('admin', 'manager'), denyLimited, async (req, res) => {

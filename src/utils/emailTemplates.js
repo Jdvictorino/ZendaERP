@@ -1,48 +1,97 @@
-export const defaultTemplates = [
-  {
-    id: 'invoice_client',
-    name: 'Factura al Cliente',
-    subject: 'Factura {{invoiceNumber}} de {{companyName}}',
-    body: `Hola {{customerName}},\n\nAdjunto la factura {{invoiceNumber}} emitida el {{invoiceIssueDate}} por {{invoiceTotal}}.\nVencimiento: {{invoiceDueDate}}.\nSaldo pendiente: {{outstandingAmount}}.\n\nResumen de artículos:\n{{itemsList}}\n{{itemsMoreNote}}\n\n{{attachmentReminder}}\n\nSaludos,\n{{companySignature}}`
-  },
-  {
-    id: 'order_confirmation',
-    name: 'Confirmación de Pedido',
-    subject: 'Confirmación de pedido {{invoiceNumber}} - {{companyName}}',
-    body: `Hola {{customerName}},\n\nGracias por confiar en {{companyName}}. Confirmamos la recepción del pedido {{invoiceNumber}} generado el {{orderDate}}.\nImporte total: {{invoiceTotal}}.\n\nDetalle de artículos:\n{{itemsList}}\n{{itemsMoreNote}}\n\nSi necesitas modificar el pedido, respóndenos a este correo.\n\nSaludos,\n{{companySignature}}`
-  },
-  {
-    id: 'account_statement',
-    name: 'Estado de Cuenta',
-    subject: 'Estado de cuenta actualizado - {{companyName}}',
-    body: `Hola {{customerName}},\n\nCompartimos tu estado de cuenta al {{todayDate}}.\nTotal pendiente: {{statementTotalPending}}.\n\nResumen:\nTotal facturado: {{statementTotalAmount}}\nTotal pagado: {{statementTotalPaid}}\nDocumentos abiertos: {{statementTotalInvoices}}\n\nDetalle principal:\n{{statementLines}}\n\n{{attachmentReminder}}\n\nSaludos cordiales,\n{{companySignature}}`
-  },
-  {
-    id: 'credit_note',
-    name: 'Nota de Crédito',
-    subject: 'Nota de crédito {{creditNoteNumber}} - {{companyName}}',
-    body: `Hola {{customerName}},\n\nEmitimos la nota de crédito {{creditNoteNumber}} por {{creditNoteAmount}}.\nDocumento afectado: {{creditNoteOriginalInvoice}}.\nMotivo: {{creditNoteReason}}.\n\n{{attachmentReminder}}\n\nQuedamos atentos ante cualquier consulta.\n\nSaludos,\n{{companySignature}}`
-  },
-  {
-    id: 'debit_note',
-    name: 'Nota de Débito',
-    subject: 'Nota de débito {{debitNoteNumber}} - {{companyName}}',
-    body: `Hola {{customerName}},\n\nEmitimos la nota de débito {{debitNoteNumber}} por {{debitNoteAmount}}.\nDocumento asociado: {{debitNoteOriginalInvoice}}.\nMotivo: {{debitNoteReason}}.\n\n{{attachmentReminder}}\n\nPara cualquier inquietud, contáctanos.\n\nSaludos,\n{{companySignature}}`
-  },
-  {
-    id: 'payment_reminder',
-    name: 'Recordatorio de Pago',
-    subject: 'Recordatorio de pago pendiente - {{companyName}}',
-    body: `Hola {{customerName}},\n\nEsperamos que te encuentres bien. Tenemos registrado un saldo pendiente de {{outstandingAmount}} correspondiente a la factura {{invoiceNumber}}, con vencimiento el {{invoiceDueDate}}.\n\nAgradecemos nos confirmes el estado del pago o si necesitas asistencia adicional.\n\n{{attachmentReminder}}\n\nSaludos cordiales,\n{{companySignature}}`
-  }
-];
+import toast from 'react-hot-toast';
+import { get } from '../api/client.js';
+import { DOCUMENT_EMAIL_TEMPLATES, renderDocumentEmail } from '../../backend/src/services/documentEmailTemplates.js';
+import { formatCurrency } from './formatCurrency.js';
+import { smtpConfigured } from './smtpConfigured.js';
+import { invoiceBalance } from './withholdings.js';
 
-export function renderTemplate(template, context = {}) {
-  if (!template) return '';
-  let out = template;
-  Object.keys(context).forEach(key => {
-    const re = new RegExp(`{{\\s*${key}\\s*}}`, 'g');
-    out = out.replace(re, String(context[key] ?? ''));
-  });
-  return out;
+const FILE_NAMES = {
+    invoice: 'factura', quote: 'cotizacion', statement: 'estado-de-cuenta',
+    'credit-note': 'nota-credito', 'debit-note': 'nota-debito',
+};
+const DATE_FORMAT = new Intl.DateTimeFormat('es-DO', { dateStyle: 'medium', timeZone: 'America/Santo_Domingo' });
+
+function dateText(value) {
+    if (!value) return '—';
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00Z`) : new Date(value);
+    return Number.isNaN(date.valueOf()) ? '—' : DATE_FORMAT.format(date);
+}
+
+function money(value, currency) {
+    try { return formatCurrency(value, currency || 'DOP'); }
+    catch { return formatCurrency(value, 'DOP'); }
+}
+
+const internalNumberOf = invoice => invoice?.invoiceNumber || invoice?.orderNumber || invoice?.ncfNumber;
+const filePart = value => String(value).trim().replace(/[\/\\:*?"<>|\s]+/g, '-').slice(0, 96);
+
+export function receivableEntriesForCustomer(entries, entry) {
+    const idOf = row => row?.invoice?.customerId || row?.customer?.id;
+    const targetId = idOf(entry);
+    if (targetId) return entries.filter(row => idOf(row) === targetId);
+    return entries.filter(row => row === entry || (entry?.invoice?.id && row?.invoice?.id === entry.invoice.id));
+}
+
+export function composeDocumentEmail({ type, company, customer, document = {}, originalInvoice, entries = [], customerName, templates }) {
+    const defaultTemplate = DOCUMENT_EMAIL_TEMPLATES[type];
+    const name = customer?.name || customerName || document.customerName || 'Cliente';
+    const noteNumber = document.creditNoteNumber || document.debitNoteNumber || document.ncfNumber;
+    const isNote = type === 'credit-note' || type === 'debit-note';
+    const number = (isNote ? noteNumber : internalNumberOf(document)) || '—';
+    const statement = type === 'statement';
+    const filename = `${FILE_NAMES[type]}-${filePart(statement ? name : number)}.pdf`;
+    const docName = `${defaultTemplate.name} ${statement ? name : number}`;
+    const formatMoney = amount => money(amount, company?.currency);
+    const sum = field => entries.reduce((total, entry) => total + (Number(entry[field]) || 0), 0);
+    const values = {
+        cliente: name,
+        empresa: company?.name || 'ZendaERP',
+        archivo: filename,
+        numero: number,
+        fecha: dateText(statement ? new Date() : document.billedDate || document.date || document.createdAt),
+        total: formatMoney(statement ? sum('total') : isNote ? document.amount ?? document.total : document.total),
+        vencimiento: dateText(document.dueDate),
+        saldo: formatMoney(statement ? sum('outstanding') : invoiceBalance({ ...document, amountPaid: document.amountPaid ?? document.paidAmount })),
+        pagado: formatMoney(sum('paid')),
+        cantidad_documentos: entries.length,
+        documento_original: internalNumberOf(originalInvoice) || '—',
+        motivo: document.reason || '—',
+    };
+    const { subject, body } = renderDocumentEmail(templates?.[type] || defaultTemplate, values);
+    return { docName, filename, defaultSubject: subject, defaultBody: body };
+}
+
+export async function prepareDocumentEmail({ renderPdf, onCompose, ...context }) {
+    const { company, customer } = context;
+    try {
+        let templates = company?.emailTemplates || {};
+        try {
+            const latest = await get('/settings/email-templates');
+            templates = latest.emailTemplates ?? templates;
+        } catch {
+            // La sesión puede conservar una versión cargada con el perfil de empresa.
+        }
+        const message = composeDocumentEmail({ ...context, templates });
+        const defaultEmail = customer?.email || '';
+
+        if (!smtpConfigured(company)) {
+            await renderPdf('download');
+            toast.success('Adjunta el PDF descargado en tu cliente de correo.');
+            const { defaultSubject, defaultBody } = message;
+            window.location.href = `mailto:${encodeURIComponent(defaultEmail)}?subject=${encodeURIComponent(defaultSubject)}&body=${encodeURIComponent(defaultBody)}`;
+            return;
+        }
+
+        const progress = toast.loading('Generando documento PDF…');
+        try {
+            const dataUrl = await renderPdf('dataurl');
+            const base64Attachment = typeof dataUrl === 'string' ? dataUrl.split(',')[1] : '';
+            if (!base64Attachment) throw new Error('No se pudo generar el PDF para adjuntar.');
+            onCompose({ ...message, defaultEmail, base64Attachment });
+        } finally {
+            toast.dismiss(progress);
+        }
+    } catch (error) {
+        toast.error(error.message || 'No se pudo preparar el correo.');
+    }
 }

@@ -15,6 +15,7 @@ import NumberingTab from '../components/settings/NumberingTab.jsx';
 import CustomerPricingTab from '../components/settings/CustomerPricingTab.jsx';
 import NcfTab, { ncfAlerts } from '../components/settings/NcfTab.jsx';
 import EmailTab from '../components/settings/EmailTab.jsx';
+import EmailTemplatesTab from '../components/settings/EmailTemplatesTab.jsx';
 import WithholdingsTab from '../components/settings/WithholdingsTab.jsx';
 import PaymentTermsTab from '../components/settings/PaymentTermsTab.jsx';
 import WarehousesTab from '../components/settings/WarehousesTab.jsx';
@@ -51,7 +52,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
         ] },
         ...(canManageWarehouses ? [{ title: 'Inventario', tabs: [{ id: 'almacenes', label: 'Sucursales y almacenes', icon: Package }] }] : []),
         ...(canViewHistory ? [{ title: 'Seguridad', tabs: [{ id: 'historial', label: 'Historial de cambios', icon: History }] }] : []),
-        { title: 'Integraciones', tabs: [{ id: 'correo', label: 'Correo (SMTP)', icon: Mail }] },
+        { title: 'Integraciones', tabs: [{ id: 'correo', label: 'Correo (SMTP)', icon: Mail }, { id: 'plantillas-correo', label: 'Plantillas de correo', icon: FileText }] },
     ];
     const activeLabel = groups.flatMap((g) => g.tabs).find((t) => t.id === activeTab)?.label || '';
     const { setDirty, canLeave } = useUnsavedGuard(activeLabel);
@@ -139,6 +140,7 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     {activeTab === 'almacenes' && canManageWarehouses && <WarehousesTab />}
                     {activeTab === 'historial' && canViewHistory && <ChangeHistoryTab />}
                     {activeTab === 'correo' && <EmailTab {...tabProps} />}
+                    {activeTab === 'plantillas-correo' && <EmailTemplatesTab {...tabProps} onOpenReminders={() => goTo('recordatorios')} />}
                 </div>
             </div>
         </div>

@@ -53,7 +53,7 @@ describe('Configuración: estructura', () => {
             'Fiscal', 'Talonarios NCF', 'Configuración e-CF', 'Retenciones',
             'Inventario', 'Sucursales y almacenes',
             'Seguridad', 'Historial de cambios',
-            'Integraciones', 'Correo (SMTP)',
+            'Integraciones', 'Correo (SMTP)', 'Plantillas de correo',
         ]);
         expect(within(nav).getByRole('button', { name: 'Preferencias' })).toHaveAttribute('aria-current', 'page');
         // En móvil, un selector con las mismas pestañas

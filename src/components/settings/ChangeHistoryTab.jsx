@@ -9,6 +9,7 @@ const ENTITIES = {
 };
 const ACTIONS = { create: 'Creación', update: 'Modificación', delete: 'Eliminación' };
 const LABELS = {
+    emailTemplateChanged: 'Plantilla de correo actualizada',
     numberingPrefix: 'Prefijo', numberingDigits: 'Dígitos mínimos', numberingNext: 'Próximo consecutivo',
     name: 'Nombre', currency: 'Moneda', ecfEnabled: 'Facturación electrónica', ecfEnvironment: 'Ambiente e-CF',
     certificateChanged: 'Certificado e-CF actualizado',

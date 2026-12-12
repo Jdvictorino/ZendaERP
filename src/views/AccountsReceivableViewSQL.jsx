@@ -1,3 +1,4 @@
+import { prepareDocumentEmail, receivableEntriesForCustomer } from '../utils/emailTemplates.js';
 import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { formatCurrency } from '../utils/formatCurrency.js';
@@ -21,7 +22,6 @@ import { isVoidInvoice } from '../utils/invoiceStatus.js';
 import Segmented from '../components/ui/Segmented.jsx';
 import RemindersDueTab from '../components/receivables/RemindersDueTab.jsx';
 import FilterBar, { FilterField, SearchField } from '../components/ui/FilterBar.jsx';
-import { smtpConfigured } from '../utils/smtpConfigured.js';
 
 const parseTimestamp = (value) => {
     if (!value) return null;
@@ -96,142 +96,29 @@ const AccountsReceivableViewSQL = ({ companyProfile = {} }) => {
     const [showEmailModal, setShowEmailModal] = useState(false);
     const [emailModalData, setEmailModalData] = useState({ docName: '', filename: '', base64Attachment: '', defaultEmail: '' });
 
-    const handleQuickSendInvoice = async (entry) => {
-        const invoice = entry?.invoice;
-        const customer = entry?.customer || {};
-        if (!invoice) return;
-        
-        const clientEmail = customer.email || '';
-        const num = invoice.invoiceNumber || invoice.orderNumber || 'N/A';
-        const docName = `Factura ${num}`;
-        const filename = `factura-${num}.pdf`;
-        const defaultSubject = `[Zenda ERP] Factura ${num}`;
-        const defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su factura correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
-
-        const hasSmtpConfig = smtpConfigured(companyProfile);
-
-        if (hasSmtpConfig) {
-            try {
-                toast.loading('Generando documento PDF...', { id: 'pdf-gen' });
-                const dataUrl = await generatePDF(
-                    invoice,
-                    'invoice',
-                    companyProfile,
-                    customer,
-                    invoice?.emitterInfo,
-                    'dataurl'
-                );
-                toast.dismiss('pdf-gen');
-
-                if (!dataUrl) {
-                    toast.error('No se pudo generar el documento PDF.');
-                    return;
-                }
-
-                const base64Attachment = dataUrl.split(',')[1];
-                setEmailModalData({
-                    docName,
-                    filename,
-                    base64Attachment,
-                    defaultEmail: clientEmail
-                });
-                setShowEmailModal(true);
-            } catch (error) {
-                toast.dismiss('pdf-gen');
-                console.error('Error al preparar email:', error);
-                toast.error('Error al generar el PDF para adjuntar.');
-            }
-        } else {
-            toast.success('Abriendo cliente de correo nativo... ¡Descarga y adjunta el PDF!');
-            try {
-                generatePDF(
-                    invoice,
-                    'invoice',
-                    companyProfile,
-                    customer,
-                    invoice?.emitterInfo,
-                    'download'
-                );
-            } catch (err) {
-                console.error('Auto-download PDF failed:', err);
-            }
-
-            const mailtoUrl = `mailto:${encodeURIComponent(clientEmail)}?subject=${encodeURIComponent(defaultSubject)}&body=${encodeURIComponent(defaultBody)}`;
-            window.location.href = mailtoUrl;
-        }
+    const handleQuickSendInvoice = entry => {
+        const document = entry?.invoice;
+        if (!document) return;
+        const customer = entry.customer || {};
+        return prepareDocumentEmail({
+            type: 'invoice', document, customer, company: companyProfile,
+            renderPdf: action => generatePDF(document, 'invoice', companyProfile, customer, document.emitterInfo, action),
+            onCompose: data => { setEmailModalData(data); setShowEmailModal(true); },
+        });
     };
 
-    const handleQuickSendStatement = async (entry) => {
+    const handleQuickSendStatement = entry => {
         const customer = entry?.customer || {};
-        const customerName = customer.name || entry?.customerName || 'Cliente';
-        const clientEmail = customer.email || '';
-        
-        // Buscar todos los movimientos asociados a este cliente para armar el estado de cuenta
-        const statementForCustomer = receivableEntries.filter(candidate => {
-            const candidateId = candidate.invoice.customerId || candidate.customer?.id;
-            const entryId = entry.invoice.customerId || entry.customer?.id;
-            const sameId = candidateId && entryId && candidateId === entryId;
-            const sameName = candidate.customerName && entry.customerName && candidate.customerName === entry.customerName;
-            return sameId || sameName;
-        });
-
-        if (!statementForCustomer.length) {
+        const entries = receivableEntriesForCustomer(receivableEntries, entry);
+        if (!entries.length) {
             toast.error('No hay movimientos pendientes para generar el estado de cuenta.');
             return;
         }
-
-        const docName = `Estado de Cuenta - ${customerName}`;
-        const filename = `estado-de-cuenta-${customerName.replace(/\s+/g, '-')}.pdf`;
-        const defaultSubject = `[Zenda ERP] Estado de Cuenta - ${customerName}`;
-        const defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su estado de cuenta correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
-
-        const hasSmtpConfig = smtpConfigured(companyProfile);
-
-        if (hasSmtpConfig) {
-            try {
-                toast.loading('Generando Estado de Cuenta...', { id: 'pdf-gen' });
-                const dataUrl = await generateAccountStatementPDF({
-                    entries: statementForCustomer,
-                    companyProfile,
-                    customer,
-                    action: 'dataurl',
-                });
-                toast.dismiss('pdf-gen');
-
-                if (!dataUrl) {
-                    toast.error('No se pudo generar el Estado de Cuenta.');
-                    return;
-                }
-
-                const base64Attachment = dataUrl.split(',')[1];
-                setEmailModalData({
-                    docName,
-                    filename,
-                    base64Attachment,
-                    defaultEmail: clientEmail
-                });
-                setShowEmailModal(true);
-            } catch (error) {
-                toast.dismiss('pdf-gen');
-                console.error('Error al preparar email:', error);
-                toast.error('Error al generar el Estado de Cuenta para adjuntar.');
-            }
-        } else {
-            toast.success('Abriendo cliente de correo nativo... ¡Descarga y adjunta el PDF!');
-            try {
-                generateAccountStatementPDF({
-                    entries: statementForCustomer,
-                    companyProfile,
-                    customer,
-                    action: 'download',
-                });
-            } catch (err) {
-                console.error('Auto-download PDF failed:', err);
-            }
-
-            const mailtoUrl = `mailto:${encodeURIComponent(clientEmail)}?subject=${encodeURIComponent(defaultSubject)}&body=${encodeURIComponent(defaultBody)}`;
-            window.location.href = mailtoUrl;
-        }
+        return prepareDocumentEmail({
+            type: 'statement', entries, customer, customerName: entry?.customerName, company: companyProfile,
+            renderPdf: action => generateAccountStatementPDF({ entries, companyProfile, customer, action }),
+            onCompose: data => { setEmailModalData(data); setShowEmailModal(true); },
+        });
     };
 
     const customerIndex = useMemo(() => new Map(customers.map(c => [c.id, c])), [customers]);
@@ -544,13 +431,7 @@ const AccountsReceivableViewSQL = ({ companyProfile = {} }) => {
     };
 
     const handleViewDetails = (entry) => {
-        const statementForCustomer = receivableEntries.filter(candidate => {
-            const candidateId = candidate.invoice.customerId || candidate.customer?.id;
-            const entryId = entry.invoice.customerId || entry.customer?.id;
-            const sameId = candidateId && entryId && candidateId === entryId;
-            const sameName = candidate.customerName && entry.customerName && candidate.customerName === entry.customerName;
-            return sameId || sameName;
-        });
+        const statementForCustomer = receivableEntriesForCustomer(receivableEntries, entry);
 
         const targetCustomer = entry.customer || {
             name: entry.customerName,
@@ -1001,10 +882,7 @@ const AccountsReceivableViewSQL = ({ companyProfile = {} }) => {
                 <SendEmailModal
                     isOpen={showEmailModal}
                     onClose={() => setShowEmailModal(false)}
-                    docName={emailModalData.docName}
-                    filename={emailModalData.filename}
-                    base64Attachment={emailModalData.base64Attachment}
-                    defaultEmail={emailModalData.defaultEmail}
+                    {...emailModalData}
                     companyProfile={companyProfile}
                 />
             )}
