@@ -39,13 +39,6 @@ import AccountingView from './views/AccountingViewSQL.jsx';
 import ShipmentsView from './views/ShipmentsViewSQL.jsx';
 import DeliveryConfirmView from './views/DeliveryConfirmViewSQL.jsx';
 import MobileScannerView from './views/MobileScannerView.jsx';
-import QueueView from './views/salon/QueueView.jsx';
-import AgendaView from './views/salon/AgendaView.jsx';
-import { salonModuleOn } from './utils/salonModule.js';
-import BarberView from './views/salon/BarberView.jsx';
-import BarberDesktopNotice from './views/salon/BarberDesktopNotice.jsx';
-import StaffCheckInView from './views/salon/StaffCheckInView.jsx';
-import PublicSalonView from './views/salon/PublicSalonView.jsx';
 import CompanyProfileView from './views/CompanyProfileViewSQL.jsx';
 import SettingsView from './views/SettingsViewSQL.jsx';
 import { confirmLeave } from './hooks/useUnsavedGuard.js';
@@ -80,18 +73,6 @@ export default function App() {
 
     if (typeof window !== 'undefined' && window.location.pathname === '/mobile-scanner') {
         return <MobileScannerView />;
-    }
-
-    // Páginas del barbero: antes del bloque por hostname, que mandaría admin.zendaerp.online al panel de la plataforma
-    if (typeof window !== 'undefined' && window.location.pathname === '/barbero') {
-        return <BarberView />;
-    }
-    if (typeof window !== 'undefined' && (window.location.pathname === '/entrada' || window.location.pathname.startsWith('/entrada/'))) {
-        return <StaffCheckInView />;
-    }
-
-    if (typeof window !== 'undefined' && /^\/(turno|pantalla)(\/|$)/.test(window.location.pathname)) {
-        return <PublicSalonView />;
     }
 
     if (
@@ -356,10 +337,10 @@ export default function App() {
     const currentRole = currentUserProfile?.role || 'viewer';
     const { isLimited, activeBranches, activeBranchCount } = useBranchScope(user);
     useEffect(() => { setPrintBranches(activeBranches, activeBranchCount); }, [activeBranches, activeBranchCount]);
-    const navItems = useNavigationItems(currentRole, isMasterUser, isLimited, salonModuleOn(companyProfile));
+    const navItems = useNavigationItems(currentRole, isMasterUser, isLimited);
 
     useEffect(() => {
-        if (!user || user.role === 'barber') return;
+        if (!user) return;
         const openFromKeyboard = (event) => {
             if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
             if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
@@ -486,13 +467,9 @@ export default function App() {
             case 'offers':
                 return <OffersView companyProfile={companyProfile} />;
             case 'orders':
-                return (companyProfile?.orderMode || companyProfile?.settings?.orderMode) === 'distributor' || salonModuleOn(companyProfile)
+                return (companyProfile?.orderMode || companyProfile?.settings?.orderMode) === 'distributor'
                     ? <POSBillingOrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} adminUser={user} />
                     : <OrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} />;
-            case 'salon-queue':
-                return <QueueView setView={setViewWithGuard} currentUserProfile={currentUserProfile} />;
-            case 'salon-agenda':
-                return <AgendaView />;
             case 'invoices':
                 return <InvoicesView companyProfile={companyProfile} isMasterUser={isMasterUser} currentUserProfile={currentUserProfile} />;
             case 'company-profile':
@@ -564,7 +541,6 @@ export default function App() {
         );
     }
 
-    if (user.role === 'barber') return <BarberDesktopNotice onLogout={handleLogout} />;
 
     return (
         <div className="workspace-layout flex h-screen flex-col overflow-hidden bg-surface-muted font-sans">
@@ -582,7 +558,7 @@ export default function App() {
                     onNavigate={setViewWithGuard}
             />
             <div className="flex min-h-0 flex-1">
-                <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} salonOn={salonModuleOn(companyProfile)} />
+                <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} />
                 <main id="workspace-content" tabIndex={-1} className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                 <div key={view} className="flex-1 overflow-x-hidden overflow-y-auto bg-surface-muted px-4 pt-5 pb-24 md:px-7 md:pt-7 lg:pb-8 xl:px-9 custom-scrollbar">
                     <div className="view-enter mx-auto w-full max-w-[100rem]">

@@ -315,24 +315,6 @@ export const users = {
   resetPassword: (id) => post(`/users/${id}/reset-password`)
 };
 
-export const salon = {
-  me: () => get('/salon/me'),
-  checkIn: (token) => post('/salon/check-in', { token }),
-  checkOut: () => post('/salon/check-out', {}),
-  presence: (branchId) => get('/salon/presence', { branchId }),
-  closePresence: (id) => post(`/salon/presence/${id}/close`, {}),
-  regenerateStaffQr: (branchId) => post(`/salon/branches/${branchId}/staff-qr`, {}),
-  regeneratePublicQr: (branchId) => post(`/salon/branches/${branchId}/public-qr`, {}),
-  queue: (params) => get('/salon/queue', params),
-  createTicket: (body) => post('/salon/tickets', body),
-  updateTicket: (id, body) => patch(`/salon/tickets/${id}`, body),
-  nextTicket: () => post('/salon/tickets/next', {}),
-  startTicket: (id, body = {}) => post(`/salon/tickets/${id}/start`, body),
-  finishTicket: (id) => post(`/salon/tickets/${id}/finish`, {}),
-  myQueue: () => get('/salon/my-queue'),
-  catalog: (params) => get('/salon/catalog', params)
-};
-
 export const shifts = {
   list: (params) => get('/shifts', params),
   getCurrent: (registerId) => get('/shifts/current', { registerId }),
@@ -715,7 +697,6 @@ const api = {
   expenses,
   users,
   shifts,
-  salon,
   shipments,
   backup,
   offers,

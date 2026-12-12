@@ -7,14 +7,13 @@ import { nextEmployeeId } from '../services/employeeNumber.js';
 import { hashPassword, newPasswordSchema } from '../services/password.js';
 import { hashPin } from '../services/pin.js';
 import { branchWarehouseDecision } from '../services/branchScope.js';
-import { autoEnableOwnShift } from '../services/salon.js';
 
 const router = Router();
 router.use(authenticate);
 router.use(authorize('admin')); // Solo admin puede gestionar usuarios
 
 // Los mismos roles que ofrece la app (ROLE_OPTIONS en src/utils/permissions.js)
-const ALLOWED_ROLES = ['admin', 'manager', 'supervisor', 'cashier', 'driver', 'accountant', 'viewer', 'barber'];
+const ALLOWED_ROLES = ['admin', 'manager', 'supervisor', 'cashier', 'driver', 'accountant', 'viewer'];
 
 const hasOtherActiveAdmin = async (companyId, userId) =>
   (await prisma.user.count({ where: { companyId, role: 'admin', status: 'active', id: { not: userId } } })) > 0;
@@ -194,7 +193,6 @@ router.post('/', async (req, res, next) => {
           status: true
         }
       });
-      if (created.role === 'barber') await autoEnableOwnShift(tx, req.companyId);
       return created;
     });
 

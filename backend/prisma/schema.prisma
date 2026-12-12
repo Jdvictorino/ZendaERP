@@ -84,8 +84,8 @@ model Company {
   alerts            Alert[]
   billingEvents     CompanyBillingEvent[]
   branches          Branch[]
-  staffPresence     StaffPresence[]
-  serviceTickets    ServiceTicket[]
+  staffPresence     StaffPresence[] @ignore
+  serviceTickets    ServiceTicket[] @ignore
   warehouses        Warehouse[]
   stockTransfers    StockTransfer[]
 
@@ -135,9 +135,9 @@ model User {
   countLinesCounted    InventoryCountLine[]
   cashShifts           CashShift[]
   cashMovements        CashMovement[]
-  staffPresence        StaffPresence[]
-  serviceTickets       ServiceTicket[]
-  invoiceItemsAsBarber InvoiceItem[]
+  staffPresence        StaffPresence[] @ignore
+  serviceTickets       ServiceTicket[] @ignore
+  invoiceItemsAsBarber InvoiceItem[] @ignore
   passwordResetTokens  PasswordResetToken[]
   transfersCreated     StockTransfer[]      @relation("TransferCreatedBy")
   transfersSent        StockTransfer[]      @relation("TransferSentBy")
@@ -533,7 +533,7 @@ model Invoice {
   
   // Relaciones
   items        InvoiceItem[]
-  serviceTicket ServiceTicket?
+  serviceTicket ServiceTicket? @ignore
   creditNotes  CreditNote[]
   debitNotes   DebitNote[]
   ecfDocuments EcfDocument[]
@@ -574,8 +574,8 @@ model InvoiceItem {
   variantInfo        Json?
   kitComponents      Json?
   lots               Json? // [{ productId, variantId, lotId, quantity }], lotId null = "Sin lote"
-  barberId           String?
-  barber             User?    @relation(fields: [barberId], references: [id], onDelete: SetNull)
+  barberId           String? @ignore
+  barber             User?    @relation(fields: [barberId], references: [id], onDelete: SetNull) @ignore
   
   createdAt DateTime @default(now())
 
@@ -1051,15 +1051,14 @@ model Branch {
   phone     String?
   isDefault Boolean  @default(false)
   isActive  Boolean  @default(true)
-  // QR de entrada de los barberos (se puede regenerar)
-  staffQrToken String @unique @default(dbgenerated("md5(gen_random_uuid()::text)"))
-  publicQueueToken String? @unique
+  staffQrToken String @unique @default(dbgenerated("md5(gen_random_uuid()::text)")) @ignore
+  publicQueueToken String? @unique @ignore
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   warehouses Warehouse[]
-  staffPresence  StaffPresence[]
-  serviceTickets ServiceTicket[]
+  staffPresence  StaffPresence[] @ignore
+  serviceTickets ServiceTicket[] @ignore
   users          User[]
   invoices       Invoice[]
   cashShifts     CashShift[]
@@ -1072,6 +1071,7 @@ model Branch {
 }
 
 // Entrada y salida de un barbero (checkOutAt nulo = presente). Único parcial (userId) WHERE checkOutAt IS NULL solo en el SQL.
+// Datos históricos de un módulo retirado. Se conservan en la base para mantener el historial.
 model StaffPresence {
   id         String    @id @default(uuid())
   companyId  String
@@ -1086,6 +1086,7 @@ model StaffPresence {
 
   @@index([branchId, checkOutAt])
   @@map("staff_presence")
+  @@ignore
 }
 
 // Únicos parciales solo en el SQL: un isDefault y un 'transito' por empresa (también un isDefault en branches).
@@ -1232,4 +1233,5 @@ model ServiceTicket {
   @@index([companyId, branchId, dayKey])
   @@index([barberId, scheduledAt])
   @@map("service_tickets")
+  @@ignore
 }

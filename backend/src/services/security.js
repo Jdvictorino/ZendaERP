@@ -1,6 +1,11 @@
 import { seal } from './secretBox.js';
 export { PASSWORD_MIN } from './passwordPolicy.js';
 
+// Las cuentas del módulo retirado necesitan un rol vigente asignado por su administrador.
+export const isActiveAccount = (user) => user?.status === 'active' && user.role !== 'barber';
+
+export const isRetiredBusinessType = (type) => ['salon', 'barberia'].includes(type);
+
 const EXAMPLE_SECRET = 'default-secret-change-in-production';
 
 export function requireJwtSecret(env) {
@@ -17,7 +22,7 @@ export function isAccessPayload(decoded) {
 // Quita secretos del JSON de ajustes antes de enviarlo al navegador
 export function publicSettings(settings) {
   if (!settings || typeof settings !== 'object') return settings;
-  const out = { ...settings };
+  const { salon, ...out } = settings;
   if (out.smtp) {
     const { pass, ...smtp } = out.smtp;
     out.smtp = { ...smtp, hasPassword: Boolean(pass) };

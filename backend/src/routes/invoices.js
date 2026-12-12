@@ -1,4 +1,5 @@
 import { assertSameCompany } from '../services/ownership.js';
+import { activeRegisterWhere } from '../services/cashRegisters.js';
 import { appendPayments } from '../services/payments.js';
 import { invoiceBalance } from '../services/withholdings.js';
 import { paymentTermsOf } from '../services/paymentTerms.js';
@@ -24,8 +25,6 @@ import { isTaxExempt, todayRD, voucherError } from '../services/tax.js';
 import { baseQuantity, quantityError, roundQty, formatQty, unitOf } from '../services/units.js';
 import { allowedDiscountPercent, categoryDiscount, anyLineFromCategory, checkLinePrice, couponCap, creditExceeded } from '../services/pricing.js';
 import { branchScope, denyLimited, scopeWhere } from '../services/branchScope.js';
-import { CHARGE_DENIED, barberLinesOk, lineBarberId, requireSalonBuyer, resolvePaymentShift, salonVoucherMatches } from '../services/salon.js';
-import { resolveUnitPrice } from '../services/categoryPricing.js';
 
 export { takeNcf };
 
@@ -39,14 +38,6 @@ const LAST_RECEIVED_ECF = { where: { dgiiStatus: { in: ECF_RECEIVED } }, orderBy
 // Anular/cancelar y modificar facturas ya emitidas queda para gerencia; cajeros y supervisores solo venden y cobran.
 const VOID_STATUSES = ['Anulado', 'Cancelado'];
 const canManageInvoices = (user) => !!user?.isAdmin || ['admin', 'manager'].includes(user?.role);
-// El barbero solo factura y cobra la factura de un turno suyo
-// Los estados que da invoiceStatus (withholdings.js)
-const PAYMENT_STATUSES = ['Pendiente', 'Pagado Parcialmente', 'Pagado'];
-const BARBER_PUT_FIELDS = new Set(['paidAmount', 'amountPaid', 'paymentStatus', 'status', 'payments', 'paymentBreakdown', 'paymentMethod']);
-const barberTicket = (req, invoiceId) => prisma.serviceTicket.findFirst({ where: { companyId: req.companyId, invoiceId, barberId: req.user.id }, select: { id: true, branchId: true } });
-const barberDenied = async (req, invoiceId) => req.user.role === 'barber' && !(await barberTicket(req, invoiceId));
-// Al barbero lo limita el turno (es suyo), no su sucursal fija: puede trabajar en otra sucursal
-const invoiceScope = async (req) => (req.user.role === 'barber' ? {} : scopeWhere(await branchScope(req)));
 
 // Descuenta del almacén (en unidad base) la existencia del producto, o de la variante si la línea es de una variante.
 // El servicio no mira la empresa: quien llama ya validó las líneas contra los productos de la empresa (validateInvoiceLines).
@@ -143,8 +134,7 @@ const invoiceItemSchema = z.object({
   taxRate: z.number().min(0).max(100).default(18),
   customizationNotes: z.string().optional().nullable(),
   customImageUrls: z.array(z.string()).optional().nullable(),
-  variantInfo: z.record(z.any()).optional().nullable(),
-  barberId: z.string().optional().nullable()
+  variantInfo: z.record(z.any()).optional().nullable()
 });
 
 const invoiceSchema = z.object({
@@ -160,10 +150,7 @@ const invoiceSchema = z.object({
   paymentTermDays: z.number().int().min(0).max(365).optional(),
   paymentTermId: z.string().nullable().optional(),
   pricesExcludeTax: z.boolean().optional(),
-  warehouseId: z.string().optional().nullable(),
-  serviceTicketId: z.string().optional(),
-  salonExpectedTotal: z.number().finite().min(0).optional(),
-  salonVoucher: z.string().optional()
+  warehouseId: z.string().optional().nullable()
 });
 
 /**
@@ -176,10 +163,9 @@ router.get('/', async (req, res, next) => {
     const take = limit ? parseInt(limit) : undefined;
     
     const where = { companyId: req.companyId, ...scopeWhere(await branchScope(req)) };
+    if (req.query.paymentShiftId) where.payments = { array_contains: [{ shiftId: String(req.query.paymentShiftId) }] };
     if (status) where.status = status;
     if (customerId) where.customerId = customerId;
-    // Cobros de un turno de caja (cuadre del barbero)
-    if (req.query.paymentShiftId) where.payments = { array_contains: [{ shiftId: String(req.query.paymentShiftId) }] };
     if (from || to) {
       where.date = {};
       if (from) where.date.gte = new Date(from);
@@ -315,36 +301,16 @@ router.get('/:id', async (req, res, next) => {
  * POST /api/invoices
  * Crear nuevo pedido/factura
  */
-router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, next) => {
+router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
   try {
     const data = invoiceSchema.parse(req.body);
-    // Cobro de un turno del salón. El barbero solo cobra sus turnos terminados, y sin caja a la cual cobrar no crea nada.
-    const isBarber = req.user.role === 'barber';
-    if (isBarber && !data.serviceTicketId) return res.status(403).json({ error: CHARGE_DENIED });
-    const ticket = data.serviceTicketId
-      ? await prisma.serviceTicket.findFirst({ where: { id: data.serviceTicketId, companyId: req.companyId, ...(isBarber ? { barberId: req.user.id } : scopeWhere(await branchScope(req))) } })
-      : null;
-    if (data.serviceTicketId && !ticket) return res.status(404).json({ error: 'Turno no encontrado' });
-    if (isBarber && data.customerId && data.customerId !== ticket.customerId) {
-      return res.status(403).json({ error: 'Solo puedes cobrar al cliente asociado al turno' });
-    }
-    const registeredSalonBuyer = isBarber && Boolean(ticket.customerId);
-    if (registeredSalonBuyer) {
-      data.customerId = ticket.customerId;
-      data.pricesExcludeTax = true;
-    }
     await assertSameCompany(prisma, req.companyId, data);
 
     // El servidor valida precio, ITBIS y descuento de cada línea contra el catálogo de la empresa
     const [company, customer] = await Promise.all([
-      prisma.company.findUnique({ where: { id: req.companyId }, select: { settings: true, ...(registeredSalonBuyer && { ecfEnabled: true }) } }),
+      prisma.company.findUnique({ where: { id: req.companyId }, select: { settings: true } }),
       data.customerId ? prisma.customer.findFirst({ where: { id: data.customerId, companyId: req.companyId } }) : null
     ]);
-    if (registeredSalonBuyer) {
-      requireSalonBuyer(customer);
-      data.customerName = customer.name;
-      data.customerRnc = customer.rnc || null;
-    }
     const maxDiscount = allowedDiscountPercent(company?.settings?.pricing, customer);
     const productIds = [...new Set(data.items.map((i) => i.productId).filter(Boolean))];
     const pricing = company?.settings?.pricing;
@@ -361,54 +327,14 @@ router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, ne
     const sale = planSaleTakes(data.items, byId);
     if (sale.error) return res.status(400).json({ error: sale.error });
 
-    if (ticket && (ticket.status === 'charged' || ticket.invoiceId)) return res.status(409).json({ error: 'Este turno ya se cobró' });
-    // El barbero solo puede cobrar servicios de su turno.
-    if (isBarber && (ticket.status !== 'done' || !barberLinesOk(data.items, byId, ticket))) return res.status(403).json({ error: CHARGE_DENIED });
-    if (ticket && ticket.status !== 'done') return res.status(409).json({ error: 'El turno aún no está terminado' });
-    const lineBarbers = [...new Set(data.items.map((i) => !isBarber && i.barberId).filter(Boolean))];
-    if (lineBarbers.length && (await prisma.user.count({ where: { companyId: req.companyId, role: 'barber', id: { in: lineBarbers } } })) !== lineBarbers.length) {
-      return res.status(400).json({ error: 'Barbero no encontrado' });
-    }
-    if (isBarber) {
-      await resolvePaymentShift(req, ticket.branchId);
-      // El barbero no salda al crear: el cobro entra después por PUT, con sus pagos en un turno de caja
-      data.amountPaid = 0;
-      data.status = 'Pendiente';
-    }
-
     // Apps nuevas mandan precios sin ITBIS; las 1.1.x no mandan la marca y siguen con ITBIS incluido
     const pricesExcludeTax = data.pricesExcludeTax === true;
     const exempt = pricesExcludeTax && isTaxExempt(customer, todayRD());
-    if (registeredSalonBuyer) {
-      for (const item of data.items) {
-        if (item.variantId || item.packagingId) {
-          return res.status(403).json({ error: 'Las variantes y los empaques se cobran en caja' });
-        }
-        const product = byId.get(item.productId);
-        const rule = resolveUnitPrice({
-          basePrice: product.salePrice,
-          category,
-          quantity: item.quantity,
-          categoryPrices: product.categoryPrices,
-          categoryDiscountPercent: ctx.categoryDiscountPercent,
-        });
-        if (item.unitPrice !== rule.price || item.discountPercent !== rule.discountPercent) {
-          return res.status(409).json({ error: 'Cambió el precio del cliente. Vuelve a abrir el cobro para confirmarlo' });
-        }
-      }
-      if (!salonVoucherMatches(customer, data.salonVoucher, { ecf: !!company?.ecfEnabled, exempt })) {
-        return res.status(409).json({ error: 'Cambió el comprobante del cliente. Vuelve a abrir el cobro para confirmarlo' });
-      }
-    }
     const { items: itemsWithTotals, subtotal, taxAmount, total } = priceInvoiceLines(data.items, { pricesExcludeTax, exempt });
-    if (registeredSalonBuyer && data.salonExpectedTotal !== total) {
-      return res.status(409).json({ error: 'Cambió el total del turno. Vuelve a abrir el cobro para confirmarlo' });
-    }
     const changeAmount = data.amountPaid > total ? data.amountPaid - total : 0;
 
     const terms = planInvoiceTerms(data, paymentTermsOf(company?.settings), todayRD(), total);
     if (terms.error) return res.status(400).json({ error: terms.error });
-    if (isBarber && (terms.paymentTerm || /cr[eé]dito/i.test(data.paymentMethod || ''))) return res.status(403).json({ error: 'El cobro a crédito se hace en caja' });
 
     // Venta a crédito: no puede pasar el límite del cliente (límite 0 = sin límite)
     if (customer && (terms.paymentTerm || /cr[eé]dito/i.test(data.paymentMethod || ''))) {
@@ -436,8 +362,7 @@ router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, ne
       });
       const nextNumber = lastInvoice ? parseInt(lastInvoice.orderNumber.replace(/\D/g, '')) + 1 : 1;
       const orderNumber = `ORD-${String(nextNumber).padStart(6, '0')}`;
-      // El barbero vende en la sucursal del turno, con un almacén de ella
-      const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: isBarber ? { ...req.user, branchId: ticket.branchId } : req.user, requestedId: isBarber ? null : data.warehouseId });
+      const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
       const branchId = warehouse.branchId
         ?? (await tx.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
 
@@ -494,8 +419,7 @@ router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, ne
               lots: lotsByLine[n],
               customizationNotes: i.customizationNotes || null,
               customImageUrls: i.customImageUrls || [],
-              variantInfo: i.variantInfo || null,
-              barberId: lineBarberId(i, byId.get(i.productId), ticket, req.user)
+              variantInfo: i.variantInfo || null
             }))
           }
         },
@@ -532,15 +456,6 @@ router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, ne
         }
       }
 
-      // Dos cobros del mismo turno a la vez (dos pestañas, caja y celular): solo uno lo pasa a cobrado
-      if (ticket) {
-        const { count } = await tx.serviceTicket.updateMany({
-          where: { id: ticket.id, companyId: req.companyId, invoiceId: null, status: 'done' },
-          data: { status: 'charged', invoiceId: newInvoice.id }
-        });
-        if (count === 0) throw httpError(409, 'Este turno ya se cobró');
-      }
-
       return newInvoice;
     });
 
@@ -562,7 +477,7 @@ router.post('/', authorize(...rolesFor('orders'), 'barber'), async (req, res, ne
       // No fallar la operación principal si falla la alerta
     }
 
-    res.status(201).json(registeredSalonBuyer ? { id: invoice.id, total: invoice.total } : invoice);
+    res.status(201).json(invoice);
   } catch (error) {
     next(error);
   }
@@ -598,17 +513,17 @@ router.patch('/:id/status', authorize(...rolesFor('orders', 'invoices')), async 
 });
 
 // Desglose de cobros (efectivo, tarjeta, transferencia) que usa el cierre de caja: solo se agregan, no se reescriben.
-// Cada cobro queda en el turno abierto de quien cobra (el del barbero, según resolvePaymentShift): con varias cajas
-// abiertas, cada cierre suma solo lo suyo.
-const previousPayments = (invoice) => (Array.isArray(invoice.payments) ? invoice.payments : []);
-const addedPayments = (invoice, body) => body.paymentBreakdown ? [body.paymentBreakdown] : Array.isArray(body.payments) ? body.payments.slice(previousPayments(invoice).length) : [];
-
-async function paymentsUpdate(req, invoice, body, branchId) {
-  const previous = previousPayments(invoice);
-  const added = addedPayments(invoice, body);
+// Cada cobro queda en el turno abierto de quien cobra: con varias cajas abiertas, cada cierre suma solo lo suyo.
+async function paymentsUpdate(req, invoice, body) {
+  const previous = Array.isArray(invoice.payments) ? invoice.payments : [];
+  const added = body.paymentBreakdown ? [body.paymentBreakdown] : Array.isArray(body.payments) ? body.payments.slice(previous.length) : [];
   if (!added.length) return undefined;
-  const shiftId = await resolvePaymentShift(req, branchId);
-  return appendPayments(previous, added.map((p) => ({ ...p, shiftId })));
+  const openShift = await prisma.cashShift.findFirst({
+    where: { companyId: req.companyId, userId: req.user.id, status: 'open', ...activeRegisterWhere },
+    orderBy: { openedAt: 'desc' },
+    select: { id: true }
+  });
+  return appendPayments(previous, added.map((p) => ({ ...p, shiftId: openShift?.id || null })));
 }
 
 // Nota de crédito: comprobante (B04 en papel o E34 electrónico) y registro dentro de la transacción de la ruta.
@@ -637,36 +552,17 @@ const sendCreditNoteEcf = (reserved, args) => reserved
  * PUT /api/invoices/:id
  * Actualizar datos de una factura (cupones, notas, descuentos, items)
  */
-router.put('/:id', authorize(...rolesFor('orders', 'invoices'), 'barber'), async (req, res, next) => {
+router.put('/:id', authorize(...rolesFor('orders', 'invoices')), async (req, res, next) => {
   try {
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId, ...(await invoiceScope(req)) },
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
       include: { items: true }
     });
     if (!invoice) {
       return res.status(404).json({ error: 'Factura no encontrada' });
     }
-    const own = req.user.role === 'barber' ? await barberTicket(req, invoice.id) : undefined;
-    if (own === null) return res.status(403).json({ error: CHARGE_DENIED });
 
     const body = req.body;
-    // El barbero solo registra el cobro, y lo saldado sube exactamente lo que suman los pagos nuevos (los que van al
-    // turno de caja); los ya registrados (mismo id reenviado) no cuentan
-    if (req.user.role === 'barber') {
-      if (Object.keys(body).some((k) => !BARBER_PUT_FIELDS.has(k))) return res.status(403).json({ error: 'Solo puedes registrar el cobro' });
-      if (invoice.customerId && !invoice.isBilled) return res.status(409).json({ error: 'Emite el comprobante del cliente antes de registrar su pago' });
-      const previous = previousPayments(invoice);
-      const fresh = appendPayments(previous, addedPayments(invoice, body)).slice(previous.length);
-      const part = (p, k) => Number(p?.[k]) || 0;
-      // El crédito no es dinero en la caja: ese cobro se hace en caja
-      if (fresh.some((p) => part(p, 'credito') > 0) || /cr[eé]dito/i.test(body.paymentMethod || '')) return res.status(403).json({ error: 'El cobro a crédito se hace en caja' });
-      if (fresh.some((p) => ['efectivo', 'tarjeta', 'chequeTransferencia', 'credito'].some((k) => part(p, k) < 0))) return res.status(400).json({ error: 'Los montos no pueden ser negativos.' });
-      if ([body.status, body.paymentStatus].some((x) => x !== undefined && !PAYMENT_STATUSES.includes(x))) return res.status(400).json({ error: 'Estado de pago no válido' });
-      const added = fresh.reduce((s, p) => s + part(p, 'efectivo') + part(p, 'tarjeta') + part(p, 'chequeTransferencia'), 0);
-      const paid = body.amountPaid ?? body.paidAmount;
-      const raised = paid === undefined ? 0 : Number(paid) - Number(invoice.amountPaid || 0);
-      if (!(Math.abs(raised - added) <= 0.01)) return res.status(400).json({ error: 'Lo cobrado debe ser igual a los pagos registrados' });
-    }
     const manager = canManageInvoices(req.user);
     const updateData = {};
     // Total antes del cupón (con ITBIS). No sale de subtotal + taxAmount: con cupón esos ya van rebajados
@@ -727,7 +623,7 @@ router.put('/:id', authorize(...rolesFor('orders', 'invoices'), 'barber'), async
       updateData.status = status;
     }
 
-    const payments = await paymentsUpdate(req, invoice, body, own?.branchId);
+    const payments = await paymentsUpdate(req, invoice, body);
     if (payments) updateData.payments = payments;
 
     // De las líneas solo se editan las notas de personalización: cantidades y precios no cambian tras crear el pedido
@@ -742,10 +638,7 @@ router.put('/:id', authorize(...rolesFor('orders', 'invoices'), 'barber'), async
       prisma.invoice.update({ where: { id: invoice.id }, data: updateData, include: { branch: BRANCH_SELECT, items: { include: { product: { select: { id: true, name: true, code: true, sku: true, unit: true, allowFractions: true } } } } } })
     ]);
 
-    const updated = results[results.length - 1];
-    res.json(req.user.role === 'barber' && invoice.customerId
-      ? { id: updated.id, status: updated.status }
-      : updated);
+    res.json(results[results.length - 1]);
   } catch (error) {
     next(error);
   }
@@ -795,19 +688,18 @@ router.post('/:id/early-payment', authorize(...rolesFor('orders', 'invoices')), 
  * Facturar un pedido (asignar NCF)
  */
 // Facturar asigna el comprobante automáticamente (NCF o e-CF); el cajero no elige ni edita la secuencia.
-router.post('/:id/bill', authorize(...rolesFor('orders'), 'barber'), async (req, res, next) => {
+router.post('/:id/bill', authorize(...rolesFor('orders')), async (req, res, next) => {
   try {
     const { ncfType, customerRnc } = req.body;
     
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, companyId: req.companyId, ...(await invoiceScope(req)) },
+      where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
       include: { branch: BRANCH_SELECT }
     });
 
     if (!invoice) {
       return res.status(404).json({ error: 'Factura no encontrada' });
     }
-    if (await barberDenied(req, invoice.id)) return res.status(403).json({ error: CHARGE_DENIED });
 
     if (invoice.isBilled) {
       return res.status(400).json({ error: 'La factura ya está facturada' });
@@ -818,13 +710,6 @@ router.post('/:id/bill', authorize(...rolesFor('orders'), 'barber'), async (req,
       ? await prisma.customer.findFirst({ where: { id: invoice.customerId, companyId: req.companyId }, select: { taxpayerType: true } })
       : null;
     const exemptApplied = !!invoice.exemptionNumber;
-    const registeredSalonBuyer = req.user.role === 'barber' && Boolean(invoice.customerId);
-    if (registeredSalonBuyer) {
-      const company = await prisma.company.findUnique({ where: { id: req.companyId }, select: { ecfEnabled: true } });
-      if (customerRnc !== undefined || !customer || !salonVoucherMatches(customer, ncfType, { ecf: !!company?.ecfEnabled, exempt: exemptApplied })) {
-        return res.status(409).json({ error: 'Revisa el comprobante del cliente registrado en caja' });
-      }
-    }
     const voucherCheck = ncfType || (exemptApplied ? 'NoFiscal' : null);
     if (voucherCheck) {
       const voucherProblem = voucherError(voucherCheck, { exemptApplied, taxpayerType: customer?.taxpayerType });
@@ -863,12 +748,12 @@ router.post('/:id/bill', authorize(...rolesFor('orders'), 'barber'), async (req,
       const updatedInvoice = ecfDocumentId ? await syncInvoiceWithEcf(ecfDocumentId) : null;
       if (!result.success || !updatedInvoice?.isBilled) {
         return res.status(502).json({
-          error: registeredSalonBuyer ? 'No se pudo emitir el comprobante. La factura queda pendiente para continuar en caja.' : `La DGII no recibió el e-CF${ecfResult.ecfDocument?.eNcf ? ' ' + ecfResult.ecfDocument.eNcf : ''}: ${result.error || ecfResult.ecfDocument?.dgiiMessage || 'sin respuesta'}. La venta queda pendiente de facturar y se puede reintentar.`,
-          ...(!registeredSalonBuyer && { ecfResult }),
+          error: `La DGII no recibió el e-CF${ecfResult.ecfDocument?.eNcf ? ' ' + ecfResult.ecfDocument.eNcf : ''}: ${result.error || ecfResult.ecfDocument?.dgiiMessage || 'sin respuesta'}. La venta queda pendiente de facturar y se puede reintentar.`,
+          ecfResult,
         });
       }
 
-      return res.json(registeredSalonBuyer ? { id: updatedInvoice.id, isBilled: true } : { ...updatedInvoice, branch: invoice.branch, ecfResult });
+      return res.json({ ...updatedInvoice, branch: invoice.branch, ecfResult });
     }
 
     // ── NCF Tradicional (B01, B02, B14, B15, NoFiscal) ──
@@ -891,7 +776,7 @@ router.post('/:id/bill', authorize(...rolesFor('orders'), 'barber'), async (req,
       });
     });
 
-    res.json(registeredSalonBuyer ? { id: updatedInvoice.id, isBilled: true } : updatedInvoice);
+    res.json(updatedInvoice);
   } catch (error) {
     next(error);
   }

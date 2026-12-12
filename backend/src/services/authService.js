@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import prisma from '../db.js';
 import { sendMail } from './emailService.js';
 
-import { requireJwtSecret, publicCompany } from './security.js';
+import { requireJwtSecret, publicCompany, isActiveAccount } from './security.js';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
 const REFRESH_TOKEN_EXPIRES_IN = process.env.REFRESH_TOKEN_EXPIRES_IN || '7d';
 const BILLING_BLOCK_MODE = process.env.BILLING_BLOCK_MODE || 'auto';
@@ -93,7 +93,7 @@ export const authService = {
     // Determinar modo de pedido según tipo de actividad comercial
     const CRAFT_BUSINESS_TYPES = new Set([
       'restaurante', 'comida_rapida', 'food_truck', 'cafeteria', 'reposteria',
-      'tienda_regalos', 'tienda_personalizada', 'libreria', 'floristeria', 'salon', 'barberia'
+      'tienda_regalos', 'tienda_personalizada', 'libreria', 'floristeria'
     ]);
     const resolvedBusinessType = businessType || 'otro';
     const initialOrderMode = CRAFT_BUSINESS_TYPES.has(resolvedBusinessType) ? 'craft' : 'distributor';
@@ -178,7 +178,7 @@ export const authService = {
       throw new Error('Credenciales inválidas');
     }
 
-    if (user.status !== 'active') {
+    if (!isActiveAccount(user)) {
       throw new Error('Tu cuenta está desactivada. Contacta al administrador.');
     }
 
@@ -243,7 +243,7 @@ export const authService = {
         include: { company: true }
       });
 
-      if (!user || user.status !== 'active') {
+      if (!user || !isActiveAccount(user)) {
         throw new Error('Usuario no encontrado o inactivo');
       }
 

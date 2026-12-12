@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 import prisma from '../db.js';
 
-import { requireJwtSecret, isAccessPayload } from '../services/security.js';
+import { requireJwtSecret, isAccessPayload, isActiveAccount } from '../services/security.js';
 const BILLING_ENFORCEMENT_ENABLED = process.env.BILLING_ENFORCEMENT_ENABLED !== 'false';
 const BILLING_BLOCK_MODE = process.env.BILLING_BLOCK_MODE || 'auto'; // auto | write | hard
 const VALID_BLOCK_MODES = new Set(['auto', 'write', 'hard']);
@@ -30,8 +30,8 @@ function getEffectiveBlockMode(company) {
   return VALID_BLOCK_MODES.has(mode) ? mode : BILLING_BLOCK_MODE;
 }
 
-export function shouldBlockRequest(req, company) {
-  if (!BILLING_ENFORCEMENT_ENABLED || !isCompanyBlocked(company)) return false;
+function shouldBlockRequest(req, company) {
+  if (!isCompanyBlocked(company)) return false;
 
   const method = req.method.toUpperCase();
   const status = company?.billingStatus;
@@ -62,25 +62,6 @@ export function shouldBlockRequest(req, company) {
 
   return false;
 }
-
-// El rol barbero solo usa la página de su celular: entrada, salida y cierre de su turno, y el cobro de sus turnos
-// (crear la factura, facturarla y registrar el pago con PUT, como el POS; invoices.js limita cada una a sus turnos).
-// Además, el arranque de la app (checkAuth y el login) lee /auth/me y GET /settings, y si fallan cierra la sesión;
-// el instalador baja por /updates. Todo lo demás responde 403.
-const BARBER_ALLOWED = [
-  [null, /^\/api\/auth(\/|$)/],
-  [null, /^\/api\/salon(\/|$)/],
-  ['POST', /^\/api\/invoices\/?$/],
-  ['POST', /^\/api\/invoices\/[^/]+\/bill\/?$/],
-  ['PUT', /^\/api\/invoices\/[^/]+\/?$/],
-  ['POST', /^\/api\/shifts\/[^/]+\/close\/?$/],
-  ['GET', /^\/api\/settings\/?$/],
-  ['GET', /^\/api\/updates\//],
-];
-export const barberAllowed = (method, url = '') => {
-  const path = url.split('?')[0];
-  return BARBER_ALLOWED.some(([m, re]) => (!m || m === method) && re.test(path));
-};
 
 /**
  * Middleware de autenticación - Solo JWT
@@ -142,11 +123,11 @@ export const authenticate = async (req, res, next) => {
       return res.status(401).json({ error: 'Usuario no encontrado' });
     }
     
-    if (user.status !== 'active') {
+    if (!isActiveAccount(user)) {
       return res.status(403).json({ error: 'Usuario inactivo' });
     }
 
-    if (shouldBlockRequest(req, user.company)) {
+    if (BILLING_ENFORCEMENT_ENABLED && shouldBlockRequest(req, user.company)) {
       return res.status(402).json({
         error: 'Acceso bloqueado por estado de pago de la empresa',
         billing: {
@@ -160,10 +141,6 @@ export const authenticate = async (req, res, next) => {
       });
     }
     
-    if (user.role === 'barber' && !barberAllowed(req.method?.toUpperCase(), req.originalUrl || req.url)) {
-      return res.status(403).json({ error: 'No tienes permiso para realizar esta acción' });
-    }
-
     // Añadir usuario y compañía al request
     req.user = user;
     req.companyId = user.companyId;
@@ -249,7 +226,7 @@ export const optionalAuth = async (req, res, next) => {
         }
       });
       
-      if (user && user.status === 'active') {
+      if (isActiveAccount(user)) {
         req.user = user;
         req.companyId = user.companyId;
         req.company = user.company;

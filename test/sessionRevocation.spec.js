@@ -14,22 +14,22 @@ beforeEach(() => {
 });
 
 it('revoca solo la sesión que corresponde a la llave presentada', async () => {
-  const refreshToken = jwt.sign({ userId: 'barbero', type: 'refresh' }, secret);
+  const refreshToken = jwt.sign({ userId: 'operador', type: 'refresh' }, secret);
   await authService.logout(undefined, refreshToken);
   expect(deleteMany).toHaveBeenCalledWith({
-    where: { userId: 'barbero', tokenHash: createHash('sha256').update(refreshToken).digest('hex') },
+    where: { userId: 'operador', tokenHash: createHash('sha256').update(refreshToken).digest('hex') },
   });
 });
 
 it('rechaza un token de acceso o uno con firma inválida para revocar la sesión', async () => {
-  const accessToken = jwt.sign({ userId: 'barbero' }, secret);
-  const invalidToken = jwt.sign({ userId: 'barbero', type: 'refresh' }, 'otra-llave');
+  const accessToken = jwt.sign({ userId: 'operador' }, secret);
+  const invalidToken = jwt.sign({ userId: 'operador', type: 'refresh' }, 'otra-llave');
   await expect(authService.logout(undefined, accessToken)).rejects.toMatchObject({ status: 401 });
   await expect(authService.logout(undefined, invalidToken)).rejects.toMatchObject({ name: 'JsonWebTokenError' });
   expect(deleteMany).not.toHaveBeenCalled();
 });
 
 it('distingue renovaciones emitidas para la misma cuenta en el mismo segundo', () => {
-  const user = { id: 'barbero', companyId: 'barberia', role: 'barber' };
+  const user = { id: 'operador', companyId: 'empresa', role: 'cashier' };
   expect(authService.generateTokens(user).refreshToken).not.toBe(authService.generateTokens(user).refreshToken);
 });

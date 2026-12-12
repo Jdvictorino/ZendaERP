@@ -1,11 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { expect, it } from 'vitest';
 import { BUSINESS_TYPES } from '../src/components/registration/validation.js';
 
-describe('tipos de negocio', () => {
-  it('salones y barberías se ofrecen en el modo Tienda', () => {
-    const tienda = BUSINESS_TYPES.find(g => g.group.startsWith('Modo Tienda')).options.map(([v]) => v);
-    expect(tienda).toEqual(expect.arrayContaining(['salon', 'barberia']));
-    const dist = BUSINESS_TYPES.find(g => g.group.startsWith('Modo Distribuidor')).options.map(([v]) => v);
-    expect(dist).not.toContain('salon');
-  });
+it('el registro solo ofrece rubros vigentes', () => {
+  const types = BUSINESS_TYPES.flatMap(group => group.options.map(([value]) => value));
+  expect(types).toContain('restaurante');
+  expect(types).toContain('ferreteria');
+  expect(types).not.toContain('salon');
+  expect(types).not.toContain('barberia');
 });

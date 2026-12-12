@@ -5,6 +5,7 @@ import { authenticate } from '../middleware/auth.js';
 import rateLimit from 'express-rate-limit';
 import prisma from '../db.js';
 import { newPasswordSchema } from '../services/password.js';
+import { isRetiredBusinessType } from '../services/security.js';
 import { verifyPin } from '../services/pin.js';
 import { APPROVERS, issueApproval } from '../services/approvals.js';
 
@@ -24,7 +25,7 @@ const registerSchema = z.object({
   idNumber: z.string().optional(),
   gender: z.string().optional(),
   cargo: z.string().trim().max(60).optional(),
-  businessType: z.string().optional(),
+  businessType: z.string().refine(type => !isRetiredBusinessType(type), 'Selecciona un rubro disponible').optional(),
   address: z.union([
     z.object({
       street: z.string().optional(),

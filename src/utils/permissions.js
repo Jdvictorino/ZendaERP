@@ -6,7 +6,6 @@ export const ROLE_OPTIONS = [
   { value: 'driver', label: 'Repartidor' },
   { value: 'accountant', label: 'Contador' },
   { value: 'viewer', label: 'Solo Lectura' },
-  { value: 'barber', label: 'Barbero' }
 ];
 
 // Cargo: el puesto del empleado (solo informativo, sale en el perfil y en documentos).
@@ -43,9 +42,6 @@ export const VIEW_PERMISSIONS = {
   offers: ['admin', 'manager'],
   'company-profile': ['admin', 'manager', 'supervisor', 'cashier', 'driver', 'accountant', 'viewer'],
   settings: ['admin', 'manager'],
-  'salon-barber': ['barber'],
-  'salon-queue': ['admin', 'manager', 'supervisor', 'cashier'],
-  'salon-agenda': ['admin', 'manager', 'supervisor', 'cashier']
 };
 
 export const canAccessView = (role, view) => {
