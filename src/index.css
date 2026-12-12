@@ -338,13 +338,6 @@ button, a, [role="button"] {
   background: radial-gradient(ellipse at 18% 15%, theme('colors.brand.900'), transparent 56%), rgb(var(--surface-muted));
 }
 
-.staff-page {
-  @apply min-h-screen bg-surface text-ink sm:min-h-0 sm:my-8 sm:rounded-2xl sm:border sm:border-line sm:shadow-card;
-  padding: max(1.25rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
-}
-
-.staff-page h1 { @apply text-2xl; }
-.staff-page label { @apply text-sm font-semibold text-ink-soft; }
 
 .ui-button { @apply cursor-pointer active:brightness-90; }
 .ui-button:disabled { @apply cursor-default; }
@@ -534,8 +527,4 @@ button, a, [role="button"] {
   body, .dark body { background: #fff !important; color: #000 !important; }
   .card, .modal-panel { box-shadow: none !important; border-color: #d1d5db !important; break-inside: avoid; }
   main { padding: 0 !important; margin: 0 !important; }
-  /* "Imprimir" del QR de entrada (SalonSettings): solo esa tarjeta */
-  body.printing-qr * { visibility: hidden !important; }
-  body.printing-qr [data-print-qr="active"], body.printing-qr [data-print-qr="active"] * { visibility: visible !important; }
-  body.printing-qr [data-print-qr="active"] { position: absolute; left: 0; top: 0; border: 0; }
 }

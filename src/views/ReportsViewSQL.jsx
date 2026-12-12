@@ -1,3 +1,4 @@
+import ListTools from '../components/ui/ListTools.jsx';
 import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useState, useMemo } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -12,7 +13,7 @@ import Button from '../components/ui/Button.jsx';
 import { useApiCrud } from '../hooks/useApi.js';
 import { storedUserIsLimited } from '../hooks/useBranchScope.js';
 import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
-import { loadScript } from '../utils/loadScript.js';
+import { exportListExcel } from '../utils/listExcel.js';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import { baseQuantity, roundQty } from '../utils/units.js';
 import { isVoidInvoice } from '../utils/invoiceStatus.js';
@@ -432,11 +433,9 @@ const ReportsViewSQL = ({ companyProfile }) => {
                 toast.error('No hay datos en el período y filtros elegidos.', { id: toastId });
                 return;
             }
-            await loadScript('https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js');
-            const workbook = window.XLSX.utils.book_new();
-            window.XLSX.utils.book_append_sheet(workbook, window.XLSX.utils.json_to_sheet(rows), 'Filtrado');
+            const headers = [...new Set(rows.flatMap(row => Object.keys(row)))];
             const stamp = fromDate && toDate ? `${fromDate}_${toDate}` : `${reportYear}${String(reportMonth + 1).padStart(2, '0')}`;
-            window.XLSX.writeFile(workbook, `Reporte_${stamp}.xlsx`);
+            await exportListExcel({ headers, rows: rows.map(row => headers.map(key => row[key])), sheetName: 'Filtrado', filename: `Reporte_${stamp}` });
             toast.success('Archivo exportado.', { id: toastId });
         } catch (error) {
             console.error('Export filtered error:', error);
@@ -467,6 +466,23 @@ const ReportsViewSQL = ({ companyProfile }) => {
             </PageBanner>
 
             <FilterBar
+                tools={<ListTools view="reports"
+                    filters={{ reportMonth, reportYear, fromDate, toDate, filterCustomer, filterProduct,
+                        filterCustomerCategory, minPrice, maxPrice, statusFilter, reportScope, branchId }}
+                    onApply={value => {
+                        setReportMonth(value.reportMonth);
+                        setReportYear(value.reportYear);
+                        setFromDate(value.fromDate);
+                        setToDate(value.toDate);
+                        setFilterCustomer(value.filterCustomer);
+                        setFilterProduct(value.filterProduct);
+                        setFilterCustomerCategory(value.filterCustomerCategory);
+                        setMinPrice(value.minPrice);
+                        setMaxPrice(value.maxPrice);
+                        setStatusFilter(value.statusFilter);
+                        setReportScope(limited ? 'sales' : value.reportScope);
+                        setBranchId(value.branchId);
+                    }} />}
                 active={!!(fromDate || toDate || filterCustomer || filterCustomerCategory || filterProduct || statusFilter || minPrice || maxPrice) || reportScope !== 'sales'}
                 onClear={() => { setFromDate(''); setToDate(''); setFilterCustomer(''); setFilterCustomerCategory(''); setFilterProduct(''); setStatusFilter(''); setMinPrice(''); setMaxPrice(''); setReportScope('sales'); }}
             >

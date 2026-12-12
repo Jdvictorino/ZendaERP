@@ -1,3 +1,4 @@
+import CustomRecordFields, { useCustomRecordFields } from '../common/CustomRecordFields.jsx';
 import { FormPageHeader } from '../ui/PageBanner.jsx';
 import React, { useState, useEffect } from 'react';
 import ProfilePicture from '../common/ProfilePicture.jsx';
@@ -11,7 +12,8 @@ const ID_HELP = { informal: 'Para estas compras tu empresa emite el comprobante 
 // Lo guardado: el tipo, o persona física si la identificación tiene 11 dígitos
 const initialType = (s) => s.supplierType || (/^\d{11}$/.test(String(s.identificationNumber || s.rnc || '').replace(/\D/g, '')) ? 'persona_fisica' : 'empresa');
 
-const SupplierModal = ({ supplier, onClose, onSave, isQuickAdd = false, fullPage = false }) => {
+const SupplierModal = ({ supplier, onClose, onSave, isQuickAdd = false, fullPage = false, customFieldDefinitions }) => {
+    const custom = useCustomRecordFields(customFieldDefinitions?.suppliers, supplier);
     // --- ESTADO INICIAL CON TODOS LOS NUEVOS CAMPOS ---
     const [formData, setFormData] = useState({
         name: '',
@@ -87,7 +89,7 @@ const SupplierModal = ({ supplier, onClose, onSave, isQuickAdd = false, fullPage
         if (!validate()) return;
         setSubmitting(true);
         try {
-            const dataToSave = { ...formData, identificationNumber: normalizeSupplierId(formData.supplierType, formData.identificationNumber).value || '' };
+            const dataToSave = { ...formData, ...custom.payload(), identificationNumber: normalizeSupplierId(formData.supplierType, formData.identificationNumber).value || '' };
             // La imagen ya está en base64 en formData.logo si se seleccionó una nueva
             // El backend puede almacenarla directamente o convertirla según necesite
             await onSave(dataToSave);
@@ -200,6 +202,7 @@ const SupplierModal = ({ supplier, onClose, onSave, isQuickAdd = false, fullPage
                             </div>
                         </fieldset>
 
+                        <CustomRecordFields model={custom} />
                         <div className="flex justify-end gap-2 pt-4">
                             <Button type="button" variant="secondary" onClick={onClose} disabled={submitting}>Cancelar</Button>
                             <Button type="submit" disabled={submitting}>{submitting ? 'Guardando...' : 'Guardar Proveedor'}</Button>

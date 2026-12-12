@@ -1,3 +1,4 @@
+import { prepareDocumentEmail } from '../../utils/emailTemplates.js';
 import PageBanner from '../ui/PageBanner.jsx';
 import React, { useState, useMemo, useId } from 'react';
 import { FileText, Download, FileSignature, XCircle, Trash2, Edit, Save, X, Printer, ArrowLeft, Mail, Wallet, FileMinus, FilePlus, MessageCircle } from 'lucide-react';
@@ -24,7 +25,6 @@ import { badgeClass } from '../ui/Badge.jsx';
 import { orderStatusClass } from '../../utils/invoiceStatus.js';
 import { openWhatsapp } from '../../utils/openWhatsapp.js';
 import { waNumber, waUrl, invoiceWhatsappText } from '../../utils/collectionReminders.js';
-import { smtpConfigured } from '../../utils/smtpConfigured.js';
 
 /** Un documento del pedido con sus propias acciones (ver, descargar, enviar…). */
 const DocRow = ({ title, hint, children }) => (
@@ -58,91 +58,12 @@ const InvoiceDetailModal = ({ invoice, companyProfile, customers, creditNotes, d
     const [emailModalData, setEmailModalData] = useState({ docName: '', filename: '', base64Attachment: '' });
     const uid = useId();
 
-    const handleOpenEmailModal = async (docType, docObject = invoice) => {
-        let docName = '';
-        let filename = '';
-        let defaultSubject = '';
-        let defaultBody = '';
-
-        const clientEmail = customerDetails?.email || '';
-
-        if (docType === 'invoice') {
-            const num = docObject.invoiceNumber || docObject.orderNumber || 'N/A';
-            docName = `Factura ${num}`;
-            filename = `factura-${num}.pdf`;
-            defaultSubject = `[Zenda ERP] Factura ${num}`;
-            defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su factura correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
-        } else if (docType === 'quote') {
-            const num = docObject.orderNumber || 'N/A';
-            docName = `Cotización ${num}`;
-            filename = `cotizacion-${num}.pdf`;
-            defaultSubject = `[Zenda ERP] Cotización ${num}`;
-            defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su cotización correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
-        } else if (docType === 'credit-note') {
-            const num = docObject.creditNoteNumber || 'N/A';
-            docName = `Nota de Crédito ${num}`;
-            filename = `nota-credito-${num}.pdf`;
-            defaultSubject = `[Zenda ERP] Nota de Crédito ${num}`;
-            defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su nota de crédito correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
-        } else if (docType === 'debit-note') {
-            const num = docObject.debitNoteNumber || 'N/A';
-            docName = `Nota de Débito ${num}`;
-            filename = `nota-debito-${num}.pdf`;
-            defaultSubject = `[Zenda ERP] Nota de Débito ${num}`;
-            defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su nota de débito correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
-        }
-
-        const hasSmtpConfig = smtpConfigured(companyProfile);
-
-        if (hasSmtpConfig) {
-            try {
-                toast.loading('Generando documento PDF...', { id: 'pdf-gen' });
-                const dataUrl = await generatePDF(
-                    docObject,
-                    docType,
-                    companyProfile,
-                    customerDetails,
-                    emitterInfoForPDF,
-                    'dataurl'
-                );
-                toast.dismiss('pdf-gen');
-
-                if (!dataUrl) {
-                    toast.error('No se pudo generar el documento PDF.');
-                    return;
-                }
-
-                const base64Attachment = dataUrl.split(',')[1];
-                setEmailModalData({
-                    docName,
-                    filename,
-                    base64Attachment
-                });
-                setShowEmailModal(true);
-            } catch (error) {
-                toast.dismiss('pdf-gen');
-                console.error('Error al preparar email:', error);
-                toast.error('Error al generar el PDF para adjuntar.');
-            }
-        } else {
-            toast.success('Abriendo cliente de correo nativo... ¡Descarga y adjunta el PDF!');
-            try {
-                generatePDF(
-                    docObject,
-                    docType,
-                    companyProfile,
-                    customerDetails,
-                    emitterInfoForPDF,
-                    'download'
-                );
-            } catch (err) {
-                console.error('Auto-download PDF failed:', err);
-            }
-
-            const mailtoUrl = `mailto:${encodeURIComponent(clientEmail)}?subject=${encodeURIComponent(defaultSubject)}&body=${encodeURIComponent(defaultBody)}`;
-            window.location.href = mailtoUrl;
-        }
-    };
+    const handleOpenEmailModal = (type, document = invoice) =>
+        prepareDocumentEmail({
+            type, document, originalInvoice: invoice, customer: customerDetails, company: companyProfile,
+            renderPdf: action => generatePDF(document, type, companyProfile, customerDetails, emitterInfoForPDF, action),
+            onCompose: data => { setEmailModalData(data); setShowEmailModal(true); },
+        });
 
     const customerDetails = useMemo(() => (customers || []).find(c => c.id === invoice.customerId), [customers, invoice.customerId]);
     const waPhone = waNumber(customerDetails?.phone);
@@ -568,9 +489,7 @@ const InvoiceDetailModal = ({ invoice, companyProfile, customers, creditNotes, d
                  isOpen={showEmailModal} 
                  onClose={() => setShowEmailModal(false)} 
                  defaultEmail={customerDetails?.email || ''} 
-                 docName={emailModalData.docName} 
-                 filename={emailModalData.filename} 
-                 base64Attachment={emailModalData.base64Attachment} 
+                 {...emailModalData}
              />}
         </>
     );

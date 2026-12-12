@@ -29,6 +29,6 @@ describe('totp', () => {
   });
   it('generateSecret da base32 de 32 caracteres y otpauthUri es exacto', () => {
     expect(generateSecret()).toMatch(/^[A-Z2-7]{32}$/);
-    expect(otpauthUri('ABC', 'a@b.com')).toBe('otpauth://totp/Zenda%20ERP:a@b.com?secret=ABC&issuer=Zenda%20ERP');
+    expect(otpauthUri('ABC', 'a@b.com')).toBe('otpauth://totp/Zenda%20ERP:a%40b.com?secret=ABC&issuer=Zenda%20ERP');
   });
 });

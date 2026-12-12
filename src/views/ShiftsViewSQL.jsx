@@ -19,20 +19,20 @@ import EmptyState from '../components/ui/EmptyState.jsx';
 import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
 import FilterBar, { DateRangeField, FilterField, SearchField } from '../components/ui/FilterBar.jsx';
 import CloseShiftModal from '../components/modals/CloseShiftModal.jsx';
+import { isArchivedRegister } from '../../backend/src/services/cashRegisters.js';
 import { invoices as invoicesApi } from '../api/client.js';
 
-const isBarberShift = (s) => !!s?.registerId?.startsWith('barber:');
-// "Barbero <nombre>" en lugar del barber:<uuid> crudo
-const registerLabel = (s) => (isBarberShift(s) ? `Barbero ${s.user?.firstName || ''} ${s.user?.lastName || ''}`.trim() : s?.registerId || '');
+const isArchivedShift = (shift) => isArchivedRegister(shift?.registerId);
+const registerLabel = (shift) => isArchivedShift(shift)
+  ? `Caja archivada ${shift.user?.firstName || ''} ${shift.user?.lastName || ''}`.trim()
+  : shift?.registerId || '';
 
 export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
   const currency = companyProfile?.currency || 'USD';
   const [branchId, setBranchId] = useBranchFilter('shifts');
-  // includeBarbers: sin él el servidor oculta los turnos de barbero (así el POS no los toma por la caja)
-  const { data: cashShifts, loading, error, remove, refetch } = useApiCrud('/shifts', { params: { includeBarbers: 1, ...(branchId ? { branchId } : {}) } });
+  const { data: cashShifts, loading, error, remove, refetch } = useApiCrud('/shifts', { params: { includeArchived: 1, ...(branchId ? { branchId } : {}) } });
   const [closing, setClosing] = useState(null);
   const [closingInvoices, setClosingInvoices] = useState([]);
-  // El cuadre del barbero necesita los cobros hechos en su turno
   const startClosing = async (s) => {
     try { setClosingInvoices((await invoicesApi.list({ paymentShiftId: s.id })).data || []); setClosing(s); }
     catch (e) { toast.error(e?.message || 'No se pudieron cargar los cobros del turno.'); }
@@ -46,8 +46,8 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
 
   const role = (currentUserProfile?.role || '').toLowerCase();
   const isAdminUser = role === 'admin';
-  const canCloseBarber = isAdminUser || role === 'manager'; // el servidor deja cerrar el turno de un barbero a admin y gerente
-  const hasActions = isAdminUser || canCloseBarber;
+  const canCloseArchived = isAdminUser || role === 'manager';
+  const hasActions = isAdminUser || canCloseArchived;
 
   const parseDate = (value) => {
     if (!value) return null;
@@ -116,7 +116,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
   };
 
   const registers = companyProfile?.cash?.registers || [];
-  const barberRegisters = [...new Map((cashShifts || []).filter(isBarberShift).map(s => [s.registerId, registerLabel(s)])).entries()];
+  const archivedRegisters = [...new Map((cashShifts || []).filter(isArchivedShift).map(s => [s.registerId, registerLabel(s)])).entries()];
 
   const handleDeleteShift = async (shift) => {
     if (!isAdminUser) return;
@@ -178,7 +178,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
           <select className="input-base" value={registerId} onChange={e => setRegisterId(e.target.value)}>
             <option value="">Todas las cajas</option>
             {registers.map(r => <option key={r.id} value={r.id}>{r.name || r.id}</option>)}
-            {barberRegisters.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            {archivedRegisters.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </FilterField>
         <DateRangeField from={fromDate} to={toDate} onFromChange={setFromDate} onToChange={setToDate} />
@@ -229,7 +229,7 @@ export default function ShiftsViewSQL({ companyProfile, currentUserProfile }) {
                       </td>
                       {hasActions && (
                         <td className="p-3 text-right">
-                          {canCloseBarber && s.status === 'open' && isBarberShift(s) && (
+                          {canCloseArchived && s.status === 'open' && isArchivedShift(s) && (
                             <Button variant="secondary" size="sm" className="mr-2" onClick={() => startClosing(s)}>Cerrar turno</Button>
                           )}
                           {isAdminUser && <Button

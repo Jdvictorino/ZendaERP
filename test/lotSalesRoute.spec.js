@@ -13,6 +13,7 @@ const products = [
 const created = [];
 const tx = {
   $queryRaw: vi.fn(async () => []),
+  internalNumberSeries: { findUnique: vi.fn(async () => null), upsert: vi.fn() },
   invoice: { findFirst: vi.fn(async () => null), create: vi.fn(async ({ data }) => { created.push(data); return { id: 'inv', orderNumber: 'ORD-000001', total: 0, items: [] }; }) },
   branch: { findFirst: vi.fn(async () => ({ id: 'b' })) },
   inventoryLog: { create: vi.fn() },

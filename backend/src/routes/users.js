@@ -1,21 +1,20 @@
+import { auditedChange } from '../services/companyChange.js';
 import { Router } from 'express';
 import { z } from 'zod';
-import bcrypt from 'bcryptjs';
 import prisma from '../db.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { normalizeEmail } from '../services/authService.js';
 import { nextEmployeeId } from '../services/employeeNumber.js';
-import { PASSWORD_MIN } from '../services/security.js';
+import { hashPassword, newPasswordSchema } from '../services/password.js';
 import { hashPin } from '../services/pin.js';
 import { branchWarehouseDecision } from '../services/branchScope.js';
-import { autoEnableOwnShift } from '../services/salon.js';
 
 const router = Router();
 router.use(authenticate);
 router.use(authorize('admin')); // Solo admin puede gestionar usuarios
 
 // Los mismos roles que ofrece la app (ROLE_OPTIONS en src/utils/permissions.js)
-const ALLOWED_ROLES = ['admin', 'manager', 'supervisor', 'cashier', 'driver', 'accountant', 'viewer', 'barber'];
+const ALLOWED_ROLES = ['admin', 'manager', 'supervisor', 'cashier', 'driver', 'accountant', 'viewer'];
 
 const hasOtherActiveAdmin = async (companyId, userId) =>
   (await prisma.user.count({ where: { companyId, role: 'admin', status: 'active', id: { not: userId } } })) > 0;
@@ -25,7 +24,7 @@ const emptyToUndefined = (val) => (val === '' || val === null) ? undefined : val
 
 const userSchema = z.object({
   email: z.string().email('Email inválido'),
-  password: z.preprocess(emptyToUndefined, z.string().min(PASSWORD_MIN, 'La contraseña debe tener al menos 8 caracteres').optional()),
+  password: z.preprocess(emptyToUndefined, newPasswordSchema.optional()),
   firstName: z.preprocess(emptyToUndefined, z.string().optional()),
   lastName: z.preprocess(emptyToUndefined, z.string().optional()),
   // employeeId no se acepta del cliente: lo asigna el servidor al crear (EMP-00001)
@@ -149,7 +148,7 @@ router.get('/:id', async (req, res, next) => {
  */
 router.post('/', async (req, res, next) => {
   try {
-    const data = userSchema.parse(req.body);
+    const data = userSchema.extend({ password: newPasswordSchema }).parse(req.body);
     if (!(await warehouseOk(req.companyId, data.warehouseId))) return res.status(400).json({ error: 'Almacén no válido' });
     const rules = await branchRules(req.companyId, data);
     if (rules.error) return res.status(400).json({ error: rules.error });
@@ -168,9 +167,7 @@ router.post('/', async (req, res, next) => {
       return res.status(409).json({ error: 'El correo electrónico ya está registrado' });
     }
 
-    // Si no hay contraseña, generar una temporal
-    const password = data.password || Math.random().toString(36).slice(-8);
-    const hashedPassword = await bcrypt.hash(password, 12);
+    const hashedPassword = await hashPassword(data.password);
 
     // Preparar datos para Prisma (mapear photoURL -> photoUrl)
     const { password: _, pin, photoURL, ...rest } = data;
@@ -183,7 +180,7 @@ router.post('/', async (req, res, next) => {
       companyId: req.companyId
     };
 
-    const user = await prisma.$transaction(async (tx) => {
+    const user = await auditedChange(prisma, req, async (tx) => {
       const created = await tx.user.create({
         data: { ...createData, employeeId: await nextEmployeeId(tx, req.companyId) },
         select: {
@@ -197,7 +194,6 @@ router.post('/', async (req, res, next) => {
           status: true
         }
       });
-      if (created.role === 'barber') await autoEnableOwnShift(tx, req.companyId);
       return created;
     });
 
@@ -277,10 +273,10 @@ router.put('/:id', async (req, res, next) => {
 
     // Si hay nueva contraseña, hashearla
     if (data.password) {
-      updateData.passwordHash = await bcrypt.hash(data.password, 12);
+      updateData.passwordHash = await hashPassword(data.password);
     }
 
-    const user = await prisma.user.update({
+    const user = await auditedChange(prisma, req, (tx) => tx.user.update({
       where: { id: req.params.id },
       data: updateData,
       select: {
@@ -302,7 +298,7 @@ router.put('/:id', async (req, res, next) => {
         warehouseId: true,
         branchId: true
       }
-    });
+    }));
 
     // Mapear photoUrl -> photoURL para el frontend
     res.json({
@@ -338,7 +334,7 @@ router.delete('/:id', async (req, res, next) => {
       return res.status(400).json({ error: 'No puedes eliminarte a ti mismo' });
     }
 
-    await prisma.user.delete({ where: { id: req.params.id } });
+    await auditedChange(prisma, req, (tx) => tx.user.delete({ where: { id: req.params.id } }));
     res.json({ message: 'Usuario eliminado' });
   } catch (error) {
     next(error);
@@ -367,11 +363,11 @@ router.patch('/:id/status', async (req, res, next) => {
       return res.status(400).json({ error: 'Es el único administrador. Asigna otro administrador antes de desactivarlo.' });
     }
 
-    const updated = await prisma.user.update({
+    const updated = await auditedChange(prisma, req, (tx) => tx.user.update({
       where: { id: req.params.id },
       data: { status },
       select: { id: true, email: true, status: true }
-    });
+    }));
 
     res.json(updated);
   } catch (error) {

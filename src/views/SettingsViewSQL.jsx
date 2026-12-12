@@ -3,41 +3,43 @@ import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useState } from 'react';
 import {
     Sliders, DollarSign, Printer, Package, Users,
-    Shield, Settings, Mail, Monitor, FileText, Bell, Scissors, Palette
+    Shield, Settings, Mail, Monitor, FileText, Bell, Palette, History
 } from 'lucide-react';
 import PreferencesTab from '../components/settings/PreferencesTab.jsx';
 import ThemesTab from '../components/settings/ThemesTab.jsx';
+import ChangeHistoryTab from '../components/settings/ChangeHistoryTab.jsx';
+import CustomFieldsTab from '../components/settings/CustomFieldsTab.jsx';
 import RegistersTab from '../components/settings/RegistersTab.jsx';
 import PrinterTab from '../components/settings/PrinterTab.jsx';
 import OrderModeTab from '../components/settings/OrderModeTab.jsx';
+import NumberingTab from '../components/settings/NumberingTab.jsx';
 import CustomerPricingTab from '../components/settings/CustomerPricingTab.jsx';
 import NcfTab, { ncfAlerts } from '../components/settings/NcfTab.jsx';
 import EmailTab from '../components/settings/EmailTab.jsx';
+import EmailTemplatesTab from '../components/settings/EmailTemplatesTab.jsx';
 import WithholdingsTab from '../components/settings/WithholdingsTab.jsx';
 import PaymentTermsTab from '../components/settings/PaymentTermsTab.jsx';
 import WarehousesTab from '../components/settings/WarehousesTab.jsx';
-import SalonSettings from '../components/settings/SalonSettings.jsx';
 import RemindersTab from '../components/settings/RemindersTab.jsx';
 import EcfConfigPanel from '../components/ecf/EcfConfigPanel.jsx';
 import useUnsavedGuard from '../hooks/useUnsavedGuard.js';
 
 // Pestañas con permisos propios (no dependen de ser administrador)
-const OWN_PERMISSIONS = ['ecf', 'almacenes', 'temas'];
+const OWN_PERMISSIONS = ['ecf', 'almacenes', 'temas', 'historial'];
 
-// canManageWarehouses: administrador o gerente; también deja cerrar presencias en Servicios y turnos
-const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, canImportPrices = false, canManageWarehouses = false }) => {
+const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, canImportPrices = false, canManageWarehouses = false, canViewHistory = isMasterUser }) => {
     const [activeTab, setActiveTab] = useState('preferencias');
     const profile = companyProfile || {};
     const canEdit = !!isMasterUser;
     const alertCount = ncfAlerts(profile.ncfSequences || []).length;
 
     const groups = [
-        { title: 'General', tabs: [{ id: 'preferencias', label: 'Preferencias', icon: Sliders }, { id: 'temas', label: 'Temas del sistema', icon: Palette }] },
+        { title: 'General', tabs: [{ id: 'preferencias', label: 'Preferencias', icon: Sliders }, { id: 'temas', label: 'Temas del sistema', icon: Palette }, { id: 'campos-personalizados', label: 'Campos personalizados', icon: FileText }] },
         { title: 'Ventas y caja', tabs: [
             { id: 'caja', label: 'Cajas y terminales', icon: Monitor },
             { id: 'impresora', label: 'Impresora de tickets', icon: Printer },
             { id: 'pedidos', label: 'Modo de pedidos', icon: Package },
-            { id: 'salon', label: 'Servicios y turnos', icon: Scissors },
+            { id: 'numeracion', label: 'Numeración interna', icon: FileText },
         ] },
         { title: 'Clientes y cobro', tabs: [
             { id: 'clientes', label: 'Categorías y precios', icon: Users },
@@ -50,7 +52,8 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
             { id: 'retenciones', label: 'Retenciones', icon: FileText },
         ] },
         ...(canManageWarehouses ? [{ title: 'Inventario', tabs: [{ id: 'almacenes', label: 'Sucursales y almacenes', icon: Package }] }] : []),
-        { title: 'Integraciones', tabs: [{ id: 'correo', label: 'Correo (SMTP)', icon: Mail }] },
+        ...(canViewHistory ? [{ title: 'Seguridad', tabs: [{ id: 'historial', label: 'Historial de cambios', icon: History }] }] : []),
+        { title: 'Integraciones', tabs: [{ id: 'correo', label: 'Correo (SMTP)', icon: Mail }, { id: 'plantillas-correo', label: 'Plantillas de correo', icon: FileText }] },
     ];
     const activeLabel = groups.flatMap((g) => g.tabs).find((t) => t.id === activeTab)?.label || '';
     const { setDirty, canLeave } = useUnsavedGuard(activeLabel);
@@ -125,10 +128,11 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
 
                     {activeTab === 'preferencias' && <PreferencesTab {...tabProps} />}
                     {activeTab === 'temas' && <ThemesTab />}
+                    {activeTab === 'campos-personalizados' && <CustomFieldsTab {...tabProps} />}
                     {activeTab === 'caja' && <RegistersTab {...tabProps} />}
                     {activeTab === 'impresora' && <PrinterTab {...tabProps} />}
                     {activeTab === 'pedidos' && <OrderModeTab {...tabProps} />}
-                    {activeTab === 'salon' && <SalonSettings {...tabProps} canClosePresence={canManageWarehouses} />}
+                    {activeTab === 'numeracion' && <NumberingTab canEdit={canEdit} setDirty={setDirty} />}
                     {activeTab === 'clientes' && <CustomerPricingTab {...tabProps} canImportPrices={canImportPrices} />}
                     {activeTab === 'plazos' && <PaymentTermsTab {...legacyProps} />}
                     {activeTab === 'recordatorios' && <RemindersTab {...legacyProps} />}
@@ -136,7 +140,9 @@ const SettingsViewSQL = ({ companyProfile = {}, onProfileUpdate, isMasterUser, c
                     {activeTab === 'ecf' && <div className="space-y-6"><EcfConfigPanel setDirty={setDirty} /></div>}
                     {activeTab === 'retenciones' && <WithholdingsTab {...legacyProps} />}
                     {activeTab === 'almacenes' && canManageWarehouses && <WarehousesTab />}
+                    {activeTab === 'historial' && canViewHistory && <ChangeHistoryTab />}
                     {activeTab === 'correo' && <EmailTab {...tabProps} />}
+                    {activeTab === 'plantillas-correo' && <EmailTemplatesTab {...tabProps} onOpenReminders={() => goTo('recordatorios')} />}
                 </div>
             </div>
         </div>

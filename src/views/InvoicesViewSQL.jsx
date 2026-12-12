@@ -1,3 +1,6 @@
+import { prepareDocumentEmail } from '../utils/emailTemplates.js';
+import ListTools from '../components/ui/ListTools.jsx';
+import { excelNumber, excelText } from '../utils/listExcel.js';
 import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * Vista de Facturas y Pedidos - Versión SQL
@@ -22,7 +25,6 @@ import { useApiCrud, useApi } from '../hooks/useApi';
 import PageSkeleton from '../components/ui/Skeleton.jsx';
 import FilterBar, { DateRangeField, FilterField, SearchField } from '../components/ui/FilterBar.jsx';
 import BranchFilter, { useBranchFilter } from '../components/ui/BranchFilter.jsx';
-import { smtpConfigured } from '../utils/smtpConfigured.js';
 
 const ORDER_STATUSES = ['Pendiente', 'En Proceso', 'Listo para Recoger', 'Completado', 'Cancelado', 'Anulado'];
 
@@ -34,7 +36,7 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
 
     const [branchId, setBranchId] = useBranchFilter('invoices');
     // Datos desde API
-    const { data: invoicesData, loading: loadingInvoices, refetch: refetchInvoices } = useApiCrud('/invoices', { params: branchId ? { branchId } : undefined });
+    const { data: invoicesData, loading: loadingInvoices, error: errorInvoices, refetch: refetchInvoices } = useApiCrud('/invoices', { params: branchId ? { branchId } : undefined });
     const { data: customersData } = useApiCrud('/customers');
 
     
@@ -48,86 +50,18 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
     const [showEmailModal, setShowEmailModal] = useState(false);
     const [emailModalData, setEmailModalData] = useState({ docName: '', filename: '', base64Attachment: '', defaultEmail: '' });
 
-    const handleOpenEmailModal = async (docType, docObject) => {
-        const client = safeCustomers.find(c => c.id === docObject.customerId) || {};
-        const clientEmail = client.email || '';
-        
-        let docName = '';
-        let filename = '';
-        let defaultSubject = '';
-        let defaultBody = '';
-
-        if (docType === 'invoice') {
-            const num = docObject.invoiceNumber || docObject.orderNumber || 'N/A';
-            docName = `Factura ${num}`;
-            filename = `factura-${num}.pdf`;
-            defaultSubject = `[Zenda ERP] Factura ${num}`;
-            defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su factura correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
-        } else if (docType === 'quote') {
-            const num = docObject.orderNumber || 'N/A';
-            docName = `Cotización ${num}`;
-            filename = `cotizacion-${num}.pdf`;
-            defaultSubject = `[Zenda ERP] Cotización ${num}`;
-            defaultBody = `Estimado cliente,\n\nAdjunto a este correo encontrará su cotización correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`;
-        }
-
-        const hasSmtpConfig = smtpConfigured(companyProfile);
-
-        const emitterInfoForPDF = docObject.emitterInfo || (currentUserProfile ? {
+    const handleOpenEmailModal = (type, document) => {
+        const customer = safeCustomers.find(c => c.id === document.customerId);
+        const emitter = document.emitterInfo || (currentUserProfile ? {
             fullName: `${currentUserProfile.firstName} ${currentUserProfile.lastName}`,
             employeeId: currentUserProfile.employeeId,
-            cargo: currentUserProfile.cargo
+            cargo: currentUserProfile.cargo,
         } : null);
-
-        if (hasSmtpConfig) {
-            try {
-                toast.loading('Generando documento PDF...', { id: 'pdf-gen' });
-                const dataUrl = await generatePDF(
-                    docObject,
-                    docType,
-                    companyProfile,
-                    client,
-                    emitterInfoForPDF,
-                    'dataurl'
-                );
-                toast.dismiss('pdf-gen');
-
-                if (!dataUrl) {
-                    toast.error('No se pudo generar el documento PDF.');
-                    return;
-                }
-
-                const base64Attachment = dataUrl.split(',')[1];
-                setEmailModalData({
-                    docName,
-                    filename,
-                    base64Attachment,
-                    defaultEmail: clientEmail
-                });
-                setShowEmailModal(true);
-            } catch (error) {
-                toast.dismiss('pdf-gen');
-                console.error('Error al preparar email:', error);
-                toast.error('Error al generar el PDF para adjuntar.');
-            }
-        } else {
-            toast.success('Abriendo cliente de correo nativo... ¡Descarga y adjunta el PDF!');
-            try {
-                generatePDF(
-                    docObject,
-                    docType,
-                    companyProfile,
-                    client,
-                    emitterInfoForPDF,
-                    'download'
-                );
-            } catch (err) {
-                console.error('Auto-download PDF failed:', err);
-            }
-
-            const mailtoUrl = `mailto:${encodeURIComponent(clientEmail)}?subject=${encodeURIComponent(defaultSubject)}&body=${encodeURIComponent(defaultBody)}`;
-            window.location.href = mailtoUrl;
-        }
+        return prepareDocumentEmail({
+            type, document, customer, company: companyProfile,
+            renderPdf: action => generatePDF(document, type, companyProfile, customer || {}, emitter, action),
+            onCompose: data => { setEmailModalData(data); setShowEmailModal(true); },
+        });
     };
 
     // Facturar pedido
@@ -315,6 +249,24 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
             </PageBanner>
             <FilterBar
                 className="mb-4"
+                tools={<ListTools view="invoices"
+                    filters={{ q, fromDate, toDate, branchId, columnFilters }}
+                    onApply={value => {
+                        setQ(value.q);
+                        setFromDate(value.fromDate);
+                        setToDate(value.toDate);
+                        setBranchId(value.branchId);
+                        setColumnFilters(value.columnFilters);
+                        if (value.columnFilters.customer || value.columnFilters.minTotal || value.columnFilters.maxTotal) setShowMoreFilters(true);
+                    }}
+                    exportDisabled={loadingInvoices || !!errorInvoices}
+                    spreadsheet={{
+                        sheetName: 'Pedidos y facturas',
+                        headers: ['N.º pedido', 'Cliente', 'Fecha', 'Total', 'Facturación', 'Estado'],
+                        rows: filteredInvoices,
+                        mapRow: inv => [excelText(inv.orderNumber), excelText(inv.customerName), formatDate(inv.date),
+                            excelNumber(inv.total), inv.isBilled ? 'Facturado' : 'Sin facturar', excelText(inv.status)],
+                    }} />}
                 count={filteredInvoices.length}
                 total={safeInvoices.length}
                 noun="pedidos"
@@ -493,10 +445,7 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
                 <SendEmailModal
                     isOpen={showEmailModal}
                     onClose={() => setShowEmailModal(false)}
-                    docName={emailModalData.docName}
-                    filename={emailModalData.filename}
-                    base64Attachment={emailModalData.base64Attachment}
-                    defaultEmail={emailModalData.defaultEmail}
+                    {...emailModalData}
                     companyProfile={companyProfile}
                 />
             )}

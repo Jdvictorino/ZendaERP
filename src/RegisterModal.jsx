@@ -72,8 +72,6 @@ export default function RegisterModal({ onClose, onRegister }) {
                                     <option value="tienda_regalos">Tienda de regalos / artículos personalizados</option>
                                     <option value="libreria">Librería</option>
                                     <option value="floristeria">Floristería</option>
-                                    <option value="salon">Salón de belleza / Estética</option>
-                                    <option value="barberia">Barbería</option>
                                 </optgroup>
                                 <optgroup label="Modo Distribuidor">
                                     <option value="distribuidora">Distribuidora / Mayorista</option>

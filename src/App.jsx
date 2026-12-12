@@ -1,4 +1,7 @@
 import BrandLogo from './components/ui/BrandLogo.jsx';
+import AccountSecurityModal from './components/modals/AccountSecurityModal.jsx';
+import { isSessionIdle } from './hooks/sessionActivity.js';
+import { INACTIVITY_MESSAGE, useIdleSession } from './hooks/useIdleSession.js';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Toaster } from 'react-hot-toast';
 import toast from 'react-hot-toast';
@@ -37,13 +40,6 @@ import AccountingView from './views/AccountingViewSQL.jsx';
 import ShipmentsView from './views/ShipmentsViewSQL.jsx';
 import DeliveryConfirmView from './views/DeliveryConfirmViewSQL.jsx';
 import MobileScannerView from './views/MobileScannerView.jsx';
-import QueueView from './views/salon/QueueView.jsx';
-import AgendaView from './views/salon/AgendaView.jsx';
-import { salonModuleOn } from './utils/salonModule.js';
-import BarberView from './views/salon/BarberView.jsx';
-import BarberDesktopNotice from './views/salon/BarberDesktopNotice.jsx';
-import StaffCheckInView from './views/salon/StaffCheckInView.jsx';
-import PublicSalonView from './views/salon/PublicSalonView.jsx';
 import CompanyProfileView from './views/CompanyProfileViewSQL.jsx';
 import SettingsView from './views/SettingsViewSQL.jsx';
 import { confirmLeave } from './hooks/useUnsavedGuard.js';
@@ -55,8 +51,6 @@ import { useNavigationItems } from './hooks/useNavigationItems.js';
 import { useBranchScope, rememberUser } from './hooks/useBranchScope.js';
 import { setPrintBranches } from './utils/branchLine.js';
 
-const INACTIVITY_LIMIT_MS = 30 * 60 * 1000;
-const ACTIVITY_EVENTS = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'];
 
 export default function App() {
     // --- Estados de la Aplicación ---
@@ -82,18 +76,6 @@ export default function App() {
         return <MobileScannerView />;
     }
 
-    // Páginas del barbero: antes del bloque por hostname, que mandaría admin.zendaerp.online al panel de la plataforma
-    if (typeof window !== 'undefined' && window.location.pathname === '/barbero') {
-        return <BarberView />;
-    }
-    if (typeof window !== 'undefined' && (window.location.pathname === '/entrada' || window.location.pathname.startsWith('/entrada/'))) {
-        return <StaffCheckInView />;
-    }
-
-    if (typeof window !== 'undefined' && /^\/(turno|pantalla)(\/|$)/.test(window.location.pathname)) {
-        return <PublicSalonView />;
-    }
-
     if (
         typeof window !== 'undefined' &&
         (window.location.pathname === '/platform-billing' ||
@@ -109,6 +91,11 @@ export default function App() {
                 const savedUser = authApi.getCurrentUser();
                 const hasToken = authApi.isAuthenticated();
                 
+                if (hasToken && isSessionIdle()) {
+                    void authApi.logout();
+                    toast(INACTIVITY_MESSAGE);
+                    return;
+                }
                 if (savedUser && hasToken) {
                     // Verificar que el token sigue siendo válido
                     try {
@@ -136,42 +123,23 @@ export default function App() {
         checkAuth();
     }, []);
 
-    const handleLogout = useCallback(async () => {
-        try {
-            await authApi.logout();
-        } catch (err) {
-            console.warn('Error en logout:', err);
-        }
+    const closeSession = useCallback(() => {
+        setShowAccountSecurity(false);
+        void authApi.logout();
         setUser(null);
         setCompanyProfile({});
+    }, []);
+    const handleLogout = useCallback(() => {
+        closeSession();
         toast.success('Sesión cerrada');
-    }, []);
+    }, [closeSession]);
 
-    const inactivityTimerRef = useRef(null);
+    const expireSession = useCallback(() => {
+        closeSession();
+        toast(INACTIVITY_MESSAGE);
+    }, [closeSession]);
 
-    const clearInactivityTimer = useCallback(() => {
-        if (inactivityTimerRef.current) {
-            clearTimeout(inactivityTimerRef.current);
-            inactivityTimerRef.current = null;
-        }
-    }, []);
-
-    const triggerSessionTimeout = useCallback(() => {
-        if (!user) return;
-        clearInactivityTimer();
-        toast('Por seguridad, tu sesión se cerró tras 30 minutos de inactividad.');
-        handleLogout();
-    }, [user, handleLogout, clearInactivityTimer]);
-
-    const scheduleInactivityTimer = useCallback(() => {
-        clearInactivityTimer();
-        inactivityTimerRef.current = setTimeout(triggerSessionTimeout, INACTIVITY_LIMIT_MS);
-    }, [clearInactivityTimer, triggerSessionTimeout]);
-
-    const registerActivity = useCallback(() => {
-        if (!user) return;
-        scheduleInactivityTimer();
-    }, [user, scheduleInactivityTimer]);
+    useIdleSession(Boolean(user), expireSession, authApi.recordActivity);
 
     useEffect(() => {
         const soundConfig = companyProfile?.notifications?.sound || {};
@@ -180,21 +148,6 @@ export default function App() {
             volume: typeof soundConfig.volume === 'number' ? soundConfig.volume : undefined,
         });
     }, [companyProfile]);
-
-    useEffect(() => {
-        if (!user) {
-            clearInactivityTimer();
-            return;
-        }
-
-        ACTIVITY_EVENTS.forEach(evt => window.addEventListener(evt, registerActivity));
-        scheduleInactivityTimer();
-
-        return () => {
-            clearInactivityTimer();
-            ACTIVITY_EVENTS.forEach(evt => window.removeEventListener(evt, registerActivity));
-        };
-    }, [user, registerActivity, scheduleInactivityTimer, clearInactivityTimer]);
 
     // App de escritorio: buscar actualización OTA al iniciar sesión (el servidor decide si a esta empresa le toca)
     const userId = user?.id;
@@ -213,22 +166,33 @@ export default function App() {
         });
     }, [userId]);
 
+    const [showAccountSecurity, setShowAccountSecurity] = useState(false);
+    const finishSignIn = async (result) => {
+        setUser(result.user);
+        try {
+            setCompanyProfile(await settingsApi.get());
+        } catch (error) {
+            console.warn('No se pudo cargar configuración:', error);
+        }
+        toast.success('¡Bienvenido!');
+    };
+
+    const handleFactorLogin = async (challengeToken, code) => {
+        setAuthError(null);
+        try {
+            await finishSignIn(await authApi.completeFactorLogin(challengeToken, code));
+        } catch (error) {
+            setAuthError(error.message || 'No se pudo verificar el código.');
+        }
+    };
+
     const handleLogin = async (email, password) => {
         setAuthError(null);
         setIsLoading(true);
         try {
             const result = await authApi.login(email, password);
-            setUser(result.user);
-            
-            // Cargar configuración de la empresa
-            try {
-                const settings = await settingsApi.get();
-                setCompanyProfile(settings);
-            } catch (settingsErr) {
-                console.warn('No se pudo cargar configuración:', settingsErr);
-            }
-            
-            toast.success('¡Bienvenido!');
+            if (result.mfaRequired) return result.challengeToken;
+            await finishSignIn(result);
         } catch (error) {
             console.error("Error de autenticación:", error);
             if (error.status === 401) {
@@ -386,10 +350,10 @@ export default function App() {
     const currentRole = currentUserProfile?.role || 'viewer';
     const { isLimited, activeBranches, activeBranchCount } = useBranchScope(user);
     useEffect(() => { setPrintBranches(activeBranches, activeBranchCount); }, [activeBranches, activeBranchCount]);
-    const navItems = useNavigationItems(currentRole, isMasterUser, isLimited, salonModuleOn(companyProfile));
+    const navItems = useNavigationItems(currentRole, isMasterUser, isLimited);
 
     useEffect(() => {
-        if (!user || user.role === 'barber') return;
+        if (!user) return;
         const openFromKeyboard = (event) => {
             if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
             if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
@@ -516,19 +480,15 @@ export default function App() {
             case 'offers':
                 return <OffersView companyProfile={companyProfile} />;
             case 'orders':
-                return (companyProfile?.orderMode || companyProfile?.settings?.orderMode) === 'distributor' || salonModuleOn(companyProfile)
+                return (companyProfile?.orderMode || companyProfile?.settings?.orderMode) === 'distributor'
                     ? <POSBillingOrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} adminUser={user} />
                     : <OrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} />;
-            case 'salon-queue':
-                return <QueueView setView={setViewWithGuard} currentUserProfile={currentUserProfile} />;
-            case 'salon-agenda':
-                return <AgendaView />;
             case 'invoices':
                 return <InvoicesView companyProfile={companyProfile} isMasterUser={isMasterUser} currentUserProfile={currentUserProfile} />;
             case 'company-profile':
                 return <CompanyProfileView companyProfile={companyProfile} onProfileUpdate={handleProfileUpdate} isMasterUser={isMasterUser} setView={setViewWithGuard} previousView={previousViewRef.current} />;
             case 'settings':
-                return <SettingsView companyProfile={companyProfile} onProfileUpdate={handleProfileUpdate} isMasterUser={isMasterUser} canImportPrices={isMasterUser || user?.role === 'manager'} canManageWarehouses={isMasterUser || user?.role === 'manager'} />;
+                return <SettingsView companyProfile={companyProfile} onProfileUpdate={handleProfileUpdate} isMasterUser={isMasterUser} canImportPrices={isMasterUser || user?.role === 'manager'} canManageWarehouses={isMasterUser || user?.role === 'manager'} canViewHistory={!isLimited && (isMasterUser || user?.role === 'manager')} />;
             case 'finance-sales-reports':
                 return <SalesReportsView companyProfile={companyProfile} isMasterUser={isMasterUser} onProfileUpdate={handleProfileUpdate} />;
             case 'finance-cash-shifts':
@@ -584,7 +544,7 @@ export default function App() {
                         progressMessage={progressMessage}
                     />
                 ) : (
-                    <LoginScreen onLogin={handleLogin} error={authError} onOpenRegister={() => setShowRegister(true)} onOpenForgot={handleOpenForgot} />
+                    <LoginScreen onLogin={handleLogin} onFactorLogin={handleFactorLogin} onClearError={() => setAuthError(null)} error={authError} onOpenRegister={() => setShowRegister(true)} onOpenForgot={handleOpenForgot} />
                 )}
 
                 {showForgotModal && (
@@ -594,7 +554,6 @@ export default function App() {
         );
     }
 
-    if (user.role === 'barber') return <BarberDesktopNotice onLogout={handleLogout} />;
 
     return (
         <div className="workspace-layout flex h-screen flex-col overflow-hidden bg-surface-muted font-sans">
@@ -604,6 +563,7 @@ export default function App() {
                     isMasterUser={isMasterUser} 
                     companyProfile={companyProfile} 
                     onLogout={handleLogout}
+                    onOpenSecurity={() => setShowAccountSecurity(true)}
                     onProfileUpdate={handleProfileUpdate}
                     currentUserProfile={currentUserProfile}
                     onEmployeeProfileUpdate={handleCurrentUserUpdate}
@@ -611,8 +571,9 @@ export default function App() {
                     onOpenModules={() => setIsModuleMenuOpen(true)}
                     onNavigate={setViewWithGuard}
             />
+            {showAccountSecurity && <AccountSecurityModal onClose={() => setShowAccountSecurity(false)} />}
             <div className="flex min-h-0 flex-1">
-                <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} salonOn={salonModuleOn(companyProfile)} />
+                <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} />
                 <main id="workspace-content" tabIndex={-1} className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                 <div key={view} className="flex-1 overflow-x-hidden overflow-y-auto bg-surface-muted px-4 pt-5 pb-24 md:px-7 md:pt-7 lg:pb-8 xl:px-9 custom-scrollbar">
                     <div className="view-enter mx-auto w-full max-w-[100rem]">

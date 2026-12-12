@@ -56,4 +56,4 @@ export function verifyTotp(secret, code, { now = Date.now(), lastStep = -1 } = {
 }
 
 export const otpauthUri = (secret, email) =>
-  `otpauth://totp/Zenda%20ERP:${email}?secret=${secret}&issuer=Zenda%20ERP`;
+  `otpauth://totp/Zenda%20ERP:${encodeURIComponent(email)}?secret=${secret}&issuer=Zenda%20ERP`;

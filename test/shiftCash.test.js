@@ -25,7 +25,7 @@ test('con dos cajas abiertas, cada turno cuenta solo sus cobros', () => {
   expect(shiftPayments(invoices, open, 'B').efectivo).toBe(290);
 });
 
-test('un turno de barbero cuenta solo sus cobros: uno sin shiftId es de la caja', () => {
+test('una caja archivada cuenta solo sus cobros: uno sin shiftId es de la caja', () => {
   const open = new Date('2026-11-15T12:00:00Z').getTime();
   const invoices = [{ status: 'Pagado', payments: [
     { date: '2026-11-15T13:00:00Z', efectivo: 500 },

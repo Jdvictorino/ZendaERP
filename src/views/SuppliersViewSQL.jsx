@@ -1,3 +1,5 @@
+import ListTools from '../components/ui/ListTools.jsx';
+import { excelText } from '../utils/listExcel.js';
 import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * SuppliersView - Versión migrada a PostgreSQL API
@@ -196,6 +198,7 @@ const SuppliersViewSQL = ({ companyProfile }) => {
             <div className="space-y-6">
                 <SupplierModal
                     supplier={editingSupplier}
+                    customFieldDefinitions={companyProfile?.customFieldDefinitions}
                     onClose={() => { setEditingSupplier(null); refetch(); }}
                     onSave={handleSave}
                     fullPage
@@ -222,7 +225,18 @@ const SuppliersViewSQL = ({ companyProfile }) => {
                     hint={supplierAnalytics.topSupplier ? `${formatCurrency(supplierAnalytics.topSupplier.total, currency)}${supplierAnalytics.topSupplier.lastDate ? ` · Última compra: ${formatDate(supplierAnalytics.topSupplier.lastDate)}` : ''}` : undefined} />
             </div>
 
-            <FilterBar count={filteredSuppliers.length} total={safeSuppliers.length} noun="proveedores" active={!!q} onClear={() => setQ('')}>
+            <FilterBar count={filteredSuppliers.length} total={safeSuppliers.length} noun="proveedores"
+                active={!!q || showInactive} onClear={() => { setQ(''); setShowInactive(false); }}
+                tools={<ListTools view="suppliers"
+                    filters={{ q, showInactive }}
+                    onApply={value => { setQ(value.q); setShowInactive(value.showInactive); }}
+                    spreadsheet={{
+                        sheetName: 'Proveedores',
+                        headers: ['Nombre', 'Identificación', 'Teléfono', 'Correo', 'Estado'],
+                        rows: filteredSuppliers,
+                        mapRow: s => [s.name, s.identificationNumber, s.phone, s.email,
+                            s.status === 'inactive' ? 'Inactivo' : 'Activo'].map(excelText),
+                    }} />}>
                 <SearchField value={q} onChange={setQ} placeholder="Nombre, teléfono o email" />
             </FilterBar>
 

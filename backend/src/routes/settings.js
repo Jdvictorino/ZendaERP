@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { CUSTOM_FIELD_ENTITIES, customFieldDefinitions, lockCustomFields } from '../services/customFields.js';
 import express from 'express';
 import { PrismaClient } from '@prisma/client';
 import { rolesFor } from '../permissions.js';
@@ -8,9 +11,10 @@ import { paymentTermsOf, validatePaymentTerms, missingTermId } from '../services
 import { remindersOf, remindersUpdate } from '../services/collectionReminders.js';
 import { DEFAULT_CUSTOMER_CATEGORIES, planCategoryChanges } from '../services/categoryPrices.js';
 import { denyLimited } from '../services/branchScope.js';
+import { auditedChange } from '../services/companyChange.js';
+import { DOCUMENT_EMAIL_TEMPLATES, documentEmailOverrides, documentTemplateError } from '../services/documentEmailTemplates.js';
 import { orderModeError } from '../services/orderModes.js';
 import { expiryWarningDays, validWarningDays } from '../services/lots.js';
-import { mergeSalon } from '../services/salon.js';
 
 
 // Columnas de la empresa que cambia el cuerpo: solo las claves presentes (un guardado parcial no borra el resto)
@@ -48,13 +52,17 @@ router.use(authenticate);
 // GET /settings - Obtener configuraciones del usuario/empresa
 // Toda escritura de settings toma el mismo bloqueo por empresa que la emisión de NCF (takeNcf en invoices.js)
 // y relee la empresa dentro de él: un guardado de Configuración nunca pisa el contador de una secuencia.
-const withSettingsLock = (companyId, fn) => prisma.$transaction(async (tx) => {
+const withSettingsLock = (req, fn) => auditedChange(prisma, req, async (tx) => {
+  const companyId = req.companyId;
+  await tx.$queryRaw`SELECT set_config('zenda.change_source', 'settings', true)`;
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`ncf:${companyId}`}))::text`;
   return fn(tx);
 });
 
 // Campos guardados en settings JSON con sus valores por defecto: GET y PUT responden igual
 export const settingsFields = (settings) => ({
+  customFieldDefinitions: customFieldDefinitions(settings),
+  emailTemplates: documentEmailOverrides(settings),
   allowCustomization: settings.allowCustomization ?? true,
   customerCategories: settings.customerCategories || DEFAULT_CUSTOMER_CATEGORIES,
   pricing: { categoryDiscounts: {}, maxDiscountPercent: 5, ...(settings.pricing || {}) },
@@ -80,7 +88,6 @@ export const settingsFields = (settings) => ({
   availableOrderModes: settings.availableOrderModes || ['craft'],
   businessType: settings.businessType || 'otro',
   inventory: { expiryWarningDays: expiryWarningDays(settings) },
-  salon: { enabled: !!settings.salon?.enabled, barberOwnShift: !!settings.salon?.barberOwnShift },
   smtp: publicSettings({ smtp: settings.smtp }).smtp || { host: '', port: 587, secure: false, user: '', pass: '', from: '' },
 });
 
@@ -165,7 +172,6 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       withholdings,
       paymentTerms,
       inventory,
-      salon,
     } = req.body; // collectionReminders se ignora aquí: tiene su ruta propia (la app 1.1.20 manda todo el perfil)
 
     if (Array.isArray(customerCategories) && customerCategories.some((c) => !String(c ?? '').trim())) {
@@ -203,7 +209,7 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
       if (ok !== regBranches.length) return res.status(400).json({ error: 'Una caja tiene una sucursal no válida' });
     }
 
-    const locked = await withSettingsLock(user.companyId, async (tx) => {
+    const locked = await withSettingsLock(req, async (tx) => {
     // Obtener settings y notifications actuales para merge
     const currentCompany = await tx.company.findUnique({
       where: { id: user.companyId },
@@ -269,9 +275,6 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
     if (inventory?.expiryWarningDays !== undefined) {
       newSettings.inventory = { ...currentSettings.inventory, expiryWarningDays: inventory.expiryWarningDays };
     }
-    if (salon && typeof salon === 'object') {
-      newSettings.salon = mergeSalon(currentSettings.salon, salon);
-    }
     if (smtp !== undefined) {
       newSettings.smtp = mergeSmtp(currentSettings.smtp, smtp);
     }
@@ -331,10 +334,116 @@ router.put('/', authorize('admin', 'manager'), denyLimited, async (req, res) => 
 const liveSequences = (company) => (Array.isArray(company.settings?.ncfSequences) ? company.settings.ncfSequences : [])
   .map((s) => (['B01', 'B02'].includes(s.code) ? { ...s, next: company[`ncf${s.code}SequenceNext`] ?? s.next } : s));
 
+const customFieldSchema = z.object({
+  id: z.string().uuid().optional(),
+  label: z.string().trim().min(1, 'Escribe un nombre para el campo.').max(60),
+  type: z.enum(['text', 'number', 'date', 'boolean', 'select']),
+  active: z.boolean(),
+  options: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
+}).superRefine((field, ctx) => {
+  if (field.type === 'select' && (!field.options.length ||
+      new Set(field.options.map(option => option.normalize('NFC').toLocaleLowerCase('es-DO'))).size !== field.options.length)) {
+    ctx.addIssue({ code: 'custom', path: ['options'], message: 'Escribe al menos una opción y evita duplicados.' });
+  }
+});
+
+router.put('/custom-fields/:entity', authorize('admin'), denyLimited, async (req, res, next) => {
+  try {
+    const { entity } = req.params;
+    if (!Object.hasOwn(CUSTOM_FIELD_ENTITIES, entity)) return res.status(404).json({ error: 'Formulario no encontrado.' });
+    const field = customFieldSchema.parse(req.body);
+    const result = await withSettingsLock(req, async tx => {
+      await lockCustomFields(tx, req.companyId, true);
+      const company = await tx.company.findUnique({ where: { id: req.companyId }, select: { settings: true } });
+      const settings = company?.settings || {};
+      const definitions = customFieldDefinitions(settings);
+      const fields = definitions[entity];
+      const previous = fields.find(item => item.id === field.id);
+      if (field.id && !previous) throw httpError(404, 'Campo personalizado no encontrado.');
+      if (previous && previous.type !== field.type) throw httpError(409, 'El tipo de un campo existente se conserva.');
+      const label = field.label.normalize('NFC');
+      if (fields.some(item => item.id !== field.id && item.label.toLocaleLowerCase('es-DO') === label.toLocaleLowerCase('es-DO'))) {
+        throw httpError(409, 'Ya existe un campo con ese nombre en este formulario.');
+      }
+      const saved = {
+        id: previous?.id || randomUUID(), label, type: field.type, active: field.active,
+        options: field.type === 'select' ? field.options : [],
+      };
+      if (previous && saved.label === previous.label && saved.active === previous.active &&
+          JSON.stringify(saved.options) === JSON.stringify(previous.options)) return definitions;
+      definitions[entity] = previous ? fields.map(item => item.id === field.id ? saved : item) : [...fields, saved];
+      await tx.company.update({ where: { id: req.companyId }, data: { settings: { ...settings, customFieldDefinitions: definitions } } });
+      await tx.companyChange.create({
+        data: {
+          companyId: req.companyId, entity: 'settings', recordId: saved.id,
+          recordName: `Campo personalizado · ${CUSTOM_FIELD_ENTITIES[entity]} · ${saved.label}`,
+          action: previous ? 'update' : 'create', actorId: req.user.id,
+          actorName: [req.user.firstName, req.user.lastName].filter(Boolean).join(' ') || null,
+          changes: { customFieldChanged: true },
+        }
+      });
+      return definitions;
+    });
+    res.json({ customFieldDefinitions: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/email-templates', authorize('admin', 'manager', ...rolesFor('invoices', 'finance-accounts-receivable')), async (req, res, next) => {
+  try {
+    const company = await prisma.company.findUnique({ where: { id: req.companyId }, select: { settings: true } });
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ emailTemplates: documentEmailOverrides(company?.settings) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/email-templates/:type', authorize('admin'), denyLimited, async (req, res, next) => {
+  try {
+    const { type } = req.params;
+    if (!Object.hasOwn(DOCUMENT_EMAIL_TEMPLATES, type)) return res.status(404).json({ error: 'Plantilla no encontrada.' });
+    const input = req.body?.template;
+    if (input !== null) {
+      const error = documentTemplateError(type, input);
+      if (error) return res.status(400).json({ error });
+    }
+    const emailTemplates = await withSettingsLock(req, async tx => {
+      const company = await tx.company.findUnique({ where: { id: req.companyId }, select: { settings: true } });
+      const settings = company?.settings || {};
+      const overrides = documentEmailOverrides(settings);
+      const previous = overrides[type];
+      if (input === null) {
+        if (!previous) return overrides;
+        delete overrides[type];
+      } else {
+        const template = { subject: input.subject.trim(), body: input.body.trim() };
+        if (previous?.subject === template.subject && previous?.body === template.body) return overrides;
+        overrides[type] = template;
+      }
+      await tx.company.update({ where: { id: req.companyId }, data: { settings: { ...settings, emailTemplates: overrides } } });
+      await tx.companyChange.create({
+        data: {
+          companyId: req.companyId, entity: 'settings', recordId: req.companyId,
+          recordName: `Plantilla de correo · ${DOCUMENT_EMAIL_TEMPLATES[type].name}`, action: 'update',
+          actorId: req.user.id,
+          actorName: [req.user.firstName, req.user.lastName].filter(Boolean).join(' ') || null,
+          changes: { emailTemplateChanged: { before: previous ? 'Personalizada' : 'Predeterminada', after: input === null ? 'Predeterminada' : 'Personalizada' } },
+        }
+      });
+      return overrides;
+    });
+    res.json({ emailTemplates });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // PUT /settings/collection-reminders - Recordatorios de cobro: completa lo recibido con lo ya guardado
 router.put('/collection-reminders', authorize('admin', 'manager'), denyLimited, async (req, res) => {
   try {
-    const result = await withSettingsLock(req.companyId, async (tx) => {
+    const result = await withSettingsLock(req, async (tx) => {
       const company = await tx.company.findUnique({ where: { id: req.companyId }, select: { settings: true } });
       const current = company?.settings || {};
       const { error, value } = remindersUpdate(current, req.body?.collectionReminders);
@@ -356,7 +465,7 @@ router.put('/ncf', authorize(...rolesFor('finance-fiscal-management')), denyLimi
     if (!Array.isArray(req.body)) {
       return res.status(400).json({ error: 'Envía la lista de secuencias NCF.' });
     }
-    const updated = await withSettingsLock(req.companyId, async (tx) => {
+    const updated = await withSettingsLock(req, async (tx) => {
     const company = await tx.company.findUnique({ where: { id: req.companyId } });
     const current = Object.fromEntries(liveSequences(company).map((s) => [s.code, Number(s.next) || 1]));
 

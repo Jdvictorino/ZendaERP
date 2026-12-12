@@ -5,6 +5,8 @@
 
 // Al usar proxy en Vite (vite.config.js) o mismos dominios en prod, la ruta relativa es más segura contra CORS y Mixed Content.
 // Si fallback absoluto es de alguna manera necesitado en un entorno sin proxy, se define acá.
+import { resetSessionActivity } from '../hooks/sessionActivity.js';
+
 export const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 function normalizeEmail(email) {
@@ -39,6 +41,7 @@ export function clearTokens() {
   localStorage.removeItem('accessToken');
   localStorage.removeItem('refreshToken');
   localStorage.removeItem('user');
+  resetSessionActivity();
 }
 
 export function getAccessToken() {
@@ -48,6 +51,20 @@ export function getAccessToken() {
 // =============================================
 // FETCH WRAPPER CON AUTH
 // =============================================
+
+async function revokeSession(access, refresh) {
+  if (!access || !refresh) return;
+  try {
+    await fetch(`${API_URL}/auth/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access}` },
+      body: JSON.stringify({ refreshToken: refresh }),
+      keepalive: true
+    });
+  } catch {
+    // La sesión local se cierra aunque no haya conexión.
+  }
+}
 
 // El servidor borra la llave al usarla: los 401 simultáneos esperan la misma renovación
 let refreshing = null;
@@ -61,15 +78,17 @@ async function renewTokens() {
     throw new Error('No refresh token available');
   }
 
+  const requestedToken = refreshToken;
   const response = await fetch(`${API_URL}/auth/refresh`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({ refreshToken })
+    body: JSON.stringify({ refreshToken: requestedToken })
   });
 
   if (!response.ok) {
+    if (refreshToken !== requestedToken) throw new Error('Session changed');
     clearTokens();
     // Sin sesión la app abre su propio inicio de sesión; '/login' en Electron (file://) deja la ventana en blanco
     window.location.reload();
@@ -77,6 +96,10 @@ async function renewTokens() {
   }
 
   const data = await response.json();
+  if (refreshToken !== requestedToken) {
+    void revokeSession(data.accessToken, data.refreshToken);
+    throw new Error('Session changed');
+  }
   setTokens(data.accessToken, data.refreshToken);
   return data.accessToken;
 }
@@ -95,14 +118,9 @@ async function fetchWithAuth(url, options = {}) {
 
   // Si el token expiró, intentar refrescar
   if (response.status === 401 && refreshToken) {
-    try {
-      const newToken = await refreshAccessToken();
-      headers['Authorization'] = `Bearer ${newToken}`;
-      response = await fetch(url, { ...options, headers });
-    } catch (error) {
-      clearTokens();
-      throw error;
-    }
+    const newToken = await refreshAccessToken();
+    headers['Authorization'] = `Bearer ${newToken}`;
+    response = await fetch(url, { ...options, headers });
   }
 
   return response;
@@ -174,6 +192,13 @@ export async function del(endpoint) {
 // API DE AUTENTICACIÓN
 // =============================================
 
+function rememberSignIn(data) {
+  setTokens(data.accessToken, data.refreshToken);
+  resetSessionActivity();
+  localStorage.setItem('user', JSON.stringify(data.user));
+  return data;
+}
+
 export const auth = {
   async login(email, password) {
     const response = await fetch(`${API_URL}/auth/login`, {
@@ -183,9 +208,31 @@ export const auth = {
     });
     
     const data = await handleResponse(response);
-    setTokens(data.accessToken, data.refreshToken);
-    localStorage.setItem('user', JSON.stringify(data.user));
-    return data;
+    return data.mfaRequired ? data : rememberSignIn(data);
+  },
+
+  async completeFactorLogin(challengeToken, code) {
+    const response = await fetch(`${API_URL}/auth/login/totp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ challengeToken, code })
+    });
+    return rememberSignIn(await handleResponse(response));
+  },
+
+  factorStatus: () => get('/auth/totp'),
+  prepareFactor: (password) => post('/auth/totp/setup', { password }),
+
+  async enableFactor(setupToken, code) {
+    const result = await post('/auth/totp/enable', { setupToken, code });
+    setTokens(result.accessToken, result.refreshToken);
+    return result;
+  },
+
+  async disableFactor(password, code) {
+    const result = await post('/auth/totp/disable', { password, code });
+    setTokens(result.accessToken, result.refreshToken);
+    return result;
   },
 
   async register(userData) {
@@ -199,21 +246,17 @@ export const auth = {
     });
     
     const data = await handleResponse(response);
-    setTokens(data.accessToken, data.refreshToken);
-    localStorage.setItem('user', JSON.stringify(data.user));
-    return data;
+    return data.mfaRequired ? data : rememberSignIn(data);
   },
 
   async logout() {
-    try {
-      await post('/auth/logout', { refreshToken });
-    } catch (e) {
-      // Ignorar errores de logout
-    }
+    const revocation = revokeSession(accessToken, refreshToken);
     clearTokens();
+    await revocation;
   },
 
   approve: (pin, action) => post('/auth/approve', { pin, action }),
+  recordActivity: () => post('/auth/activity', {}),
 
   async getProfile() {
     return get('/auth/me');
@@ -296,24 +339,6 @@ export const expenses = {
 export const users = {
   ...createResourceApi('users'),
   resetPassword: (id) => post(`/users/${id}/reset-password`)
-};
-
-export const salon = {
-  me: () => get('/salon/me'),
-  checkIn: (token) => post('/salon/check-in', { token }),
-  checkOut: () => post('/salon/check-out', {}),
-  presence: (branchId) => get('/salon/presence', { branchId }),
-  closePresence: (id) => post(`/salon/presence/${id}/close`, {}),
-  regenerateStaffQr: (branchId) => post(`/salon/branches/${branchId}/staff-qr`, {}),
-  regeneratePublicQr: (branchId) => post(`/salon/branches/${branchId}/public-qr`, {}),
-  queue: (params) => get('/salon/queue', params),
-  createTicket: (body) => post('/salon/tickets', body),
-  updateTicket: (id, body) => patch(`/salon/tickets/${id}`, body),
-  nextTicket: () => post('/salon/tickets/next', {}),
-  startTicket: (id, body = {}) => post(`/salon/tickets/${id}/start`, body),
-  finishTicket: (id) => post(`/salon/tickets/${id}/finish`, {}),
-  myQueue: () => get('/salon/my-queue'),
-  catalog: (params) => get('/salon/catalog', params)
 };
 
 export const shifts = {
@@ -698,7 +723,6 @@ const api = {
   expenses,
   users,
   shifts,
-  salon,
   shipments,
   backup,
   offers,

@@ -3,9 +3,11 @@ import React, { useState } from 'react';
 import { Eye, EyeOff, Mail, Lock, ArrowRight } from 'lucide-react';
 
 
-const LoginScreen = ({ onLogin, error, onOpenRegister, onOpenForgot }) => {
+const LoginScreen = ({ onLogin, onFactorLogin, onClearError, error, onOpenRegister, onOpenForgot }) => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [challenge, setChallenge] = useState('');
+    const [code, setCode] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
 
@@ -13,7 +15,15 @@ const LoginScreen = ({ onLogin, error, onOpenRegister, onOpenForgot }) => {
         e.preventDefault();
         setIsLoading(true);
         try {
-            await onLogin(email, password);
+            if (challenge) {
+                await onFactorLogin(challenge, code);
+            } else {
+                const token = await onLogin(email, password);
+                if (token) {
+                    setChallenge(token);
+                    setPassword('');
+                }
+            }
         } finally {
             setIsLoading(false);
         }
@@ -38,9 +48,16 @@ const LoginScreen = ({ onLogin, error, onOpenRegister, onOpenForgot }) => {
                 </div>
 
                 <div className="login-form-panel">
-                <h2 className="mb-5 text-xl font-semibold text-ink">Iniciar sesión</h2>
+                <h2 className="mb-5 text-xl font-semibold text-ink">{challenge ? 'Verifica tu cuenta' : 'Iniciar sesión'}</h2>
                 {/* Form */}
                 <form onSubmit={handleSubmit}>
+                    {challenge ? (
+                        <label className="block text-sm font-semibold">
+                            Código del autenticador o de recuperación
+                            <input autoFocus className="input-base mt-2 h-12" value={code} onChange={event => setCode(event.target.value)}
+                                autoComplete="one-time-code" maxLength={32} required />
+                        </label>
+                    ) : <>
                     {/* Email */}
                     <label htmlFor="email-address" className="mb-1.5 block text-sm font-semibold text-ink-soft">Correo electrónico</label>
                     <div className="relative">
@@ -87,6 +104,8 @@ const LoginScreen = ({ onLogin, error, onOpenRegister, onOpenForgot }) => {
                         </button>
                     </div>
 
+                    </>}
+
                     {/* Error message */}
                     {error && (
                         <div className="mt-4 px-4 py-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-800/30">
@@ -104,15 +123,17 @@ const LoginScreen = ({ onLogin, error, onOpenRegister, onOpenForgot }) => {
                             <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                         ) : (
                             <>
-                                Iniciar Sesión
+                                {challenge ? 'Verificar' : 'Iniciar Sesión'}
                                 <ArrowRight size={18} />
                             </>
                         )}
                     </button>
                 </form>
 
-                {/* Footer links */}
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                {challenge ? (
+                    <button type="button" className="mt-4 text-sm font-semibold text-brand-600" disabled={isLoading}
+                        onClick={() => { setChallenge(''); setCode(''); onClearError?.(); }}>Volver al inicio de sesión</button>
+                ) : <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
                     <button
                         type="button"
                         onClick={onOpenRegister}
@@ -127,7 +148,7 @@ const LoginScreen = ({ onLogin, error, onOpenRegister, onOpenForgot }) => {
                     >
                         ¿Olvidaste tu contraseña?
                     </button>
-                </div>
+                </div>}
 
                 {/* Brand footer */}
                 <p className="mt-7 border-t border-line pt-5 text-center text-xs font-medium text-ink-muted">

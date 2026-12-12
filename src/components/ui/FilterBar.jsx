@@ -5,7 +5,7 @@ import { Search, X } from 'lucide-react';
  * Barra de filtros única para las vistas con listados: búsqueda primero, filtros a continuación
  * (cada uno con su etiqueta) y a la derecha el conteo de resultados y "Limpiar" si hay filtros activos.
  */
-export default function FilterBar({ children, count, total, noun = 'registros', active = false, onClear, className = '' }) {
+export default function FilterBar({ children, tools, count, total, noun = 'registros', active = false, onClear, className = '' }) {
   return (
     <section aria-label="Filtros" className={`filter-bar card p-3 sm:p-4 flex flex-wrap items-end gap-3 ${className}`}>
       {children}
@@ -23,6 +23,7 @@ export default function FilterBar({ children, count, total, noun = 'registros', 
           )}
         </div>
       )}
+      {tools && <div className="w-full border-t border-line pt-3">{tools}</div>}
     </section>
   );
 }

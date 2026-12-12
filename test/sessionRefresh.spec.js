@@ -47,4 +47,32 @@ describe('renovación de sesión', () => {
     expect(localStorage.getItem('refreshToken')).toBeNull();
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  it('una renovación en curso no revive una sesión cerrada', async () => {
+    const revoked = [];
+    let finishRefresh;
+    let startRefresh;
+    const refreshStarted = new Promise(resolve => { startRefresh = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+      if (url.endsWith('/auth/refresh')) {
+        startRefresh();
+        return new Promise(resolve => { finishRefresh = resolve; });
+      }
+      if (url.endsWith('/auth/logout')) {
+        revoked.push(JSON.parse(opts.body).refreshToken);
+        return json(200, {});
+      }
+      return json(401, {});
+    }));
+
+    const request = client.post('/a', {});
+    const failedRequest = expect(request).rejects.toThrow('Session changed');
+    await refreshStarted;
+    await client.auth.logout();
+    finishRefresh(json(200, { accessToken: 'nuevo', refreshToken: 'llave-2' }));
+    await failedRequest;
+
+    expect(localStorage.getItem('refreshToken')).toBeNull();
+    expect(revoked).toEqual(['llave-1', 'llave-2']);
+  });
 });

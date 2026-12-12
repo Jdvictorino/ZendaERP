@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { rolesFor } from '../permissions.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import prisma from '../db.js';
+import { auditedChange } from '../services/companyChange.js';
 import ecfService, { xmlTag } from '../services/ecfService.js';
 import { denyLimited, isLimited } from '../services/branchScope.js';
 
@@ -64,11 +65,11 @@ router.put('/config', manageEcf, async (req, res, next) => {
       updateData.ecfEnvironment = ecfEnvironment;
     }
 
-    const company = await prisma.company.update({
+    const company = await auditedChange(prisma, req, (tx) => tx.company.update({
       where: { id: req.companyId },
       data: updateData,
       select: { ecfEnabled: true, ecfEnvironment: true },
-    });
+    }));
 
     res.json(company);
   } catch (error) {
@@ -112,13 +113,13 @@ router.post('/upload-certificate', manageEcf, async (req, res, next) => {
     }
 
     // Guardar en BD
-    await prisma.company.update({
+    await auditedChange(prisma, req, (tx) => tx.company.update({
       where: { id: req.companyId },
       data: {
         ecfCertificateB64: certificateBase64,
         ecfCertificatePass: password, // TODO: Encriptar antes de guardar
       },
-    });
+    }));
 
     // Retornar info del certificado
     const company = await prisma.company.findUnique({ where: { id: req.companyId } });

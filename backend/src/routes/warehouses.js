@@ -41,10 +41,8 @@ router.get('/', authorize(...rolesFor('products', 'orders')), async (req, res, n
         own ? tx.warehouse.findMany({ where: { companyId: req.companyId, type: 'normal', isActive: true }, select: { id: true, name: true, branch: { select: { name: true } } }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }) : null,
         tx.branch.count({ where: { companyId: req.companyId, isActive: true } })
       ]);
-      // El QR de entrada del salón solo lo ven quienes lo administran
-      const seeQr = staff.includes(req.user.role);
       return {
-        branches: seeQr ? branches : branches.map(({ staffQrToken, publicQueueToken, ...b }) => b), warehouses, workWarehouseId: work?.id ?? null, activeBranchCount,
+        branches, warehouses, workWarehouseId: work?.id ?? null, activeBranchCount,
         ...(all && { allWarehouses: all.map((w) => ({ id: w.id, name: w.name, branchName: w.branch.name })) })
       };
     });

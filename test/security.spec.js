@@ -12,5 +12,5 @@ describe('seguridad', () => {
     expect(isAccessPayload({ userId: 'u', type: 'refresh' })).toBe(false);
     expect(isAccessPayload({ type: 'approval' })).toBe(false);
   });
-  it('contraseña mínima 8', () => expect(PASSWORD_MIN).toBe(8));
+  it('contraseña mínima 15', () => expect(PASSWORD_MIN).toBe(15));
 });

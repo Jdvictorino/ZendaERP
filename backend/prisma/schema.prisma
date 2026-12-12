@@ -84,12 +84,63 @@ model Company {
   alerts            Alert[]
   billingEvents     CompanyBillingEvent[]
   branches          Branch[]
-  staffPresence     StaffPresence[]
-  serviceTickets    ServiceTicket[]
+  staffPresence     StaffPresence[] @ignore
+  serviceTickets    ServiceTicket[] @ignore
   warehouses        Warehouse[]
   stockTransfers    StockTransfer[]
 
+  changeHistory CompanyChange[]
+  savedListFilters SavedListFilter[]
+  internalNumberSeries InternalNumberSeries[]
+
   @@map("companies")
+}
+
+model InternalNumberSeries {
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  type      String
+  prefix    String
+  digits    Int
+  nextValue BigInt
+
+  @@id([companyId, type])
+  @@map("internal_number_series")
+}
+
+model CompanyChange {
+  id         String   @id @default(dbgenerated("gen_random_uuid()::text"))
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  entity     String
+  recordId   String
+  recordName String?
+  action     String
+  actorId    String?
+  actorName  String?
+  changes    Json
+  createdAt  DateTime @default(now())
+
+  @@index([companyId, createdAt, id], map: "company_change_history_time_idx")
+  @@index([companyId, entity, createdAt, id], map: "company_change_history_entity_time_idx")
+  @@map("company_change_history")
+}
+
+model SavedListFilter {
+  id        String   @id @default(uuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  view      String
+  name      String
+  nameKey   String
+  filters   Json
+  createdAt DateTime @default(now())
+
+  @@unique([companyId, userId, view, nameKey], map: "saved_list_filters_owner_view_name_key")
+  @@index([userId])
+  @@map("saved_list_filters")
 }
 
 model User {
@@ -125,6 +176,8 @@ model User {
   
   // Relaciones
   refreshTokens        RefreshToken[]
+  savedListFilters     SavedListFilter[]
+  accountTotp          AccountTotp?
   invoices             Invoice[]
   expenses             Expense[]
   purchaseOrders       PurchaseOrder[]
@@ -135,9 +188,9 @@ model User {
   countLinesCounted    InventoryCountLine[]
   cashShifts           CashShift[]
   cashMovements        CashMovement[]
-  staffPresence        StaffPresence[]
-  serviceTickets       ServiceTicket[]
-  invoiceItemsAsBarber InvoiceItem[]
+  staffPresence        StaffPresence[] @ignore
+  serviceTickets       ServiceTicket[] @ignore
+  invoiceItemsAsBarber InvoiceItem[] @ignore
   passwordResetTokens  PasswordResetToken[]
   transfersCreated     StockTransfer[]      @relation("TransferCreatedBy")
   transfersSent        StockTransfer[]      @relation("TransferSentBy")
@@ -150,11 +203,27 @@ model User {
   @@map("users")
 }
 
+
+model AccountTotp {
+  userId          String    @id
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version         String    @default(uuid())
+  secret          String
+  lastStep        Int
+  recoveryDigests String[]
+  challengeDigest String?
+  attempts        Int       @default(0)
+  attemptsUntil   DateTime?
+
+  @@map("account_totp")
+}
+
 model RefreshToken {
   id        String   @id @default(uuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   tokenHash String
+  lastActivityAt DateTime?
   expiresAt DateTime
   createdAt DateTime @default(now())
 
@@ -210,6 +279,8 @@ model Supplier {
   purchaseOrders PurchaseOrder[]
 
   @@index([companyId])
+  customFields Json @default("{}")
+
   @@map("suppliers")
 }
 
@@ -242,6 +313,8 @@ model Customer {
   collectionReminders CollectionReminder[]
 
   @@index([companyId])
+  customFields Json @default("{}")
+
   @@map("customers")
 }
 
@@ -301,6 +374,8 @@ model Product {
   @@index([companyId])
   @@index([barcode])
   @@index([sku])
+  customFields Json @default("{}")
+
   @@map("products")
 }
 
@@ -533,7 +608,7 @@ model Invoice {
   
   // Relaciones
   items        InvoiceItem[]
-  serviceTicket ServiceTicket?
+  serviceTicket ServiceTicket? @ignore
   creditNotes  CreditNote[]
   debitNotes   DebitNote[]
   ecfDocuments EcfDocument[]
@@ -574,8 +649,8 @@ model InvoiceItem {
   variantInfo        Json?
   kitComponents      Json?
   lots               Json? // [{ productId, variantId, lotId, quantity }], lotId null = "Sin lote"
-  barberId           String?
-  barber             User?    @relation(fields: [barberId], references: [id], onDelete: SetNull)
+  barberId           String? @ignore
+  barber             User?    @relation(fields: [barberId], references: [id], onDelete: SetNull) @ignore
   
   createdAt DateTime @default(now())
 
@@ -1051,15 +1126,14 @@ model Branch {
   phone     String?
   isDefault Boolean  @default(false)
   isActive  Boolean  @default(true)
-  // QR de entrada de los barberos (se puede regenerar)
-  staffQrToken String @unique @default(dbgenerated("md5(gen_random_uuid()::text)"))
-  publicQueueToken String? @unique
+  staffQrToken String @unique @default(dbgenerated("md5(gen_random_uuid()::text)")) @ignore
+  publicQueueToken String? @unique @ignore
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   warehouses Warehouse[]
-  staffPresence  StaffPresence[]
-  serviceTickets ServiceTicket[]
+  staffPresence  StaffPresence[] @ignore
+  serviceTickets ServiceTicket[] @ignore
   users          User[]
   invoices       Invoice[]
   cashShifts     CashShift[]
@@ -1072,6 +1146,7 @@ model Branch {
 }
 
 // Entrada y salida de un barbero (checkOutAt nulo = presente). Único parcial (userId) WHERE checkOutAt IS NULL solo en el SQL.
+// Datos históricos de un módulo retirado. Se conservan en la base para mantener el historial.
 model StaffPresence {
   id         String    @id @default(uuid())
   companyId  String
@@ -1086,6 +1161,7 @@ model StaffPresence {
 
   @@index([branchId, checkOutAt])
   @@map("staff_presence")
+  @@ignore
 }
 
 // Únicos parciales solo en el SQL: un isDefault y un 'transito' por empresa (también un isDefault en branches).
@@ -1232,4 +1308,5 @@ model ServiceTicket {
   @@index([companyId, branchId, dayKey])
   @@index([barberId, scheduledAt])
   @@map("service_tickets")
+  @@ignore
 }

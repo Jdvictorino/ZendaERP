@@ -1,15 +1,17 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
+import { plainEmailHtml } from '../../../backend/src/services/documentEmailTemplates.js';
 import { Mail, X, FileText, Send, Loader2 } from 'lucide-react';
 import Button from '../ui/Button.jsx';
 import api from '../../api/client.js';
 import toast from 'react-hot-toast';
 import { playSuccessSound, playErrorSound } from '../../utils/soundPlayer.js';
 
-const SendEmailModal = ({ isOpen, onClose, defaultEmail = '', docName = 'Documento', filename = 'documento.pdf', base64Attachment = '' }) => {
+const SendEmailModal = ({ isOpen, onClose, defaultEmail = '', docName = 'Documento', filename = 'documento.pdf', base64Attachment = '', defaultSubject, defaultBody }) => {
     const [email, setEmail] = useState(defaultEmail || '');
-    const [subject, setSubject] = useState(`[Zenda ERP] ${docName}`);
-    const [message, setMessage] = useState(`Estimado cliente,\n\nAdjunto a este correo encontrará su ${docName.toLowerCase()} correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`);
+    const [subject, setSubject] = useState(defaultSubject ?? `[Zenda ERP] ${docName}`);
+    const [message, setMessage] = useState(defaultBody ?? `Estimado cliente,\n\nAdjunto a este correo encontrará su ${docName.toLowerCase()} correspondiente.\n\nSaludos cordiales,\nEl equipo de Zenda ERP`);
     const [loading, setLoading] = useState(false);
+    const fieldId = useId();
 
     if (!isOpen) return null;
 
@@ -33,11 +35,11 @@ const SendEmailModal = ({ isOpen, onClose, defaultEmail = '', docName = 'Documen
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; rounded: 8px;">
                 <h2 style="color: #4f46e5; margin-bottom: 20px;">Zenda ERP - Envío de Documento</h2>
                 <div style="white-space: pre-wrap; font-size: 15px; color: #334155; line-height: 1.6; margin-bottom: 30px;">
-                    ${message.replace(/\n/g, '<br/>')}
+                    ${plainEmailHtml(message)}
                 </div>
                 <div style="background-color: #f8fafc; border: 1px dashed #cbd5e1; padding: 15px; text-align: center; border-radius: 6px; margin-bottom: 20px;">
                     <p style="margin: 0; font-weight: bold; font-size: 14px; color: #1e293b;">📎 Archivo Adjunto:</p>
-                    <p style="margin: 5px 0 0 0; font-size: 13px; color: #64748b;">${filename}</p>
+                    <p style="margin: 5px 0 0 0; font-size: 13px; color: #64748b;">${plainEmailHtml(filename)}</p>
                 </div>
                 <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 30px 0 20px 0;"/>
                 <p style="font-size: 11px; color: #94a3b8; text-align: center; margin: 0;">
@@ -105,10 +107,11 @@ const SendEmailModal = ({ isOpen, onClose, defaultEmail = '', docName = 'Documen
 
                     {/* Email de Destino */}
                     <div>
-                        <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        <label htmlFor={`${fieldId}-email`} className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
                             Correo del Destinatario <span className="text-red-500">*</span>
                         </label>
                         <input
+                            id={`${fieldId}-email`}
                             type="email"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
@@ -121,10 +124,11 @@ const SendEmailModal = ({ isOpen, onClose, defaultEmail = '', docName = 'Documen
 
                     {/* Asunto */}
                     <div>
-                        <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        <label htmlFor={`${fieldId}-subject`} className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
                             Asunto
                         </label>
                         <input
+                            id={`${fieldId}-subject`}
                             type="text"
                             value={subject}
                             onChange={(e) => setSubject(e.target.value)}
@@ -136,10 +140,11 @@ const SendEmailModal = ({ isOpen, onClose, defaultEmail = '', docName = 'Documen
 
                     {/* Mensaje */}
                     <div>
-                        <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        <label htmlFor={`${fieldId}-message`} className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
                             Mensaje
                         </label>
                         <textarea
+                            id={`${fieldId}-message`}
                             value={message}
                             onChange={(e) => setMessage(e.target.value)}
                             rows={4}

@@ -4,16 +4,23 @@ import authService from '../services/authService.js';
 import { authenticate } from '../middleware/auth.js';
 import rateLimit from 'express-rate-limit';
 import prisma from '../db.js';
-import { PASSWORD_MIN } from '../services/security.js';
+import { newPasswordSchema } from '../services/password.js';
+import { isRetiredBusinessType } from '../services/security.js';
+import { recordSessionActivity } from '../services/sessionActivity.js';
+import { prepareAccountTotp, enableAccountTotp, disableAccountTotp } from '../services/accountTotp.js';
 import { verifyPin } from '../services/pin.js';
 import { APPROVERS, issueApproval } from '../services/approvals.js';
 
 const router = Router();
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
 // Schemas de validación
 const registerSchema = z.object({
   email: z.string().email('Email inválido'),
-  password: z.string().min(PASSWORD_MIN, 'La contraseña debe tener al menos 8 caracteres'),
+  password: newPasswordSchema,
   firstName: z.string().min(1, 'Nombre requerido'),
   lastName: z.string().min(1, 'Apellido requerido'),
   companyName: z.string().optional(),
@@ -24,7 +31,7 @@ const registerSchema = z.object({
   idNumber: z.string().optional(),
   gender: z.string().optional(),
   cargo: z.string().trim().max(60).optional(),
-  businessType: z.string().optional(),
+  businessType: z.string().refine(type => !isRetiredBusinessType(type), 'Selecciona un rubro disponible').optional(),
   address: z.union([
     z.object({
       street: z.string().optional(),
@@ -44,7 +51,7 @@ const loginSchema = z.object({
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Contraseña actual requerida'),
-  newPassword: z.string().min(PASSWORD_MIN, 'La contraseña debe tener al menos 8 caracteres')
+  newPassword: newPasswordSchema
 });
 
 /**
@@ -93,6 +100,58 @@ router.post('/login', async (req, res, next) => {
   }
 });
 
+const factorLimiter = rateLimit({
+  windowMs: 5 * 60_000,
+  max: 10,
+  keyGenerator: (req) => req.user.id,
+  message: { error: 'Demasiados intentos. Espera cinco minutos.' }
+});
+const factorPassword = z.string().min(1).max(1024);
+const factorCode = z.string().trim().min(6).max(32);
+const signedFactorToken = z.string().min(1).max(2048);
+
+router.post('/login/totp', async (req, res, next) => {
+  try {
+    const data = z.object({ challengeToken: signedFactorToken, code: factorCode }).parse(req.body);
+    res.json(await authService.completeTotpLogin(data.challengeToken, data.code));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/totp', authenticate, (req, res) => {
+  res.json({ enabled: Boolean(req.totpEnabled) });
+});
+
+router.post('/totp/setup', authenticate, factorLimiter, async (req, res, next) => {
+  try {
+    const { password } = z.object({ password: factorPassword }).parse(req.body);
+    res.json(await prepareAccountTotp(req.user.id, password));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/totp/enable', authenticate, factorLimiter, async (req, res, next) => {
+  try {
+    const { setupToken, code } = z.object({ setupToken: signedFactorToken, code: z.string().regex(/^\d{6}$/) }).parse(req.body);
+    const replaceSession = (tx, user, factorVersion) => authService.updateFactorSession(tx, user, req.sessionId, factorVersion);
+    res.json(await enableAccountTotp(req.user.id, setupToken, code, replaceSession));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/totp/disable', authenticate, factorLimiter, async (req, res, next) => {
+  try {
+    const { password, code } = z.object({ password: factorPassword, code: factorCode }).parse(req.body);
+    const replaceSession = (tx, user, factorVersion) => authService.updateFactorSession(tx, user, req.sessionId, factorVersion);
+    res.json(await disableAccountTotp(req.user.id, password, code, replaceSession));
+  } catch (error) {
+    next(error);
+  }
+});
+
 /**
  * POST /api/auth/refresh
  * Refrescar access token
@@ -116,11 +175,31 @@ router.post('/refresh', async (req, res, next) => {
  * POST /api/auth/logout
  * Cerrar sesión
  */
-router.post('/logout', authenticate, async (req, res, next) => {
+function authenticateLogout(req, res, next) {
+  // La llave de refresco permite revocar su propia sesión aunque el acceso haya vencido.
+  if (req.body?.refreshToken) return next();
+  return authenticate(req, res, next);
+}
+
+router.post('/logout', authenticateLogout, async (req, res, next) => {
   try {
-    const { refreshToken } = req.body;
-    await authService.logout(req.user.id, refreshToken);
+    const { refreshToken } = req.body || {};
+    if (refreshToken && (typeof refreshToken !== 'string' || refreshToken.length > 2048)) {
+      return res.status(400).json({ error: 'Token de renovación inválido' });
+    }
+    await authService.logout(req.user?.id, refreshToken);
     res.json({ message: 'Sesión cerrada exitosamente' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/activity', authenticate, async (req, res, next) => {
+  try {
+    if (req.sessionId && !(await recordSessionActivity(req.sessionId, req.user.id))) {
+      return res.status(401).json({ error: 'Sesión vencida' });
+    }
+    res.json({ success: true });
   } catch (error) {
     next(error);
   }
@@ -145,7 +224,7 @@ router.get('/me', authenticate, async (req, res, next) => {
  */
 router.patch('/me', authenticate, async (req, res, next) => {
   try {
-    const result = await authService.updateProfile(req.user.id, req.body);
+    const result = await authService.updateProfile(req, req.body);
     res.json(result);
   } catch (error) {
     next(error);

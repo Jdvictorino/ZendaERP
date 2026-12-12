@@ -1,3 +1,4 @@
+import { isArchivedRegister } from '../../../backend/src/services/cashRegisters.js';
 import React, { useMemo, useState } from 'react';
 import { shifts } from '../../api/client.js';
 import Button from '../ui/Button.jsx';
@@ -38,7 +39,7 @@ export default function CloseShiftModal({ onClose, currentUserProfile, companyPr
 
   const { totals, efectivoEsperado, ingresos, egresos, opening } = useMemo(() => {
     if (!openShift) return { totals: { efectivo: 0, tarjeta: 0, chequeTransferencia: 0, credito: 0 }, efectivoEsperado: 0, ingresos: 0, egresos: 0, opening: 0 };
-    const { efectivo, tarjeta, chequeTransferencia, credito } = shiftPayments(invoices, getTimestamp(openShift.openedAt), openShift.id, undefined, !!openShift.registerId?.startsWith('barber:'));
+    const { efectivo, tarjeta, chequeTransferencia, credito } = shiftPayments(invoices, getTimestamp(openShift.openedAt), openShift.id, undefined, isArchivedRegister(openShift.registerId));
     // El backend guarda 'entrada'/'salida' y el monto como decimal en texto
     const movTotal = (types) => (movements || []).filter(m => m.shiftId === openShift.id && types.includes(m.type)).reduce((s, m) => s + (Number(m.amount) || 0), 0);
     const ingresos = movTotal(['entrada', 'ingreso']);

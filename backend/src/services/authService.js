@@ -1,11 +1,14 @@
 import { formatEmployeeId } from './employeeNumber.js';
-import bcrypt from 'bcryptjs';
+import { hashPassword, verifyPassword } from './password.js';
+import { liveSessionWhere } from './sessionActivity.js';
+import { beginTotpLogin, finishTotpLogin } from './accountTotp.js';
+import { auditedChange, setChangeActor } from './companyChange.js';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import prisma from '../db.js';
 import { sendMail } from './emailService.js';
 
-import { requireJwtSecret, publicCompany } from './security.js';
+import { requireJwtSecret, publicCompany, isActiveAccount } from './security.js';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
 const REFRESH_TOKEN_EXPIRES_IN = process.env.REFRESH_TOKEN_EXPIRES_IN || '7d';
 const BILLING_BLOCK_MODE = process.env.BILLING_BLOCK_MODE || 'auto';
@@ -88,12 +91,12 @@ export const authService = {
       throw new Error('El correo electrónico ya está registrado');
     }
 
-    const hashedPassword = await bcrypt.hash(password, 12);
+    const hashedPassword = await hashPassword(password);
 
     // Determinar modo de pedido según tipo de actividad comercial
     const CRAFT_BUSINESS_TYPES = new Set([
       'restaurante', 'comida_rapida', 'food_truck', 'cafeteria', 'reposteria',
-      'tienda_regalos', 'tienda_personalizada', 'libreria', 'floristeria', 'salon', 'barberia'
+      'tienda_regalos', 'tienda_personalizada', 'libreria', 'floristeria'
     ]);
     const resolvedBusinessType = businessType || 'otro';
     const initialOrderMode = CRAFT_BUSINESS_TYPES.has(resolvedBusinessType) ? 'craft' : 'distributor';
@@ -173,13 +176,22 @@ export const authService = {
       throw new Error('Credenciales inválidas');
     }
 
-    const isValidPassword = await bcrypt.compare(password, user.passwordHash);
+    const isValidPassword = await verifyPassword(password, user.passwordHash);
     if (!isValidPassword) {
       throw new Error('Credenciales inválidas');
     }
 
-    if (user.status !== 'active') {
-      throw new Error('Tu cuenta está desactivada. Contacta al administrador.');
+    this.assertLoginAvailable(user);
+    return beginTotpLogin(user, (tx, current) => this.finishLogin(tx, current));
+  },
+
+  completeTotpLogin(challengeToken, code) {
+    return finishTotpLogin(challengeToken, code, (tx, user, factorVersion) => this.finishLogin(tx, user, factorVersion));
+  },
+
+  assertLoginAvailable(user) {
+    if (!isActiveAccount(user)) {
+      throw Object.assign(new Error('Tu cuenta está desactivada. Contacta al administrador.'), { status: 401 });
     }
 
     const now = new Date();
@@ -191,20 +203,20 @@ export const authService = {
       (status === 'past_due' && !hasGrace && mode === 'hard');
 
     if (tenantBlocked) {
-      throw new Error('La cuenta de tu empresa está suspendida por pagos pendientes. Contacta a soporte administrativo.');
+      throw Object.assign(new Error('La cuenta de tu empresa está suspendida por pagos pendientes. Contacta a soporte administrativo.'), { status: 402 });
     }
 
-    // Actualizar último login
-    await prisma.user.update({
+  },
+
+  async finishLogin(db, user, factorVersion) {
+    this.assertLoginAvailable(user);
+    await db.user.update({
       where: { id: user.id },
       data: { lastLogin: new Date() }
     });
 
-    // Generar tokens
-    const tokens = this.generateTokens(user);
-
-    // Guardar refresh token
-    await this.saveRefreshToken(user.id, tokens.refreshToken);
+    const tokens = this.generateTokens(user, undefined, factorVersion);
+    await this.saveRefreshToken(user.id, tokens.refreshToken, db);
 
     return {
       user: this.sanitizeUser(user),
@@ -220,15 +232,20 @@ export const authService = {
     try {
       const decoded = jwt.verify(refreshToken, requireJwtSecret(process.env));
       
-      // Verificar que el refresh token existe en la base de datos
+      if (decoded.type !== 'refresh' || typeof decoded.userId !== 'string') {
+        throw new Error('Refresh token inválido');
+      }
+
+      const now = new Date();
       const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
-      const storedToken = await prisma.refreshToken.findFirst({
-        where: {
-          userId: decoded.userId,
-          tokenHash,
-          expiresAt: { gt: new Date() }
-        }
-      });
+      const legacy = !Object.hasOwn(decoded, 'sessionId');
+      if (!legacy && (typeof decoded.sessionId !== 'string' || !decoded.sessionId)) {
+        throw new Error('Refresh token inválido');
+      }
+      const where = legacy
+        ? { userId: decoded.userId, expiresAt: { gt: now }, lastActivityAt: null }
+        : liveSessionWhere(decoded.sessionId, decoded.userId, now);
+      const storedToken = await prisma.refreshToken.findFirst({ where: { ...where, tokenHash } });
 
       if (!storedToken) {
         throw new Error('Refresh token inválido o expirado');
@@ -236,19 +253,28 @@ export const authService = {
 
       const user = await prisma.user.findUnique({
         where: { id: decoded.userId },
-        include: { company: true }
+        include: { company: true, accountTotp: { select: { version: true } } }
       });
 
-      if (!user || user.status !== 'active') {
+      if (!user || !isActiveAccount(user)) {
         throw new Error('Usuario no encontrado o inactivo');
       }
 
-      // Generar nuevos tokens
-      const tokens = this.generateTokens(user);
-
-      // Eliminar token antiguo y guardar nuevo
-      await prisma.refreshToken.delete({ where: { id: storedToken.id } });
-      await this.saveRefreshToken(user.id, tokens.refreshToken);
+      if (user.accountTotp?.version !== decoded.factorVersion) throw new Error('El segundo paso de la sesión cambió');
+      const tokens = this.generateTokens(user, storedToken.id, decoded.factorVersion);
+      const rotationTime = new Date();
+      const sessionWindow = legacy
+        ? { lastActivityAt: null, expiresAt: { gt: rotationTime } }
+        : liveSessionWhere(storedToken.id, user.id, rotationTime);
+      const { count } = await prisma.refreshToken.updateMany({
+        where: { ...sessionWindow, id: storedToken.id, userId: user.id, tokenHash },
+        data: {
+          tokenHash: crypto.createHash('sha256').update(tokens.refreshToken).digest('hex'),
+          expiresAt: new Date(jwt.decode(tokens.refreshToken).exp * 1000),
+          ...(legacy ? { lastActivityAt: rotationTime } : {})
+        }
+      });
+      if (count !== 1) throw new Error('Refresh token inválido');
 
       return {
         user: this.sanitizeUser(user),
@@ -265,10 +291,13 @@ export const authService = {
    */
   async logout(userId, refreshToken) {
     if (refreshToken) {
+      const { userId: tokenOwner, type, sessionId } = jwt.verify(refreshToken, requireJwtSecret(process.env));
+      if (type !== 'refresh' || typeof tokenOwner !== 'string' || (userId && userId !== tokenOwner)) {
+        throw Object.assign(new Error('Token de renovación inválido'), { status: 401 });
+      }
       const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
-      await prisma.refreshToken.deleteMany({
-        where: { userId, tokenHash }
-      });
+      const session = typeof sessionId === 'string' && sessionId ? { id: sessionId } : { tokenHash };
+      await prisma.refreshToken.deleteMany({ where: { userId: tokenOwner, ...session } });
     } else {
       // Si no hay refresh token, eliminar todos los tokens del usuario
       await prisma.refreshToken.deleteMany({
@@ -288,20 +317,22 @@ export const authService = {
       throw new Error('Usuario no encontrado');
     }
 
-    const isValidPassword = await bcrypt.compare(currentPassword, user.passwordHash);
+    const isValidPassword = await verifyPassword(currentPassword, user.passwordHash);
     if (!isValidPassword) {
       throw new Error('La contraseña actual es incorrecta');
     }
 
-    const hashedPassword = await bcrypt.hash(newPassword, 12);
+    const hashedPassword = await hashPassword(newPassword);
     
-    await prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash: hashedPassword }
+    await prisma.$transaction(async (tx) => {
+      await setChangeActor(tx, user);
+      const updated = await tx.user.updateMany({
+        where: { id: userId, passwordHash: user.passwordHash },
+        data: { passwordHash: hashedPassword }
+      });
+      if (updated.count !== 1) throw new Error('La contraseña actual es incorrecta');
+      await tx.refreshToken.deleteMany({ where: { userId } });
     });
-
-    // Invalidar todos los refresh tokens (forzar re-login en otros dispositivos)
-    await prisma.refreshToken.deleteMany({ where: { userId } });
 
     return { success: true };
   },
@@ -335,7 +366,7 @@ export const authService = {
   /**
    * Actualizar perfil del usuario
    */
-  async updateProfile(userId, data) {
+  async updateProfile(req, data) {
     const allowedFields = ['firstName', 'lastName', 'phone', 'photoUrl'];
     const updateData = {};
     
@@ -345,11 +376,11 @@ export const authService = {
       }
     }
 
-    const user = await prisma.user.update({
-      where: { id: userId },
+    const user = await auditedChange(prisma, req, (tx) => tx.user.update({
+      where: { id: req.user.id },
       data: updateData,
       include: { company: true }
-    });
+    }));
 
     return {
       user: this.sanitizeUser(user),
@@ -362,10 +393,12 @@ export const authService = {
   /**
    * Generar access y refresh tokens
    */
-  generateTokens(user) {
+  generateTokens(user, sessionId = crypto.randomUUID(), factorVersion) {
     const accessToken = jwt.sign(
       {
         userId: user.id,
+        sessionId,
+        ...(factorVersion ? { factorVersion } : {}),
         companyId: user.companyId,
         role: user.role,
         isAdmin: user.isAdmin
@@ -375,39 +408,44 @@ export const authService = {
     );
 
     const refreshToken = jwt.sign(
-      { userId: user.id, type: 'refresh' },
+      { userId: user.id, sessionId, type: 'refresh', ...(factorVersion ? { factorVersion } : {}) },
       requireJwtSecret(process.env),
-      { expiresIn: REFRESH_TOKEN_EXPIRES_IN }
+      { expiresIn: REFRESH_TOKEN_EXPIRES_IN, jwtid: crypto.randomUUID() }
     );
 
     return { accessToken, refreshToken };
   },
 
+  async updateFactorSession(tx, user, sessionId, factorVersion) {
+    const now = new Date();
+    const tokens = this.generateTokens(user, sessionId, factorVersion);
+    const { count } = await tx.refreshToken.updateMany({
+      where: liveSessionWhere(sessionId, user.id, now),
+      data: {
+        tokenHash: crypto.createHash('sha256').update(tokens.refreshToken).digest('hex'),
+        expiresAt: new Date(jwt.decode(tokens.refreshToken).exp * 1000),
+        lastActivityAt: now
+      }
+    });
+    if (count !== 1) throw Object.assign(new Error('Sesión vencida'), { status: 401 });
+    await tx.refreshToken.deleteMany({ where: { userId: user.id, id: { not: sessionId } } });
+    return tokens;
+  },
+
   /**
    * Guardar refresh token en la base de datos
    */
-  async saveRefreshToken(userId, refreshToken) {
-    const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
-    
-    // Calcular fecha de expiración
-    const expiresAt = new Date();
-    const days = parseInt(REFRESH_TOKEN_EXPIRES_IN) || 7;
-    expiresAt.setDate(expiresAt.getDate() + days);
-
-    // Limpiar tokens expirados del usuario
-    await prisma.refreshToken.deleteMany({
-      where: {
-        userId,
-        expiresAt: { lt: new Date() }
-      }
-    });
-
-    // Guardar nuevo token
-    await prisma.refreshToken.create({
+  async saveRefreshToken(userId, refreshToken, db = prisma) {
+    const { sessionId, exp } = jwt.decode(refreshToken);
+    const now = new Date();
+    await db.refreshToken.deleteMany({ where: { userId, expiresAt: { lte: now } } });
+    await db.refreshToken.create({
       data: {
+        id: sessionId,
         userId,
-        tokenHash,
-        expiresAt
+        tokenHash: crypto.createHash('sha256').update(refreshToken).digest('hex'),
+        expiresAt: new Date(exp * 1000),
+        lastActivityAt: now
       }
     });
   },
@@ -416,7 +454,7 @@ export const authService = {
    * Sanitizar datos del usuario (remover campos sensibles)
    */
   sanitizeUser(user) {
-    const { passwordHash, pinHash, photoUrl, ...safeUser } = user;
+    const { passwordHash, pinHash, photoUrl, accountTotp, ...safeUser } = user;
     // Mapear photoUrl -> photoURL para el frontend
     return {
       ...safeUser,

@@ -1,26 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Eye, EyeOff, Check, Circle } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { CARGO_OPTIONS } from '../../utils/permissions.js';
-import { calcPasswordStrength, checkPasswordCriteria } from '../../utils/password.js';
+import { PASSWORD_HINT } from '../../../backend/src/services/passwordPolicy.js';
 import { compressImage } from '../../utils/compressImage.js';
 import ProfilePicture from '../common/ProfilePicture.jsx';
 import AddressFields from '../common/AddressFields.jsx';
 import { Section, Field, StepHeader, focusFirstError } from './FormParts.jsx';
 import { validateAdmin, GENDERS } from './validation.js';
-
-const STRENGTH = [
-  { label: 'Muy débil', color: 'bg-danger-500' },
-  { label: 'Débil', color: 'bg-danger-500' },
-  { label: 'Aceptable', color: 'bg-warning-500' },
-  { label: 'Buena', color: 'bg-warning-500' },
-  { label: 'Fuerte', color: 'bg-success-500' },
-  { label: 'Muy fuerte', color: 'bg-success-500' },
-];
-const CRITERIA = [
-  ['minLength', 'Mínimo 8 caracteres'], ['hasUpper', 'Una mayúscula'], ['hasLower', 'Una minúscula'],
-  ['hasNumber', 'Un número'], ['hasSymbol', 'Un símbolo'],
-];
 
 function PasswordInput({ show, onToggle, ...props }) {
   return (
@@ -68,8 +55,6 @@ export default function StepAdminForm({ initialData = {}, companyName = '', onNe
     onNext(form);
   };
 
-  const strength = calcPasswordStrength(form.password);
-  const checks = checkPasswordCriteria(form.password || '');
 
   return (
     <form onSubmit={handleSubmit} className={`space-y-6 ${animClass}`} noValidate>
@@ -128,34 +113,16 @@ export default function StepAdminForm({ initialData = {}, companyName = '', onNe
           </Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <Field id="reg-password" label="Contraseña" required error={errors.password}>
+              <Field id="reg-password" label="Contraseña" hint={PASSWORD_HINT} required error={errors.password}>
                 <PasswordInput name="password" value={form.password} onChange={handleChange} autoComplete="new-password"
                   show={showPwd} onToggle={() => setShowPwd(v => !v)} />
               </Field>
-              {form.password && (
-                <div className="mt-2" aria-live="polite">
-                  <div className="h-1.5 rounded-full bg-surface-muted dark:bg-gray-800 overflow-hidden">
-                    <div className={`h-full rounded-full transition-all ${STRENGTH[strength].color}`} style={{ width: `${(strength / 5) * 100}%` }} />
-                  </div>
-                  <p className="mt-1 text-xs text-ink-muted">Seguridad: {STRENGTH[strength].label}</p>
-                </div>
-              )}
             </div>
             <Field id="reg-confirmPassword" label="Repite la contraseña" required error={errors.confirmPassword}>
               <PasswordInput name="confirmPassword" value={form.confirmPassword} onChange={handleChange} autoComplete="new-password"
                 show={showConfirm} onToggle={() => setShowConfirm(v => !v)} />
             </Field>
           </div>
-          {form.password && (
-            <ul className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1">
-              {CRITERIA.map(([key, label]) => (
-                <li key={key} className={`flex items-center gap-1.5 text-xs ${checks[key] ? 'text-success-700 dark:text-success-400' : 'text-ink-muted'}`}>
-                  {checks[key] ? <Check size={14} aria-hidden="true" /> : <Circle size={12} aria-hidden="true" />}
-                  {label}
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       </Section>
 
