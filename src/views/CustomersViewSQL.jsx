@@ -1,3 +1,5 @@
+import ListTools from '../components/ui/ListTools.jsx';
+import { excelText } from '../utils/listExcel.js';
 import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * CustomersView - Versión migrada a PostgreSQL API
@@ -311,7 +313,18 @@ const CustomersViewSQL = ({ companyProfile }) => {
                     hint={customerAnalytics.topCustomer ? `${formatCurrency(customerAnalytics.topCustomer.total, currency)}${customerAnalytics.topCustomer.lastDate ? ` · Última compra: ${formatDate(customerAnalytics.topCustomer.lastDate)}` : ''}` : undefined} />
             </div>
 
-            <FilterBar count={filteredCustomers.length} total={safeCustomers.length} noun="clientes" active={!!(q || typeFilter)} onClear={() => { setQ(''); setTypeFilter(''); }}>
+            <FilterBar count={filteredCustomers.length} total={safeCustomers.length} noun="clientes"
+                active={!!(q || typeFilter || showInactive)} onClear={() => { setQ(''); setTypeFilter(''); setShowInactive(false); }}
+                tools={<ListTools view="customers"
+                    filters={{ q, typeFilter, showInactive }}
+                    onApply={value => { setQ(value.q); setTypeFilter(value.typeFilter); setShowInactive(value.showInactive); }}
+                    spreadsheet={{
+                        sheetName: 'Clientes',
+                        headers: ['Código', 'Nombre', 'Categoría', 'Condición de pago', 'Identificación', 'Teléfono', 'Estado'],
+                        rows: filteredCustomers,
+                        mapRow: c => [c.customerCode, c.name, c.category, customerTermName(c, terms),
+                            c.identificationNumber, c.phone, c.status === 'inactive' ? 'Inactivo' : 'Activo'].map(excelText),
+                    }} />}>
                 <SearchField value={q} onChange={setQ} placeholder="Nombre, código o teléfono" />
                 <FilterField label="Categoría">
                     <select className="input-base" value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>

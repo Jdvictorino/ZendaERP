@@ -90,6 +90,7 @@ model Company {
   stockTransfers    StockTransfer[]
 
   changeHistory CompanyChange[]
+  savedListFilters SavedListFilter[]
 
   @@map("companies")
 }
@@ -110,6 +111,23 @@ model CompanyChange {
   @@index([companyId, createdAt, id], map: "company_change_history_time_idx")
   @@index([companyId, entity, createdAt, id], map: "company_change_history_entity_time_idx")
   @@map("company_change_history")
+}
+
+model SavedListFilter {
+  id        String   @id @default(uuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  view      String
+  name      String
+  nameKey   String
+  filters   Json
+  createdAt DateTime @default(now())
+
+  @@unique([companyId, userId, view, nameKey], map: "saved_list_filters_owner_view_name_key")
+  @@index([userId])
+  @@map("saved_list_filters")
 }
 
 model User {
@@ -145,6 +163,7 @@ model User {
   
   // Relaciones
   refreshTokens        RefreshToken[]
+  savedListFilters     SavedListFilter[]
   accountTotp          AccountTotp?
   invoices             Invoice[]
   expenses             Expense[]

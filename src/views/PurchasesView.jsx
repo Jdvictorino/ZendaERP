@@ -1,3 +1,5 @@
+import ListTools from '../components/ui/ListTools.jsx';
+import { excelNumber, excelText } from '../utils/listExcel.js';
 import PageBanner from '../components/ui/PageBanner.jsx';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ShoppingBag, Plus, FileDown, Send, PackageCheck, Receipt, XCircle, Pencil } from 'lucide-react';
@@ -87,10 +89,13 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
     const nextRequest = useLatestRequest();
     const load = useCallback(async () => {
         const isLatest = nextRequest();
+        setLoading(true);
         try {
             const list = await purchaseOrders.list({ status: statusFilter || undefined, supplierId: supplierFilter || undefined, branchId: branchId || undefined });
             if (isLatest()) setOrders(list);
-        } catch (e) { if (isLatest()) toast.error(errMsg(e)); } finally { if (isLatest()) setLoading(false); }
+        } catch (e) {
+            if (isLatest()) { setOrders([]); toast.error(errMsg(e)); }
+        } finally { if (isLatest()) setLoading(false); }
     }, [statusFilter, supplierFilter, branchId, nextRequest]);
     useEffect(() => { load(); }, [load]);
 
@@ -169,7 +174,20 @@ const PurchasesView = ({ companyProfile, currentUserProfile }) => {
 
             {tab === 'orders' && (
                 <>
-                    <FilterBar count={loading ? undefined : orders.length} noun={orders.length === 1 ? 'orden' : 'órdenes'} active={hasFilters} onClear={clearFilters}>
+                    <FilterBar count={loading ? undefined : orders.length} noun={orders.length === 1 ? 'orden' : 'órdenes'}
+                        active={hasFilters} onClear={clearFilters}
+                        tools={<ListTools view="purchases"
+                            filters={{ statusFilter, supplierFilter, branchId }}
+                            onApply={value => { setStatusFilter(value.statusFilter); setSupplierFilter(value.supplierFilter); setBranchId(value.branchId); }}
+                            exportDisabled={loading}
+                            spreadsheet={{
+                                sheetName: 'Órdenes de compra',
+                                headers: ['Número', 'Suplidor', 'Almacén', 'Estado', 'Líneas', 'Total'],
+                                rows: orders,
+                                mapRow: order => [excelText(order.number), excelText(order.supplier?.name || supplierName[order.supplierId]),
+                                    excelText(order.warehouse?.name), excelText(STATUS[order.status]?.[0] || order.status),
+                                    excelNumber(order.lineCount ?? order._count?.items), excelNumber(order.total)],
+                            }} />}>
                         <FilterField label="Estado">
                             <select className="input-base" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
                                 <option value="">Todos los estados</option>

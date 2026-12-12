@@ -1,3 +1,5 @@
+import ListTools from '../components/ui/ListTools.jsx';
+import { excelNumber, excelText } from '../utils/listExcel.js';
 import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * Vista de Facturas y Pedidos - Versión SQL
@@ -34,7 +36,7 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
 
     const [branchId, setBranchId] = useBranchFilter('invoices');
     // Datos desde API
-    const { data: invoicesData, loading: loadingInvoices, refetch: refetchInvoices } = useApiCrud('/invoices', { params: branchId ? { branchId } : undefined });
+    const { data: invoicesData, loading: loadingInvoices, error: errorInvoices, refetch: refetchInvoices } = useApiCrud('/invoices', { params: branchId ? { branchId } : undefined });
     const { data: customersData } = useApiCrud('/customers');
 
     
@@ -315,6 +317,24 @@ const InvoicesViewSQL = ({ companyProfile, isMasterUser, currentUserProfile }) =
             </PageBanner>
             <FilterBar
                 className="mb-4"
+                tools={<ListTools view="invoices"
+                    filters={{ q, fromDate, toDate, branchId, columnFilters }}
+                    onApply={value => {
+                        setQ(value.q);
+                        setFromDate(value.fromDate);
+                        setToDate(value.toDate);
+                        setBranchId(value.branchId);
+                        setColumnFilters(value.columnFilters);
+                        if (value.columnFilters.customer || value.columnFilters.minTotal || value.columnFilters.maxTotal) setShowMoreFilters(true);
+                    }}
+                    exportDisabled={loadingInvoices || !!errorInvoices}
+                    spreadsheet={{
+                        sheetName: 'Pedidos y facturas',
+                        headers: ['N.º pedido', 'Cliente', 'Fecha', 'Total', 'Facturación', 'Estado'],
+                        rows: filteredInvoices,
+                        mapRow: inv => [excelText(inv.orderNumber), excelText(inv.customerName), formatDate(inv.date),
+                            excelNumber(inv.total), inv.isBilled ? 'Facturado' : 'Sin facturar', excelText(inv.status)],
+                    }} />}
                 count={filteredInvoices.length}
                 total={safeInvoices.length}
                 noun="pedidos"

@@ -1,3 +1,5 @@
+import ListTools from '../components/ui/ListTools.jsx';
+import { excelNumber, excelText } from '../utils/listExcel.js';
 import PageBanner from '../components/ui/PageBanner.jsx';
 /**
  * ProductsView - Versión migrada a PostgreSQL API
@@ -318,6 +320,16 @@ const ProductsViewSQL = ({ companyProfile, isMasterUser, currentRole }) => {
 
             <FilterBar
                 className="mb-4"
+                tools={<ListTools view="products"
+                    filters={{ q, showInactive, filterLowStock }}
+                    onApply={value => { setQ(value.q); setShowInactive(value.showInactive); setFilterLowStock(value.filterLowStock); }}
+                    spreadsheet={{
+                        sheetName: 'Productos',
+                        headers: ['Producto', 'SKU', 'Código', 'Precio de venta', 'Existencia', 'Estado'],
+                        rows: filteredProducts,
+                        mapRow: p => [excelText(p.name), excelText(p.sku), excelText(p.code), excelNumber(p.salePrice),
+                            p.isService ? null : excelNumber(shownStock(p)), p.status === 'inactive' ? 'Inactivo' : 'Activo'],
+                    }} />}
                 count={filteredProducts.length}
                 total={(products || []).filter(p => (showInactive ? p.status === 'inactive' : p.status !== 'inactive')).length}
                 noun="productos"
