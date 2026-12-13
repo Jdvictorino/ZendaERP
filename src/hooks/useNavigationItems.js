@@ -29,6 +29,7 @@ export const useNavigationItems = (role, isMasterUser, isLimited = false) => {
 
     const navItems = useMemo(() => {
         const financeChildren = [
+            { id: 'finance-gift-cards', label: 'Tarjetas de regalo', icon: Tag },
             { id: 'finance-commissions', label: 'Comisiones', icon: Coins },
             { id: 'finance-sales-reports', label: 'Reportes de Ventas', icon: BarChart },
             { id: 'finance-cash-shifts', label: 'Turnos de Caja', icon: Clock3 },

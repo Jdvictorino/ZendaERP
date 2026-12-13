@@ -30,6 +30,7 @@ export const VIEW_PERMISSIONS = {
   customers: ['admin', 'manager', 'supervisor', 'cashier', 'accountant'],
   suppliers: ['admin', 'manager', 'accountant'],
   'finance-commissions': ['admin'],
+  'finance-gift-cards': ['admin'],
   'finance-sales-reports': ['admin', 'manager', 'accountant'],
   'finance-cash-shifts': ['admin', 'manager', 'supervisor'],
   'finance-expenses': ['admin', 'manager', 'accountant'],

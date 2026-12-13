@@ -1,5 +1,6 @@
 import PageBanner from '../components/ui/PageBanner.jsx';
 import CommissionSellerSelect from '../components/sales/CommissionSellerSelect.jsx';
+import GiftCardPaymentModal from '../components/sales/GiftCardPaymentModal.jsx';
 import { productRate } from '../utils/productRate.js';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import api from '../api/client.js';
@@ -348,7 +349,7 @@ function DataGrid({ rows, exempt, onQty, onQtySet, onUnit, onDisc, onPrice, onDe
 }
 
 function PayMethods({ active, setActive, disabled }) {
-  const methods = ["Efectivo", "Tarjeta", "Transferencia", "Mixto"];
+  const methods = ["Efectivo", "Tarjeta", "Transferencia", "Mixto", "Tarjeta de regalo"];
   return (
     <div role="radiogroup" aria-label="Forma de pago" className="grid grid-cols-2 gap-2">
       {methods.map(m => {
@@ -448,6 +449,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [commissionSellerId, setCommissionSellerId] = useState('');
+  const [giftCheckout, setGiftCheckout] = useState(null);
   const today = todayRD();
   const exempt = isTaxExempt(selectedCustomer, today);
   const [customerSearchTerm, setCustomerSearchTerm] = useState('');
@@ -724,7 +726,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   };
 
   const handleProcessOrder = async (quote = false) => {
-    if (isSubmitting) return;
+    if (isSubmitting || giftCheckout) return;
     if (rows.length === 0) { toast.error('Agrega al menos un artículo.'); return; }
     const invalid = rows.find(r => !String(r.desc || '').trim() || !(Number(r.price) > 0) || !(r.qty > 0));
     if (invalid) { toast.error('Revisa las líneas: cada artículo necesita descripción, cantidad y un precio mayor que 0.'); return; }
@@ -801,6 +803,12 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
       .find(({ product, qty }) => product && !product.isService && (Number(product.stock) || 0) < qty);
     if (short) { const u = short.product.unitAbbr; toast.error(`Stock insuficiente para "${short.product.baseName || short.product.name}". Disponible: ${formatQty(Number(short.product.stock) || 0, u)}, pedido: ${formatQty(short.qty, u)}.`); return; }
 
+    if (payMethod === 'Tarjeta de regalo' && !isCredit) {
+      if (!['E32', 'B02'].includes(option.value)) { toast.error('Selecciona un comprobante de consumo para usar la tarjeta de regalo.'); return; }
+      setGiftCheckout({ orderData: { ...orderData, paymentMethod: 'pendiente' }, billingType: option.value, buyerDoc,
+        total: computeTotals(rows, globalDisc, { exempt }).total });
+      return;
+    }
     setIsSubmitting(true);
 
     try {
@@ -1114,6 +1122,21 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
             </div>
           ))}
         </div>
+      )}
+      {giftCheckout && (
+        <GiftCardPaymentModal
+          invoice={{ total: giftCheckout.total }}
+          billingType={giftCheckout.billingType} customerRnc={giftCheckout.buyerDoc} currency={companyProfile?.currency}
+          createInvoice={() => withApproval('price_override', (token) => api.invoices.create(giftCheckout.orderData, token))}
+          onClose={() => setGiftCheckout(null)}
+          onSuccess={(invoice) => {
+            setGiftCheckout(null);
+            handleNew();
+            loadEcf();
+            if (invoice) handlePaymentSuccess(invoice);
+            else setView('invoices');
+          }}
+        />
       )}
       {approvalModal}
     </div>

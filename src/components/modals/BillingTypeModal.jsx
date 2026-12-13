@@ -6,9 +6,10 @@ import api from '../../api/client.js';
 import { suggestedVoucher } from '../../utils/tax.js';
 import { buildVoucherOptions, missingVoucherWarning } from '../../utils/voucherOptions.js';
 
-const BillingTypeModal = ({ onClose, onConfirm, customer, companyProfile, exempt = false, busy = false }) => {
+const BillingTypeModal = ({ onClose, onConfirm, customer, companyProfile, exempt = false, busy = false, showGiftPayment = false }) => {
     const [billingType, setBillingType] = useState('NoFiscal'); // Ahora el default es Sin Valor Fiscal
     const [rnc, setRnc] = useState('');
+    const [giftPayment, setGiftPayment] = useState(false);
 
     const [ecfInfo, setEcfInfo] = useState({ enabled: false, sequences: [] });
     useEffect(() => {
@@ -37,7 +38,8 @@ const BillingTypeModal = ({ onClose, onConfirm, customer, companyProfile, exempt
             toast.error("El RNC es obligatorio para facturas de Crédito Fiscal.");
             return;
         }
-        onConfirm(billingType, rnc);
+        if (showGiftPayment && giftPayment) onConfirm(billingType, rnc, true);
+        else onConfirm(billingType, rnc);
     };
 
     return (
@@ -72,6 +74,12 @@ const BillingTypeModal = ({ onClose, onConfirm, customer, companyProfile, exempt
                     </div>
                 )}
 
+                {showGiftPayment && (
+                    <label className="mt-4 flex items-center gap-2">
+                        <input type="checkbox" checked={giftPayment} disabled={busy} onChange={(event) => setGiftPayment(event.target.checked)} />
+                        Cobrar con tarjeta de regalo
+                    </label>
+                )}
                 <div className="flex justify-end gap-2 mt-6">
                     <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancelar</Button>
                     <Button type="button" disabled={busy} onClick={handleConfirm}>Confirmar y Facturar</Button>

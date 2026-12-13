@@ -2,6 +2,7 @@
  * ecfXmlBuilder.js
  * Mapea Invoice del sistema al formato IECF de dgii-ecf para generar XML válido DGII.
  */
+import { giftCardPaid } from './giftCards.js';
 import { Transformer } from 'dgii-ecf';
 import { netUnitPrice, round2 } from './tax.js';
 import { unitOf } from './units.js';
@@ -102,6 +103,16 @@ export function buildEcfFromInvoice(invoice, company, tipoEcf, eNcf, sequence) {
 
   // Determinar forma de pago
   const formaPago = PAYMENT_METHOD_MAP[invoice.paymentMethod] || 1;
+  const bonus = [31, 32, 44, 45, 46].includes(tipoCode) ? giftCardPaid(invoice) : 0;
+  if (bonus > 0 && tipoEcf !== 'E32') throw new Error('El canje de una tarjeta requiere una factura de consumo E32');
+  const forma = (code, number) => ({ FormaPago: String(code), MontoPago: number.toFixed(2) });
+  const formas = bonus > 0 ? [
+    forma(5, bonus),
+    ...[['efectivo', 1], ['chequeTransferencia', 2], ['tarjeta', 3]].flatMap(([key, code]) => {
+      const amount = round2(invoice.payments.reduce((total, payment) => total + (Number(payment[key]) || 0), 0));
+      return amount > 0 ? [forma(code, amount)] : [];
+    }),
+  ] : null;
   const ultimaCuota = invoice.paymentTerm?.schedule?.length ? installmentsOf(invoice, '').at(-1) : null;
   const aCredito = invoice.paymentMethod === 'Crédito' || !!ultimaCuota;
 
@@ -120,10 +131,7 @@ export function buildEcfFromInvoice(invoice, company, tipoEcf, eNcf, sequence) {
           // Condicional a TipoPago=2: la última cuota, dd-MM-AAAA (fecha del día guardado, sin pasar por la hora local)
           ...(ultimaCuota ? { FechaLimitePago: ultimaCuota.dueDate.slice(0, 10).split('-').reverse().join('-') } : {}),
           TablaFormasPago: {
-            FormaDePago: {
-              FormaPago: String(formaPago),
-              MontoPago: totalesPorTasa.montoTotal.toFixed(2),
-            },
+            FormaDePago: formas || forma(formaPago, totalesPorTasa.montoTotal),
           },
         },
         Emisor: {

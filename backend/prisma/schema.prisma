@@ -72,6 +72,7 @@ model Company {
   suppliers         Supplier[]
   invoices          Invoice[]
   quotes            Quote[]
+  giftCards         GiftCard[]
   expenses          Expense[]
   purchaseOrders    PurchaseOrder[]
   cashShifts        CashShift[]
@@ -630,6 +631,7 @@ model Invoice {
   items        InvoiceItem[]
   quote        Quote?
   salesCommission SalesCommission?
+  giftCardRedemptions GiftCardRedemption[]
   serviceTicket ServiceTicket? @ignore
   creditNotes  CreditNote[]
   debitNotes   DebitNote[]
@@ -643,6 +645,44 @@ model Invoice {
   @@index([ncfNumber])
   @@index([companyId, branchId])
   @@map("invoices")
+}
+
+model GiftCard {
+  id             String   @id @default(uuid())
+  companyId      String
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  codeHash       String
+  lastFour       String
+  currency       String
+  faceValue      Decimal  @db.Decimal(12, 2)
+  balance        Decimal  @db.Decimal(12, 2)
+  issuedById     String
+  notes          String?
+  validThrough   DateTime @db.Date
+  activatedAt    DateTime?
+  voidedAt       DateTime?
+  createdAt      DateTime @default(now())
+  redemptions    GiftCardRedemption[]
+
+  @@unique([companyId, codeHash])
+  @@index([companyId, validThrough])
+  @@map("gift_cards")
+}
+
+model GiftCardRedemption {
+  id          String   @id
+  giftCardId  String
+  giftCard    GiftCard @relation(fields: [giftCardId], references: [id], onDelete: Cascade)
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: NoAction)
+  redeemedById String
+  amount      Decimal  @db.Decimal(12, 2)
+  createdAt   DateTime @default(now())
+  reversedAt  DateTime?
+
+  @@index([invoiceId])
+  @@index([giftCardId])
+  @@map("gift_card_redemptions")
 }
 
 model SalesCommission {
@@ -699,6 +739,7 @@ model CreditNote {
   ncfNumber String?
   reason    String?
   amount    Decimal  @db.Decimal(12, 2)
+  giftCardRefund Decimal @default(0) @db.Decimal(12, 2)
   items     Json     @default("[]") // artículos devueltos a inventario: [{ itemId, quantity }]
   status    String   @default("active")
   kind      String   @default("normal") // normal | pronto_pago
