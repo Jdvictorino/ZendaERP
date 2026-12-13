@@ -169,9 +169,10 @@ export const generate607Data = (invoices = [], creditNotes = []) => {
             const chequeTransfer = sum(pagos, 'chequeTransferencia');
             const tarjeta = sum(pagos, 'tarjeta');
             const creditoPagos = sum(pagos, 'credito');
+            const bonos = sum(pagos, 'bonoRegalo');
 
             // Si no hay desglose, caemos al monto pagado general
-            const paidAmount = typeof inv.paidAmount === 'number' ? inv.paidAmount : (efectivo + chequeTransfer + tarjeta);
+            const paidAmount = typeof inv.paidAmount === 'number' ? inv.paidAmount : (efectivo + chequeTransfer + tarjeta + bonos);
             const ventaCreditoCalculada = inv.paymentStatus === 'No Pagado' ? (inv.total || 0) : Math.max(0, (inv.total || 0) - paidAmount);
             const ventaCredito = Math.max(ventaCreditoCalculada, creditoPagos);
 
@@ -196,7 +197,7 @@ export const generate607Data = (invoices = [], creditNotes = []) => {
                 "Cheque / Transferencia / Depósito": chequeTransfer || 0,
                 "Tarjeta Débito / Crédito": tarjeta || 0,
                 "Venta a Crédito": ventaCredito || 0,
-                "Bonos o Certificados de Regalo": 0,
+                "Bonos o Certificados de Regalo": bonos,
                 "Permuta": 0,
                 "Otras Formas de Ventas": 0,
             };

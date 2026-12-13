@@ -1,5 +1,6 @@
 import PageBanner from '../components/ui/PageBanner.jsx';
 import CommissionSellerSelect from '../components/sales/CommissionSellerSelect.jsx';
+import GiftCardPaymentModal from '../components/sales/GiftCardPaymentModal.jsx';
 import { productRate } from '../utils/productRate.js';
 /**
  * Vista de Pedidos - Versión SQL
@@ -80,6 +81,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     const [cart, setCart] = useState([]);
     const [selectedCustomer, setSelectedCustomer] = useState('');
     const [commissionSellerId, setCommissionSellerId] = useState('');
+    const [giftCheckout, setGiftCheckout] = useState(null);
     const [searchTerm, setSearchTerm] = useState('');
     const [barcodeScan, setBarcodeScan] = useState('');
     const [showScannerModal, setShowScannerModal] = useState(false);
@@ -368,7 +370,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
         setOrderAction('choose');
     };
 
-    const submitOrder = async (billingType, rnc) => {
+    const submitOrder = async (billingType, rnc, giftPayment = false) => {
         if (isSubmitting) return;
         const quote = !billingType;
         if (!quote) {
@@ -422,6 +424,15 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                 ...(warehouseId ? { warehouseId } : {}),
             };
 
+            if (giftPayment) {
+                if (!['E32', 'B02'].includes(billingType) || orderData.paymentTermId) {
+                    toast.error('Selecciona una venta de consumo al contado para usar la tarjeta de regalo.');
+                    return;
+                }
+                setGiftCheckout({ orderData, billingType, rnc });
+                setOrderAction(null);
+                return;
+            }
             const create = quote ? api.invoices.createQuote : api.invoices.create;
             savedOrder = await withApproval('price_override', (token) => create(orderData, token));
             setOrderAction(null);
@@ -918,6 +929,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
             {(orderAction === 'bill' || orderAction === 'pay') && (
                 <BillingTypeModal
                     busy={isSubmitting}
+                    showGiftPayment={orderAction === 'pay'}
                     onClose={() => setOrderAction(null)}
                     onConfirm={submitOrder}
                     customer={customerRecord}
@@ -939,6 +951,22 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
             {showScannerModal && (
                 <ScannerLinkModal 
                     onClose={() => setShowScannerModal(false)}
+                />
+            )}
+            {giftCheckout && (
+                <GiftCardPaymentModal
+                    invoice={{ total: orderTotal }} billingType={giftCheckout.billingType} customerRnc={giftCheckout.rnc} currency={companyProfile?.currency}
+                    createInvoice={() => withApproval('price_override', (token) => api.invoices.create(giftCheckout.orderData, token))}
+                    onClose={() => setGiftCheckout(null)}
+                    onSuccess={(invoice) => {
+                        setCart([]);
+                        setSelectedCustomer('');
+                        setGuestCustomer({ name: '', phone: '' });
+                        setCommissionSellerId('');
+                        setGiftCheckout(null);
+                        if (invoice) handleDocumentPrint(invoice, 'invoice', customerRecord).catch((error) => toast.error(error.message));
+                        else setView('invoices');
+                    }}
                 />
             )}
             {approvalModal}

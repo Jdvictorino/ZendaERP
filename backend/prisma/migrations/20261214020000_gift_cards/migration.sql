@@ -8,7 +8,7 @@ CREATE TABLE "gift_cards" (
     "faceValue" DECIMAL(12,2) NOT NULL,
     "balance" DECIMAL(12,2) NOT NULL,
     "issuedById" TEXT NOT NULL,
-    "issueInvoiceId" TEXT,
+    "notes" TEXT,
     "validThrough" DATE NOT NULL,
     "activatedAt" TIMESTAMP(3),
     "voidedAt" TIMESTAMP(3),
@@ -31,9 +31,6 @@ CREATE TABLE "gift_card_redemptions" (
 );
 
 -- CreateIndex
-CREATE UNIQUE INDEX "gift_cards_issueInvoiceId_key" ON "gift_cards"("issueInvoiceId");
-
--- CreateIndex
 CREATE INDEX "gift_cards_companyId_validThrough_idx" ON "gift_cards"("companyId", "validThrough");
 
 -- CreateIndex
@@ -49,9 +46,6 @@ CREATE INDEX "gift_card_redemptions_giftCardId_idx" ON "gift_card_redemptions"("
 ALTER TABLE "gift_cards" ADD CONSTRAINT "gift_cards_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "gift_cards" ADD CONSTRAINT "gift_cards_issueInvoiceId_fkey" FOREIGN KEY ("issueInvoiceId") REFERENCES "invoices"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "gift_card_redemptions" ADD CONSTRAINT "gift_card_redemptions_giftCardId_fkey" FOREIGN KEY ("giftCardId") REFERENCES "gift_cards"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -63,3 +57,5 @@ ALTER TABLE "gift_cards"
 
 ALTER TABLE "gift_card_redemptions"
     ADD CONSTRAINT "gift_card_redemptions_amount_check" CHECK ("amount" > 0);
+
+ALTER TABLE "credit_notes" ADD COLUMN "giftCardRefund" DECIMAL(12,2) NOT NULL DEFAULT 0;

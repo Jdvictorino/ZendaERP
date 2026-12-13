@@ -1,6 +1,6 @@
 # Tarjetas de regalo de ZendaERP
 
-El módulo de tarjetas de regalo va antes del programa de lealtad. La modalidad de emisión y la combinación de medios de pago están pendientes de confirmación.
+El módulo de tarjetas de regalo va antes del programa de lealtad. Administración emite con saldo asignado. En caja se permite combinar el canje con efectivo, tarjeta bancaria, cheque o transferencia.
 
 ## Flujo
 
@@ -11,9 +11,9 @@ El módulo de tarjetas de regalo va antes del programa de lealtad. La modalidad 
 
 ## Integración fiscal y contable
 
-- La venta del certificado registra el importe como pasivo y se emite sin ITBIS. En e-CF la línea de emisión usa el indicador 0 y el importe se presenta como monto no facturable.
+- Esta fase registra la asignación administrativa mediante un documento interno. En el canje, la parte cubierta por el bono se registra en Promociones con tarjetas de regalo, separada del efectivo.
 - En el canje se emite comprobante de consumo por los bienes o servicios. El e-CF usa E32 y registra el bono como forma de pago 5. Si la factura utiliza varios medios se declara el importe de cada uno.
-- La vigencia de referencia es de doce meses. Antes de publicar, verificar tanto los comprobantes de emisión y canje como los asientos de vencimiento, reversión y saldos remanentes.
+- La vigencia de referencia es de doce meses. Antes de publicar, verificar tanto los comprobantes de emisión y canje como los movimientos de reversión y saldos remanentes.
 
 [Norma General 03-08](https://dgii.gov.do/legislacion/normasGenerales/Documents/NG%20sobre%20%28ITBIS%29%20Tratamiento%20a%20los%20Bonos%20o%20Certificados%20de%20Regalo/norma03-08.pdf) · [Preguntas frecuentes de e-CF, apartado 7](https://www.dgii.gov.do/cicloContribuyente/facturacion/comprobantesFiscalesElectronicosE-CF/Preguntas%20frecuentes/Generales/Preguntas%20Frecuentes%20e-CF%20Generales.pdf#page=38) · [Formato de e-CF, tabla de formas de pago](https://dgii.gov.do/cicloContribuyente/facturacion/comprobantesFiscalesElectronicosE-CF/Documentacin%20sobre%20eCF/Formatos%20XML/Formato%20Comprobante%20Fiscal%20Electr%C3%B3nico%20%28e-CF%29%20V1.0.pdf#page=9)
 
