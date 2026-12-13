@@ -1,4 +1,5 @@
 import { earnedCommission } from '../services/salesCommissions.js';
+import { lockDiningTable, restaurantEnabled } from '../services/restaurant.js';
 import { auditedChange } from '../services/companyChange.js';
 import { takeInternalNumber } from '../services/internalNumbering.js';
 import { assertSameCompany } from '../services/ownership.js';
@@ -383,13 +384,27 @@ router.get('/:id', async (req, res, next) => {
 async function createSale(req, res, next, savingQuote = false) {
   try {
     const quoteId = req.params.quoteId;
-    const savingQuote = req.route.path === '/quotes';
+    let tab;
+    if (req.params.tabId) {
+      await restaurantEnabled(prisma, req.companyId);
+      tab = await prisma.diningTab.findFirst({
+        where: { id: req.params.tabId, table: { companyId: req.companyId, ...scopeWhere(await branchScope(req)) } },
+        include: { table: true, tickets: { orderBy: { createdAt: 'asc' } }, invoice: true },
+      });
+      if (!tab) throw httpError(404, 'Cuenta no encontrada');
+      if (tab.invoice) return res.json(tab.invoice);
+      if (tab.status !== 'open') throw httpError(409, 'La cuenta ya está cerrada');
+    }
     const quote = quoteId && await prisma.quote.findFirst({
       where: { id: quoteId, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
     });
     if (quoteId && !quote) throw httpError(404, 'Cotización no encontrada');
     if (quote?.convertedOrderNumber) throw httpError(409, 'La cotización ya se convirtió en un pedido');
-    const data = invoiceSchema.parse(quote ? quote.details.order : req.body);
+    const payload = tab ? {
+      items: tab.tickets.flatMap((ticket) => ticket.items), pricesExcludeTax: true, paymentMethod: 'pendiente',
+      deliveryType: 'pickup', notes: 'Mesa: ' + tab.table.name, warehouseId: req.body.warehouseId,
+    } : req.body;
+    const data = invoiceSchema.parse(quote ? quote.details.order : payload);
     await assertSameCompany(prisma, req.companyId, data);
 
     // El servidor valida precio, ITBIS y descuento de cada línea contra el catálogo de la empresa
@@ -464,6 +479,13 @@ async function createSale(req, res, next, savingQuote = false) {
     // Crear factura con items en transacción
     const invoice = await auditedChange(prisma, req, async (tx) => {
       const orderNumber = await takeInternalNumber(tx, req.companyId, 'sales');
+      if (tab) {
+        await lockDiningTable(tx, tab.tableId);
+        const claimed = await tx.diningTab.updateMany({
+          where: { id: tab.id, status: 'open', version: tab.version }, data: { status: 'closed' },
+        });
+        if (!claimed.count) throw httpError(409, 'La cuenta cambió. Vuelve a cargar la mesa antes de cobrar');
+      }
       if (quote) {
         const claimed = await tx.quote.updateMany({
           where: { id: quote.id, companyId: req.companyId, convertedOrderNumber: null },
@@ -475,6 +497,7 @@ async function createSale(req, res, next, savingQuote = false) {
       const branchId = warehouse.branchId
         ?? (await tx.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
 
+      if (tab && tab.table.branchId !== branchId) throw httpError(400, 'Selecciona un almacén de la sucursal de la mesa');
       if (quote?.branchId && quote.branchId !== branchId) throw httpError(409, 'El almacén ya no pertenece a la sucursal de la cotización');
 
       const commission = await commissionAssignment(tx, data.commissionSellerId, req.companyId, branchId);
@@ -570,6 +593,7 @@ async function createSale(req, res, next, savingQuote = false) {
       }
 
       if (commission) await tx.salesCommission.create({ data: { invoiceId: newInvoice.id, ...commission } });
+      if (tab) await tx.diningTab.update({ where: { id: tab.id }, data: { invoiceId: newInvoice.id } });
       if (quote) await tx.quote.update({ where: { id: quote.id }, data: { invoiceId: newInvoice.id } });
       return newInvoice;
     });
@@ -601,6 +625,7 @@ async function createSale(req, res, next, savingQuote = false) {
 router.post('/', authorize(...rolesFor('orders')), createSale);
 router.post('/quotes', authorize(...rolesFor('quotes')), (req, res, next) => createSale(req, res, next, true));
 router.post('/quotes/:quoteId/convert', authorize(...rolesFor('quotes')), createSale);
+router.post('/restaurant/:tabId/checkout', authorize(...rolesFor('restaurant-tables')), createSale);
 
 /**
  * PATCH /api/invoices/:id/status

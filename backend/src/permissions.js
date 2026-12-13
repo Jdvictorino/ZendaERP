@@ -4,6 +4,8 @@
 export const VIEW_PERMISSIONS = {
   dashboard: ['admin', 'manager', 'supervisor', 'cashier', 'accountant', 'viewer'],
   orders: ['admin', 'manager', 'supervisor', 'cashier'],
+  'restaurant-tables': ['admin', 'manager', 'supervisor', 'cashier'],
+  'restaurant-kitchen': ['admin', 'manager', 'supervisor', 'cashier', 'viewer'],
   quotes: ['admin', 'manager', 'supervisor', 'cashier'],
   invoices: ['admin', 'manager', 'supervisor', 'cashier', 'accountant'],
   products: ['admin', 'manager', 'supervisor'],
