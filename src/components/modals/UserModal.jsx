@@ -23,7 +23,7 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
         photoURL: '', firstName: '', lastName: '', idNumber: '', gender: 'F',
         cargo: '', empresa: '', address: { street: '', sector: '', city: '', zipCode: '', country: 'República Dominicana' },
         phone: '', cellphone: '', email: '', password: '', confirmPassword: '', employeeId: '',
-        role: 'cashier', pin: '', confirmPin: '', branchId: ''
+        role: 'cashier', commissionRate: 0, pin: '', confirmPin: '', branchId: ''
     });
     const [photoFile, setPhotoFile] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
@@ -113,6 +113,7 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                 };
                 // Solo si cambió respecto a lo que se mostró al abrir (un almacén desactivado se muestra como Principal)
                 const activeOrBlank = (id) => (warehouseList.some((w) => w.id === id) ? id : '');
+                if (Number(formData.commissionRate) !== Number(userToEdit.commissionRate || 0)) dataToUpdate.commissionRate = Number(formData.commissionRate);
                 const chosenWarehouse = activeOrBlank(formData.warehouseId);
                 if ((formData.branchId || '') !== (userToEdit.branchId || '')) dataToUpdate.branchId = formData.branchId || null;
                 if (warehouseList.length && chosenWarehouse !== activeOrBlank(userToEdit.warehouseId)) dataToUpdate.warehouseId = chosenWarehouse || null;
@@ -157,6 +158,7 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                     idNumber: (formData.idNumber || '').trim(),
                     cargo: (formData.cargo || '').trim(),
                     role: formData.role || 'cashier',
+                    commissionRate: Number(formData.commissionRate),
                     branchId: formData.branchId || null,
                 };
 
@@ -256,6 +258,11 @@ const UserModal = ({ db, adminUser, onClose, companyProfile, userToEdit, onProfi
                                                         ? 'Es el único administrador. Para cambiar su rol, primero asigna el rol Administrador a otro usuario.'
                                                         : (isEditingSelf && isAdminProfile ? 'Si dejas de ser administrador, perderás el acceso a esta pantalla.' : 'Selecciona el nivel de acceso que tendrá este usuario en la aplicación.')}
                                                 </span>
+                                            </div>
+                                            <div className="flex flex-col">
+                                                <label htmlFor="commission-rate" className="text-sm font-medium text-ink-soft mb-1">Comisión sobre venta neta (%)</label>
+                                                <input id="commission-rate" type="number" min="0" max="100" step="0.01" name="commissionRate" value={formData.commissionRate ?? 0} onChange={handleChange} className="input-base" aria-describedby="commission-hint" />
+                                                <span id="commission-hint" className="mt-1 text-xs text-ink-muted">Un porcentaje mayor que cero habilita las comisiones de este vendedor.</span>
                                             </div>
                                             {branchList.length > 1 && (
                                                 <div className="flex flex-col">
