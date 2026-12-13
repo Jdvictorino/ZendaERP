@@ -23,6 +23,7 @@ import ExpiryView from './views/ExpiryView.jsx';
 import InventoryCountsView from './views/InventoryCountsView.jsx';
 import StockTransfersView from './views/StockTransfersView.jsx';
 import OrdersView from './views/OrdersViewSQL.jsx';
+import QuotesView from './views/QuotesView.jsx';
 import POSBillingOrdersView from './views/POSBillingOrdersView.jsx';
 import InvoicesView from './views/InvoicesViewSQL.jsx';
 import OffersView from './views/OffersViewSQL.jsx';
@@ -483,6 +484,8 @@ export default function App() {
                 return (companyProfile?.orderMode || companyProfile?.settings?.orderMode) === 'distributor'
                     ? <POSBillingOrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} adminUser={user} />
                     : <OrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} />;
+            case 'quotes':
+                return <QuotesView companyProfile={companyProfile} setView={setViewWithGuard} />;
             case 'invoices':
                 return <InvoicesView companyProfile={companyProfile} isMasterUser={isMasterUser} currentUserProfile={currentUserProfile} />;
             case 'company-profile':

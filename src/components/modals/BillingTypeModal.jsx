@@ -6,8 +6,7 @@ import api from '../../api/client.js';
 import { suggestedVoucher } from '../../utils/tax.js';
 import { buildVoucherOptions, missingVoucherWarning } from '../../utils/voucherOptions.js';
 
-// exempt: el pedido ya se vendió exento (el servidor lo decidió al crearlo, invoice.exemptionNumber)
-const BillingTypeModal = ({ onClose, onConfirm, customer, companyProfile, exempt = false }) => {
+const BillingTypeModal = ({ onClose, onConfirm, customer, companyProfile, exempt = false, busy = false }) => {
     const [billingType, setBillingType] = useState('NoFiscal'); // Ahora el default es Sin Valor Fiscal
     const [rnc, setRnc] = useState('');
 
@@ -33,6 +32,7 @@ const BillingTypeModal = ({ onClose, onConfirm, customer, companyProfile, exempt
     }, [customer]);
 
     const handleConfirm = () => {
+        if (busy) return;
         if (options.find(o => o.value === billingType)?.requiresBuyer && !rnc.trim()) {
             toast.error("El RNC es obligatorio para facturas de Crédito Fiscal.");
             return;
@@ -45,7 +45,7 @@ const BillingTypeModal = ({ onClose, onConfirm, customer, companyProfile, exempt
             <div className="modal-panel p-6 w-full max-w-md">
                 <div className="flex items-start justify-between mb-2">
                     <h3 className="text-lg font-semibold text-ink flex items-center gap-2"><FileSignature /> Tipo de Facturación</h3>
-                    <button onClick={onClose}  aria-label="Cerrar" className="modal-close"><X size={18} /></button>
+                    <button disabled={busy} onClick={onClose} aria-label="Cerrar" className="modal-close"><X size={18} /></button>
                 </div>
                 
                 <div className="space-y-4">
@@ -73,8 +73,8 @@ const BillingTypeModal = ({ onClose, onConfirm, customer, companyProfile, exempt
                 )}
 
                 <div className="flex justify-end gap-2 mt-6">
-                    <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-                    <Button type="button" onClick={handleConfirm}>Confirmar y Facturar</Button>
+                    <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancelar</Button>
+                    <Button type="button" disabled={busy} onClick={handleConfirm}>Confirmar y Facturar</Button>
                 </div>
             </div>
         </div>

@@ -24,7 +24,7 @@ import { v4 as uuidv4 } from 'uuid';
 import Button from '../components/ui/Button.jsx';
 import Segmented from '../components/ui/Segmented.jsx';
 import api from '../api/client.js';
-import { lineAmounts, round2, isTaxExempt, todayRD } from '../utils/tax.js';
+import { lineAmounts, round2, isTaxExempt, todayRD, voucherError } from '../utils/tax.js';
 import { paymentTermsOf, downPayment } from '../utils/paymentTerms.js';
 import { cashTermId, proposedTermId, termPayload } from '../utils/saleTerms.js';
 import { ExemptionNote } from './POSBillingOrdersView.jsx';
@@ -100,14 +100,12 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     const [customerType, setCustomerType] = useState('existing');
     const [guestCustomer, setGuestCustomer] = useState({ name: '', phone: '' });
     const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
-    const [createdOrder, setCreatedOrder] = useState(null);
+    const [orderAction, setOrderAction] = useState(null);
     const [deliveryType, setDeliveryType] = useState('pickup');
     const terms = useMemo(() => paymentTermsOf(companyProfile), [companyProfile]);
     const [termId, setTermId] = useState(() => cashTermId(terms));
     const [guestAddress, setGuestAddress] = useState({ street: '', city: '', postalCode: '', phone: '' });
-    const [billingOrder, setBillingOrder] = useState(null);
     const [paymentForOrder, setPaymentForOrder] = useState(null);
-    const [isBillAndPayFlow, setIsBillAndPayFlow] = useState(false);
     const [displayImages, setDisplayImages] = useState({});
     const [customerSearchTerm, setCustomerSearchTerm] = useState('');
     const [isCustomerDropdownOpen, setIsCustomerDropdownOpen] = useState(false);
@@ -133,8 +131,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     const canEditManualDiscount = normalizedRole === 'admin' || normalizedRole === 'manager';
 
     const activeCustomers = useMemo(() => safeCustomers.filter(c => c.status !== 'inactive'), [safeCustomers]);
-    const activeProducts = useMemo(() => safeProducts.filter(p => p.status !== 'inactive' && (p.isService || p.stock > 0)), [safeProducts]);
-    const filteredProducts = useMemo(() => activeProducts.filter(p => p.name && p.name.toLowerCase().includes(searchTerm.toLowerCase())), [activeProducts, searchTerm]);
+    const filteredProducts = useMemo(() => safeProducts.filter(p => p.name && p.name.toLowerCase().includes(searchTerm.toLowerCase())), [safeProducts, searchTerm]);
 
     useEffect(() => {
         if (selectedCustomer) {
@@ -186,37 +183,14 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
         setCart(currentCart => {
             if (newQuantity <= 0) return currentCart.filter(item => item.cartId !== cartId);
             
-            const itemToUpdate = currentCart.find(item => item.cartId === cartId);
-            if (!itemToUpdate) return currentCart;
-            
-            const productStock = itemToUpdate.source?.product?.stock || 0;
-            const otherCartItemsQty = currentCart
-                .filter(item => item.cartId !== cartId && item.productId === itemToUpdate.productId)
-                .reduce((sum, item) => sum + item.quantity, 0);
-                
-            if (!itemToUpdate.source?.product?.isService && otherCartItemsQty + newQuantity > productStock) {
-                toast.error(`Stock insuficiente. Solo quedan ${productStock} unidades disponibles.`);
-                const maxAllowed = Math.max(1, productStock - otherCartItemsQty);
-                if (itemToUpdate.quantity === maxAllowed) return currentCart;
-                return currentCart.map(item => item.cartId === cartId ? { ...item, quantity: maxAllowed } : item);
-            }
-            
             return currentCart.map(item => item.cartId === cartId ? { ...item, quantity: newQuantity } : item);
         });
     };
 
     const handleAddToCart = (customizedItem) => {
         const { product } = customizedItem.source;
-        const requestedQuantity = customizedItem.quantity || 1;
         if (kitUnavailable(product)) { toast.error(kitUnavailable(product)); return; }
         
-        // Verificar stock usando el carrito actual
-        const currentQty = cart.filter(item => item.productId === product.id).reduce((sum, item) => sum + item.quantity, 0);
-        if (!product.isService && currentQty + requestedQuantity > product.stock) {
-            toast.error(`No hay stock suficiente. Tienes ${currentQty} en el carrito y solo quedan ${product.stock} disponibles.`);
-            return;
-        }
-
         const finalPrice = customizedItem.price;
         const taxRate = productRate(product);
         const categoryId = customizedItem.categoryId || product.categoryId || product.category || null;
@@ -242,15 +216,6 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
         if (found) {
             // Verificar si ya está en el carrito para aumentar cantidad
             setCart(currentCart => {
-                const currentTotalQty = currentCart
-                    .filter(item => item.productId === found.id || item.source?.product?.id === found.id)
-                    .reduce((sum, item) => sum + item.quantity, 0);
-                
-                if (!found.isService && currentTotalQty + 1 > found.stock) {
-                    toast.error(`Stock insuficiente de ${found.name}. Máximo ${found.stock} en inventario.`);
-                    return currentCart;
-                }
-
                 const existingItem = currentCart.find(item => item.source.product.id === found.id);
                 if (existingItem) {
                     toast.success(`+1 ${found.name}`);
@@ -385,7 +350,8 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
         }
     };
 
-    const submitOrder = async () => {
+    const openOrderActions = () => {
+        if (isSubmitting) return;
         if ((customerType === 'existing' && !selectedCustomer) || (customerType === 'guest' && !guestCustomer.name)) {
             toast.error("Por favor, seleccione o ingrese la información del cliente.");
             playErrorSound();
@@ -397,16 +363,27 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
             return;
         }
 
+        setOrderAction('choose');
+    };
+
+    const submitOrder = async (billingType, rnc) => {
+        if (isSubmitting) return;
+        const quote = !billingType;
+        if (!quote) {
+            const invalidVoucher = voucherError(billingType, { exemptApplied: exempt, taxpayerType: customerRecord?.taxpayerType });
+            if (invalidVoucher) { toast.error(invalidVoucher); return; }
+        }
+        const andPay = orderAction === 'pay';
+        let savedOrder;
         setIsSubmitting(true);
 
         try {
             // Verificar stock antes de enviar
-            for (const item of cart) {
+            for (const item of quote ? [] : cart) {
                 const product = safeProducts.find(p => p.id === item.productId);
                 if (product && !product.isService && product.stock < item.quantity) {
                     toast.error(`Stock insuficiente para "${product.name}". Disponible: ${product.stock}`);
                     playErrorSound();
-                    setIsSubmitting(false);
                     return;
                 }
             }
@@ -442,26 +419,41 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                 ...(warehouseId ? { warehouseId } : {}),
             };
 
-            const result = await withApproval('price_override', (token) => api.invoices.create(orderData, token));
-            playSuccessSound();
-            toast.success('¡Pedido creado con éxito!');
-
-            const finalOrder = { ...result, customerName };
-            setCreatedOrder(finalOrder);
-
-            notificationService.notify('ORDER_CREATED', {
-                title: 'Nuevo Pedido',
-                message: `Pedido #${result.orderNumber} creado - ${formatCurrency(result.total)}`,
-            }, ['desktop']);
-
-            // Limpiar estado
+            const create = quote ? api.invoices.createQuote : api.invoices.create;
+            savedOrder = await withApproval('price_override', (token) => create(orderData, token));
+            setOrderAction(null);
             setCart([]);
             setSelectedCustomer('');
             setGuestCustomer({ name: '', phone: '' });
+            if (quote) {
+                toast.success('Cotización ' + savedOrder.number + ' guardada.');
+                setView('quotes');
+                return;
+            }
+
+            notificationService.notify('ORDER_CREATED', {
+                title: 'Nuevo Pedido',
+                message: 'Pedido #' + savedOrder.orderNumber + ' creado - ' + formatCurrency(savedOrder.total),
+            }, ['desktop']);
+
+            const billed = await api.invoices.bill(savedOrder.id, billingType, rnc);
+            playSuccessSound();
+            toast.success('¡Pedido facturado!');
+            notificationService.notify('ORDER_BILLED', {
+                title: 'Pedido Facturado',
+                message: 'Pedido #' + savedOrder.orderNumber + ' facturado',
+            }, ['desktop']);
+
+            if (andPay) {
+                setPaymentForOrder({ ...savedOrder, ...billed });
+            } else {
+                handleDocumentPrint({ ...savedOrder, ...billed }, 'invoice', customerRecord).catch((error) => toast.error(error.message));
+            }
         } catch (error) {
-            console.error('Error al crear pedido:', error);
             playErrorSound();
-            toast.error(error.message || 'No se pudo crear el pedido.');
+            toast.error(savedOrder && !quote
+                ? 'El pedido ' + savedOrder.orderNumber + ' se guardó. Puedes revisar la emisión en Pedidos/Facturas. ' + error.message
+                : error.message || 'No se pudo procesar el pedido.');
         } finally {
             setIsSubmitting(false);
         }
@@ -475,52 +467,8 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
             const success = await printEscPosReceipt(htmlString, printerName);
             if (!success) toast.error('Impresión de ticket fallida.');
         } else {
-            generatePDF(orderData, type, companyProfile, customerDetails, null, type === 'quote' ? 'view' : 'download');
+            await generatePDF(orderData, type, companyProfile, customerDetails, null, 'download');
         }
-    };
-
-    const handleQuoteAction = () => {
-        const customerDetails = customers.find(c => c.id === createdOrder.customerId);
-        handleDocumentPrint(createdOrder, 'quote', customerDetails);
-        setCreatedOrder(null);
-        setView('invoices');
-    };
-
-    const handleBillAction = (andPay = false) => {
-        setIsBillAndPayFlow(andPay);
-        setBillingOrder(createdOrder);
-        setCreatedOrder(null);
-    };
-
-    const handleFacturar = async (billingType, rnc) => {
-        if (!billingOrder) return;
-        
-        try {
-            await api.invoices.bill(billingOrder.id, billingType, rnc);
-            playSuccessSound();
-            toast.success('¡Pedido facturado!');
-
-            notificationService.notify('ORDER_BILLED', {
-                title: 'Pedido Facturado',
-                message: `Pedido #${billingOrder.orderNumber} facturado`,
-            }, ['desktop']);
-
-            if (isBillAndPayFlow) {
-                // Recargar la factura con los datos actualizados
-                const updatedInvoice = await api.invoices.get(billingOrder.id);
-                setPaymentForOrder(updatedInvoice);
-            } else {
-                const customerDetails = customers.find(c => c.id === billingOrder.customerId);
-                handleDocumentPrint(billingOrder, 'invoice', customerDetails);
-            }
-        } catch (error) {
-            console.error('Error al facturar:', error);
-            playErrorSound();
-            toast.error(error.message || 'No se pudo facturar.');
-        }
-
-        setBillingOrder(null);
-        setIsBillAndPayFlow(false);
     };
 
     const handlePaymentSuccess = () => {
@@ -915,7 +863,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                             <div className="flex justify-between"><span>{exempt ? 'ITBIS (exento):' : 'ITBIS:'}</span><span>{formatCurrency(taxSummary.itbis, companyProfile?.currency)}</span></div>
                             <div className="flex justify-between items-baseline text-ink font-semibold text-2xl pt-3 mt-1 border-t border-line"><span className="text-base">Total</span><span>{formatCurrency(orderTotal, companyProfile?.currency)}</span></div>
                         </div>
-                        <Button size="lg" className="mt-5 w-full" onClick={submitOrder} disabled={cart.length === 0 || isSubmitting}>
+                        <Button size="lg" className="mt-5 w-full" onClick={openOrderActions} disabled={cart.length === 0 || isSubmitting}>
                             {isSubmitting ? 'Procesando…' : 'Procesar pedido'}
                         </Button>
                         {cart.length === 0 && <p className="mt-2 text-xs text-center text-ink-muted">Añade al menos un producto para continuar.</p>}
@@ -953,22 +901,23 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                     useApi={true}
                 />
             )}
-            {createdOrder && (
-                <PostOrderActionsModal 
-                    orderNumber={createdOrder.orderNumber}
-                    onClose={() => { setCreatedOrder(null); setView('invoices'); }}
-                    onQuote={handleQuoteAction}
-                    onBill={() => handleBillAction(false)}
-                    onBillAndPay={() => handleBillAction(true)}
+            {orderAction === 'choose' && (
+                <PostOrderActionsModal
+                    busy={isSubmitting}
+                    onClose={() => setOrderAction(null)}
+                    onQuote={() => submitOrder()}
+                    onBill={() => setOrderAction('bill')}
+                    onBillAndPay={() => setOrderAction('pay')}
                 />
             )}
-            {billingOrder && (
+            {(orderAction === 'bill' || orderAction === 'pay') && (
                 <BillingTypeModal
-                    onClose={() => setBillingOrder(null)}
-                    onConfirm={handleFacturar}
-                    customer={customers.find(c => c.id === billingOrder.customerId)}
+                    busy={isSubmitting}
+                    onClose={() => setOrderAction(null)}
+                    onConfirm={submitOrder}
+                    customer={customerRecord}
                     companyProfile={companyProfile}
-                    exempt={!!billingOrder.exemptionNumber}
+                    exempt={exempt}
                 />
             )}
             {paymentForOrder && (

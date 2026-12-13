@@ -71,6 +71,7 @@ model Company {
   customers         Customer[]
   suppliers         Supplier[]
   invoices          Invoice[]
+  quotes            Quote[]
   expenses          Expense[]
   purchaseOrders    PurchaseOrder[]
   cashShifts        CashShift[]
@@ -543,6 +544,24 @@ model InventoryLog {
 // VENTAS Y FACTURACIÓN
 // =============================================
 
+model Quote {
+  id          String   @id @default(uuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branchId    String?
+  branch      Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  invoiceId   String?  @unique
+  invoice     Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  convertedOrderNumber String?
+  number      String
+  details     Json
+  createdAt   DateTime @default(now())
+
+  @@unique([companyId, number])
+  @@index([companyId, branchId, createdAt])
+  @@map("quotes")
+}
+
 model Invoice {
   id          String   @id @default(uuid())
   companyId   String
@@ -608,6 +627,7 @@ model Invoice {
   
   // Relaciones
   items        InvoiceItem[]
+  quote        Quote?
   serviceTicket ServiceTicket? @ignore
   creditNotes  CreditNote[]
   debitNotes   DebitNote[]
@@ -1136,6 +1156,7 @@ model Branch {
   serviceTickets ServiceTicket[] @ignore
   users          User[]
   invoices       Invoice[]
+  quotes         Quote[]
   cashShifts     CashShift[]
   purchaseOrders PurchaseOrder[]
   inventoryCounts InventoryCount[]

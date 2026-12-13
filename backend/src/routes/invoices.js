@@ -266,6 +266,22 @@ router.get('/:id/reminders', authorize(...rolesFor('finance-accounts-receivable'
 /**
  * GET /api/invoices/:id
  */
+router.get('/quotes', authorize(...rolesFor('quotes')), async (req, res, next) => {
+  try {
+    const page = z.coerce.number().int().min(1).max(10000).default(1).parse(req.query.page);
+    const quotes = await prisma.quote.findMany({
+      where: { companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * 25,
+      take: 26,
+    });
+    res.json({ data: quotes.slice(0, 25), hasMore: quotes.length > 25 });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** GET /api/invoices/:id */
 router.get('/:id', async (req, res, next) => {
   try {
     const invoice = await prisma.invoice.findFirst({
@@ -303,9 +319,16 @@ router.get('/:id', async (req, res, next) => {
  * POST /api/invoices
  * Crear nuevo pedido/factura
  */
-router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
+async function createSale(req, res, next, savingQuote = false) {
   try {
-    const data = invoiceSchema.parse(req.body);
+    const quoteId = req.params.quoteId;
+    const savingQuote = req.route.path === '/quotes';
+    const quote = quoteId && await prisma.quote.findFirst({
+      where: { id: quoteId, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
+    });
+    if (quoteId && !quote) throw httpError(404, 'Cotización no encontrada');
+    if (quote?.convertedOrderNumber) throw httpError(409, 'La cotización ya se convirtió en un pedido');
+    const data = invoiceSchema.parse(quote ? quote.details.order : req.body);
     await assertSameCompany(prisma, req.companyId, data);
 
     // El servidor valida precio, ITBIS y descuento de cada línea contra el catálogo de la empresa
@@ -333,6 +356,29 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
     const pricesExcludeTax = data.pricesExcludeTax === true;
     const exempt = pricesExcludeTax && isTaxExempt(customer, todayRD());
     const { items: itemsWithTotals, subtotal, taxAmount, total } = priceInvoiceLines(data.items, { pricesExcludeTax, exempt });
+    if (savingQuote) {
+      if (needsApproval && (await requireApproval(req, res, 'price_override')) === false) return;
+      const saved = await prisma.$transaction(async (tx) => {
+        const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
+        const branchId = warehouse.branchId
+          ?? (await tx.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
+        const number = await takeInternalNumber(tx, req.companyId, 'quotes');
+        return tx.quote.create({
+          data: {
+            companyId: req.companyId, branchId, number,
+            details: {
+              order: { ...data, status: 'Pendiente', amountPaid: 0, paymentMethod: 'pendiente', warehouseId: warehouse.id },
+              items: itemsWithTotals, subtotal, taxAmount, total,
+            },
+          },
+        });
+      });
+      return res.status(201).json(saved);
+    }
+    if (quote && (quote.details.subtotal !== subtotal || quote.details.taxAmount !== taxAmount
+      || itemsWithTotals.some((item, i) => item.taxRate !== quote.details.items[i].taxRate || item.packagingFactor !== quote.details.items[i].packagingFactor))) {
+      throw httpError(409, 'Cambió el impuesto o el empaque. Crea una nueva cotización antes de convertirla.');
+    }
     const changeAmount = data.amountPaid > total ? data.amountPaid - total : 0;
 
     const terms = planInvoiceTerms(data, paymentTermsOf(company?.settings), todayRD(), total);
@@ -356,9 +402,18 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
     // Crear factura con items en transacción
     const invoice = await auditedChange(prisma, req, async (tx) => {
       const orderNumber = await takeInternalNumber(tx, req.companyId, 'sales');
+      if (quote) {
+        const claimed = await tx.quote.updateMany({
+          where: { id: quote.id, companyId: req.companyId, convertedOrderNumber: null },
+          data: { convertedOrderNumber: orderNumber },
+        });
+        if (!claimed.count) throw httpError(409, 'La cotización ya se convirtió en un pedido');
+      }
       const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
       const branchId = warehouse.branchId
         ?? (await tx.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
+
+      if (quote?.branchId && quote.branchId !== branchId) throw httpError(409, 'El almacén ya no pertenece a la sucursal de la cotización');
 
       // Primero se descuenta la existencia y luego se lee el costo: así una recepción simultánea no deja un costo viejo
       const costs = [];
@@ -450,6 +505,7 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
         }
       }
 
+      if (quote) await tx.quote.update({ where: { id: quote.id }, data: { invoiceId: newInvoice.id } });
       return newInvoice;
     });
 
@@ -475,7 +531,11 @@ router.post('/', authorize(...rolesFor('orders')), async (req, res, next) => {
   } catch (error) {
     next(error);
   }
-});
+}
+
+router.post('/', authorize(...rolesFor('orders')), createSale);
+router.post('/quotes', authorize(...rolesFor('quotes')), (req, res, next) => createSale(req, res, next, true));
+router.post('/quotes/:quoteId/convert', authorize(...rolesFor('quotes')), createSale);
 
 /**
  * PATCH /api/invoices/:id/status

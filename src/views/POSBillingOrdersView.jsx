@@ -719,7 +719,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
     }
   };
 
-  const handleProcessOrder = async () => {
+  const handleProcessOrder = async (quote = false) => {
     if (isSubmitting) return;
     if (rows.length === 0) { toast.error('Agrega al menos un artículo.'); return; }
     const invalid = rows.find(r => !String(r.desc || '').trim() || !(Number(r.price) > 0) || !(r.qty > 0));
@@ -727,29 +727,6 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
 
     const option = selectedComprobante;
     const buyerDoc = selectedCustomer?.rnc || selectedCustomer?.identificationNumber || '';
-    if (option.requiresBuyer && !buyerDoc) { toast.error(`${option.label} requiere un cliente con RNC o cédula.`); focusCustomer(); return; }
-    if (!selectedCustomer) { toast.error('Selecciona el cliente de la venta.'); focusCustomer(); return; }
-    // Mismo chequeo que el servidor al facturar: si no, la venta se guarda y cobra pero no se puede facturar
-    const voucherProblem = voucherError(option.value, { exemptApplied: exempt, taxpayerType: selectedCustomer.taxpayerType });
-    if (voucherProblem) { toast.error(voucherProblem); return; }
-    // el efectivo de una venta de contado entra en la caja: sin turno abierto no cuadraría en el cierre
-    // lo cobrado hoy (contado o cuota inicial) entra en la caja: sin turno abierto no cuadraría en el cierre
-    if ((!isCredit || paysToday(term, today)) && !openShift) { toast.error('Abre un turno de caja para cobrar esta venta (contado o cuota inicial).'); return; }
-
-    // No se vende más de lo que hay: se suman las líneas del mismo producto (el servidor también lo valida)
-    for (const r of rows) {
-      const qErr = quantityError({ quantity: Number(r.qty), allowFractions: !!r.allowFractions, hasPackaging: !!r.packagingId });
-      if (qErr) { toast.error(`${r.desc}: ${qErr}`); return; }
-    }
-    // se compara en unidad base: una caja de 24 descuenta 24
-    const qtyByProduct = {};
-    rows.forEach(r => { if (r.baseKey) qtyByProduct[r.baseKey] = roundQty((qtyByProduct[r.baseKey] || 0) + baseQuantity({ quantity: Number(r.qty), factor: r.factor })); });
-    const short = Object.entries(qtyByProduct)
-      .map(([id, qty]) => ({ product: catalog.find(p => p.id === id), qty }))
-      .find(({ product, qty }) => product && !product.isService && (Number(product.stock) || 0) < qty);
-    if (short) { const u = short.product.unitAbbr; toast.error(`Stock insuficiente para "${short.product.baseName || short.product.name}". Disponible: ${formatQty(Number(short.product.stock) || 0, u)}, pedido: ${formatQty(short.qty, u)}.`); return; }
-
-    setIsSubmitting(true);
     const itemsData = rows.map(r => ({
       productId: r.originalId || undefined,
       variantId: r.variantId || null,
@@ -780,6 +757,46 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
       status: 'Pendiente',
       ...(warehouseId ? { warehouseId } : {}),
     };
+
+    if (quote) {
+      if (!selectedCustomer) { toast.error('Selecciona el cliente de la cotización.'); focusCustomer(); return; }
+      setIsSubmitting(true);
+      try {
+        const saved = await withApproval('price_override', (token) => api.invoices.createQuote(orderData, token));
+        if (!saved) return;
+        handleNew();
+        toast.success('Cotización ' + saved.number + ' guardada.');
+        setView('quotes');
+      } catch (err) {
+        toast.error(err.message);
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+    if (option.requiresBuyer && !buyerDoc) { toast.error(`${option.label} requiere un cliente con RNC o cédula.`); focusCustomer(); return; }
+    if (!selectedCustomer) { toast.error('Selecciona el cliente de la venta.'); focusCustomer(); return; }
+    // Mismo chequeo que el servidor al facturar: si no, la venta se guarda y cobra pero no se puede facturar
+    const voucherProblem = voucherError(option.value, { exemptApplied: exempt, taxpayerType: selectedCustomer.taxpayerType });
+    if (voucherProblem) { toast.error(voucherProblem); return; }
+    // el efectivo de una venta de contado entra en la caja: sin turno abierto no cuadraría en el cierre
+    // lo cobrado hoy (contado o cuota inicial) entra en la caja: sin turno abierto no cuadraría en el cierre
+    if ((!isCredit || paysToday(term, today)) && !openShift) { toast.error('Abre un turno de caja para cobrar esta venta (contado o cuota inicial).'); return; }
+
+    // No se vende más de lo que hay: se suman las líneas del mismo producto (el servidor también lo valida)
+    for (const r of rows) {
+      const qErr = quantityError({ quantity: Number(r.qty), allowFractions: !!r.allowFractions, hasPackaging: !!r.packagingId });
+      if (qErr) { toast.error(`${r.desc}: ${qErr}`); return; }
+    }
+    // se compara en unidad base: una caja de 24 descuenta 24
+    const qtyByProduct = {};
+    rows.forEach(r => { if (r.baseKey) qtyByProduct[r.baseKey] = roundQty((qtyByProduct[r.baseKey] || 0) + baseQuantity({ quantity: Number(r.qty), factor: r.factor })); });
+    const short = Object.entries(qtyByProduct)
+      .map(([id, qty]) => ({ product: catalog.find(p => p.id === id), qty }))
+      .find(({ product, qty }) => product && !product.isService && (Number(product.stock) || 0) < qty);
+    if (short) { const u = short.product.unitAbbr; toast.error(`Stock insuficiente para "${short.product.baseName || short.product.name}". Disponible: ${formatQty(Number(short.product.stock) || 0, u)}, pedido: ${formatQty(short.qty, u)}.`); return; }
+
+    setIsSubmitting(true);
 
     try {
       const created = await withApproval('price_override', (token) => api.invoices.create(orderData, token));
@@ -922,7 +939,8 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
                 </div>
               </div>
             </div>
-            <Totals rows={rows} globalDisc={globalDisc} exempt={exempt} onSubmit={handleProcessOrder} isSubmitting={isSubmitting} hasCustomer={!!selectedCustomer} submitLabel={isCredit ? 'Registrar venta a crédito' : 'Cobrar y facturar'} />
+            <Button variant="secondary" className="w-full" onClick={() => handleProcessOrder(true)} disabled={rows.length === 0 || isSubmitting}>Guardar cotización</Button>
+            <Totals rows={rows} globalDisc={globalDisc} exempt={exempt} onSubmit={() => handleProcessOrder()} isSubmitting={isSubmitting} hasCustomer={!!selectedCustomer} submitLabel={isCredit ? 'Registrar venta a crédito' : 'Cobrar y facturar'} />
           </div>
         </div>
         <StatusBar rows={rows} payMethod={payMethod} condicion={term?.name} isCredit={isCredit} comprobanteLabel={selectedComprobante.label} userLabel={[currentUserProfile?.name, currentUserProfile?.role].filter(Boolean).join(' · ')} />
@@ -999,7 +1017,8 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
               <span className="text-2xl font-bold tracking-tight text-ink tabular-nums">{fmt(computeTotals(rows, globalDisc, { exempt }).total)}</span>
             </div>
           </div>
-          <Button size="lg" className="w-full" onClick={handleProcessOrder} disabled={rows.length === 0 || isSubmitting}>
+          <Button variant="secondary" className="w-full" onClick={() => handleProcessOrder(true)} disabled={rows.length === 0 || isSubmitting}>Guardar cotización</Button>
+          <Button size="lg" className="w-full" onClick={() => handleProcessOrder()} disabled={rows.length === 0 || isSubmitting}>
             {isSubmitting ? 'Procesando…' : (isCredit ? 'Registrar venta a crédito' : 'Cobrar y facturar')}
           </Button>
         </div>

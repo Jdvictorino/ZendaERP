@@ -32,20 +32,13 @@ Cuando abras la app por primera vez, el navegador te pedirá permisos:
 1. Abre la pestaña **"Órdenes"**
 2. Selecciona un cliente
 3. Agrega productos al carrito
-4. Clic en **"Procesar Pedido"**
+4. Haz clic en **Procesar pedido**. Si cierras la ventana, el carrito se conserva.
 
-**Resultado esperado:**
-- ✅ Verás una notificación en la **esquina inferior derecha** (Windows) o en el **Notification Center** (Mac)
-- ✅ La notificación dirá algo como: `"Nuevo Pedido - Pedido #PED-1704067234562 creado - RD$ 5,000.00"`
+### Paso 3: Facturar el pedido
+1. Selecciona **Solo facturar** o **Facturar y cobrar**.
+2. Selecciona el tipo de comprobante y confirma. En ese momento se guarda el pedido y comienza la facturación.
 
-### Paso 3: Facturar el Pedido
-1. El sistema abrirá un modal **"PostOrderActionsModal"**
-2. Clic en **"Facturar"**
-3. Selecciona tipo de NCF (B01, B02 o Sin Valor Fiscal)
-4. Clic en **"Facturar"**
-
-**Resultado esperado:**
-- ✅ Nueva notificación: `"Pedido Facturado - Pedido #PED-xxx facturado con NCF B0100000001"`
+El equipo recibe la notificación de nuevo pedido cuando se guarda, y la de pedido facturado al emitirse el comprobante.
 
 ### Paso 4: Registrar un Pago
 1. Ve a **"Facturas"** (Seguimiento de Pedidos y Facturas)

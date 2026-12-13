@@ -19,6 +19,7 @@ export const CARGO_OPTIONS = [
 export const VIEW_PERMISSIONS = {
   dashboard: ['admin', 'manager', 'supervisor', 'cashier', 'accountant', 'viewer'],
   orders: ['admin', 'manager', 'supervisor', 'cashier'],
+  quotes: ['admin', 'manager', 'supervisor', 'cashier'],
   invoices: ['admin', 'manager', 'supervisor', 'cashier', 'accountant'],
   products: ['admin', 'manager', 'supervisor'],
   expiry: ['admin', 'manager', 'supervisor'],

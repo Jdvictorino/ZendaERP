@@ -6,6 +6,9 @@ export const NUMBER_SERIES = {
     { table: Prisma.sql`invoices`, column: Prisma.sql`"orderNumber"` },
     { table: Prisma.sql`invoices`, column: Prisma.sql`"invoiceNumber"` },
   ] },
+  quotes: { label: 'Cotizaciones', prefix: 'COT', digits: 6, sources: [
+    { table: Prisma.sql`quotes`, column: Prisma.sql`number` },
+  ] },
   purchases: { label: 'Órdenes de compra', prefix: 'OC', digits: 5, sources: [
     { table: Prisma.sql`purchase_orders`, column: Prisma.sql`number` },
   ] },
@@ -45,7 +48,8 @@ export async function readInternalSeries(db, companyId, type) {
 }
 
 async function lockSeries(tx, companyId, type) {
-  const lock = type === 'sales' ? companyId : (type === 'employees' ? `employee:${companyId}` : `purchase-number:${companyId}`);
+  const namespaces = { employees: 'employee', purchases: 'purchase-number', quotes: 'quote-number' };
+  const lock = type === 'sales' ? companyId : `${namespaces[type]}:${companyId}`;
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lock}))::text`;
 }
 
