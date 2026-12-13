@@ -8,6 +8,7 @@ import { useApi } from '../hooks/useApi.js';
 import useApproval from '../hooks/useApproval.js';
 import { canPickWarehouse, useWarehouses } from '../hooks/useWarehouses.js';
 import { formatCurrency } from '../utils/formatCurrency.js';
+import CustomerDisplayControls, { customerDisplayLines } from '../components/sales/CustomerDisplayControls.jsx';
 import { printInSandbox } from '../utils/printer.js';
 import { invoiceTotals } from '../utils/tax.js';
 import { catalogEntries } from './pos/catalogEntries.js';
@@ -118,7 +119,8 @@ export default function RestaurantView({ companyProfile, role, setView }) {
     const availableWarehouses = warehouses.filter((row) => row.branchId === table?.branchId && row.type !== 'transito');
     const warehouseId = availableWarehouses.find((row) => row.id === warehousePick)?.id
         || availableWarehouses.find((row) => row.id === workWarehouseId)?.id || availableWarehouses[0]?.id;
-    const total = invoiceTotals(tab?.tickets.flatMap((ticket) => ticket.items) || []).total;
+    const orderLines = tab?.tickets.flatMap((ticket) => ticket.items) || [];
+    const { total, taxAmount } = invoiceTotals(orderLines);
 
     function add() {
         const product = catalog.find((entry) => entry.id === itemId);
@@ -153,6 +155,8 @@ export default function RestaurantView({ companyProfile, role, setView }) {
     return (
         <>
             <PageBanner className="mb-4" title="Mesas">
+                <CustomerDisplayControls currency={companyProfile?.currency} total={total} tax={taxAmount}
+                    lines={customerDisplayLines(orderLines.map((line) => ({ ...line, name: line.productName })))} />
                 {printers.length > 0 && <Select id="kitchen-printer" label="Impresora de cocina" value={printer} onChange={(event) => {
                     const value = event.target.value;
                     setPrinter(value);

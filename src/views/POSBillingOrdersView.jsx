@@ -1,4 +1,5 @@
 import PageBanner from '../components/ui/PageBanner.jsx';
+import CustomerDisplayControls, { customerDisplayLines } from '../components/sales/CustomerDisplayControls.jsx';
 import CommissionSellerSelect from '../components/sales/CommissionSellerSelect.jsx';
 import GiftCardPaymentModal from '../components/sales/GiftCardPaymentModal.jsx';
 import { productRate } from '../utils/productRate.js';
@@ -901,6 +902,9 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
             <Button size="sm" variant="ghost" onClick={() => setShowCierreReports(true)}>Reportes de caja</Button>
           </>
         )}
+        <CustomerDisplayControls currency={companyProfile?.currency} {...computeTotals(rows, globalDisc, { exempt })}
+          lines={customerDisplayLines(rows.map((row) => ({ name: row.desc, quantity: row.qty, unitPrice: row.price,
+            discountPercent: combinedDiscount(row.disc, globalDisc), taxRate: exempt ? 0 : rateOf(row) * 100 })))} />
         <CommissionSellerSelect warehouseId={warehouseId} value={commissionSellerId} onChange={setCommissionSellerId} />
       </PageBanner>
 

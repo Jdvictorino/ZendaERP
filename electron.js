@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, dialog, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -32,6 +32,40 @@ function createWindow() {
     win.loadFile(path.join(__dirname, 'dist', 'index.html'));
   }
 }
+
+let customerWindow;
+ipcMain.handle('customer-display:open', async (event, token) => {
+  if (typeof token !== 'string' || !/^[a-zA-Z0-9_-]{32}$/.test(token)) return false;
+  const cashier = BrowserWindow.fromWebContents(event.sender);
+  if (!cashier || cashier === customerWindow) return false;
+  if (customerWindow && !customerWindow.isDestroyed()) customerWindow.close();
+
+  const current = screen.getDisplayMatching(cashier.getBounds());
+  const external = screen.getAllDisplays().find((display) => display.id !== current.id);
+  const bounds = external?.workArea || { width: 900, height: 650 };
+  const win = new BrowserWindow({
+    ...bounds, show: false, autoHideMenuBar: true, fullscreen: !!external,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  customerWindow = win;
+  const closeDisplay = () => { if (!win.isDestroyed()) win.close(); };
+  cashier.once('closed', closeDisplay);
+  win.on('closed', () => {
+    cashier.removeListener('closed', closeDisplay);
+    if (customerWindow === win) customerWindow = undefined;
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  try {
+    const hash = 'pantalla=' + token;
+    const viewer = isDev ? 'http://localhost:5177/' : 'https://admin.zendaerp.online/';
+    await win.loadURL(viewer + '#' + hash);
+    win.show();
+    return true;
+  } catch {
+    if (!win.isDestroyed()) win.close();
+    return false;
+  }
+});
 
 // --- ACTUALIZACIONES AUTOMÁTICAS (OTA) ---
 // El servidor decide por empresa (panel de plataforma) si responde con una versión nueva.
