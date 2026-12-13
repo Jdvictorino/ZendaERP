@@ -73,6 +73,7 @@ model Company {
   invoices          Invoice[]
   quotes            Quote[]
   giftCards         GiftCard[]
+  diningTables      DiningTable[]
   expenses          Expense[]
   purchaseOrders    PurchaseOrder[]
   cashShifts        CashShift[]
@@ -632,6 +633,7 @@ model Invoice {
   quote        Quote?
   salesCommission SalesCommission?
   giftCardRedemptions GiftCardRedemption[]
+  diningTab DiningTab?
   serviceTicket ServiceTicket? @ignore
   creditNotes  CreditNote[]
   debitNotes   DebitNote[]
@@ -645,6 +647,47 @@ model Invoice {
   @@index([ncfNumber])
   @@index([companyId, branchId])
   @@map("invoices")
+}
+
+model DiningTable {
+  id        String   @id @default(uuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branchId  String
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: NoAction)
+  name      String
+  tabs      DiningTab[]
+
+  @@unique([companyId, branchId, name])
+  @@map("dining_tables")
+}
+
+model DiningTab {
+  id          String       @id @default(uuid())
+  tableId     String
+  table       DiningTable  @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  status      String       @default("open")
+  version     Int          @default(0)
+  invoiceId   String?      @unique
+  invoice     Invoice?     @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  openedAt    DateTime     @default(now())
+  tickets     DiningTicket[]
+
+  @@index([tableId, status])
+  @@map("dining_tabs")
+}
+
+model DiningTicket {
+  id        String    @id
+  tabId     String
+  tab       DiningTab @relation(fields: [tabId], references: [id], onDelete: Cascade)
+  status    String    @default("pending")
+  items     Json
+  createdAt DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([tabId])
+  @@map("dining_tickets")
 }
 
 model GiftCard {
@@ -1210,6 +1253,7 @@ model Branch {
   users          User[]
   invoices       Invoice[]
   quotes         Quote[]
+  diningTables   DiningTable[]
   cashShifts     CashShift[]
   purchaseOrders PurchaseOrder[]
   inventoryCounts InventoryCount[]

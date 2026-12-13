@@ -24,6 +24,7 @@ const TABS = [
 const PAYMENT_METHODS = ['Transferencia', 'Depósito', 'Efectivo', 'Tarjeta', 'Cheque'];
 const HARD_STATUSES = ['suspended', 'blocked', 'cancelled'];
 const ORDER_MODES = [
+  { id: 'restaurant', label: 'Restaurante', help: 'Incluye mesas, comandas y pantalla de cocina.' },
   { id: 'craft', label: 'Tienda', help: 'Ventas al detalle en punto de venta.' },
   { id: 'distributor', label: 'Distribuidor', help: 'Pedidos al por mayor, crédito y rutas de entrega.' },
 ];

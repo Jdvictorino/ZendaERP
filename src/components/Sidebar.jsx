@@ -2,9 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useNavigationItems } from '../hooks/useNavigationItems.js';
 
-const Sidebar = ({ setView, currentView, isMasterUser, currentRole: providedRole, isLimited = false }) => {
+const Sidebar = ({ setView, currentView, isMasterUser, currentRole: providedRole, isLimited = false, isRestaurant = false }) => {
     const [openGroups, setOpenGroups] = useState({});
-    const navItems = useNavigationItems(providedRole, isMasterUser, isLimited);
+    const navItems = useNavigationItems(providedRole, isMasterUser, isLimited, isRestaurant);
 
     useEffect(() => {
         navItems.forEach(item => {
