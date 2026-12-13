@@ -41,6 +41,7 @@ export const useNavigationItems = (role, isMasterUser, isLimited = false) => {
         const items = [
             { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
             { id: 'orders', label: 'Nuevo Pedido', icon: ShoppingCart },
+            { id: 'quotes', label: 'Cotizaciones', icon: ClipboardList },
             { id: 'invoices', label: 'Pedidos/Facturas', icon: FileText },
             { id: 'finance', label: 'Finanzas', icon: PiggyBank, children: financeChildren },
             { id: 'warehouse', label: 'Gestión de Almacén', icon: Package, children: [

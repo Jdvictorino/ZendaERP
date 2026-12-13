@@ -322,6 +322,9 @@ export const categories = createResourceApi('categories');
 export const invoices = {
   ...createResourceApi('invoices'),
   create: (data, approvalToken) => post('/invoices', data, approvalToken ? { headers: { 'X-Approval-Token': approvalToken } } : {}),
+  listQuotes: (params) => get('/invoices/quotes', params),
+  createQuote: (data, token) => post('/invoices/quotes', data, token ? { headers: { 'X-Approval-Token': token } } : {}),
+  convertQuote: (id, token) => post('/invoices/quotes/' + id + '/convert', {}, token ? { headers: { 'X-Approval-Token': token } } : {}),
   bill: (id, ncfType, customerRnc) => post(`/invoices/${id}/bill`, { ncfType, customerRnc }),
   cancel: (id, reason) => post(`/invoices/${id}/cancel`, { reason }),
   creditNotes: (params) => get('/invoices/credit-notes', params),
