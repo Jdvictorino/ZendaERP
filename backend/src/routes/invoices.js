@@ -1,3 +1,4 @@
+import { earnedCommission } from '../services/salesCommissions.js';
 import { auditedChange } from '../services/companyChange.js';
 import { takeInternalNumber } from '../services/internalNumbering.js';
 import { assertSameCompany } from '../services/ownership.js';
@@ -152,7 +153,8 @@ const invoiceSchema = z.object({
   paymentTermDays: z.number().int().min(0).max(365).optional(),
   paymentTermId: z.string().nullable().optional(),
   pricesExcludeTax: z.boolean().optional(),
-  warehouseId: z.string().optional().nullable()
+  warehouseId: z.string().optional().nullable(),
+  commissionSellerId: z.string().uuid().optional().nullable(),
 });
 
 /**
@@ -281,6 +283,64 @@ router.get('/quotes', authorize(...rolesFor('quotes')), async (req, res, next) =
   }
 });
 
+function eligibleCommissionSeller(companyId, branchId) {
+  return { companyId, status: 'active', commissionRate: { gt: 0 },
+    ...(branchId && { OR: [{ branchId }, { branchId: null }] }) };
+}
+
+const sellerFields = { id: true, firstName: true, lastName: true, employeeId: true };
+const sellerName = (seller) => [seller.firstName, seller.lastName].filter(Boolean).join(' ') || seller.employeeId || 'Vendedor';
+
+async function commissionAssignment(tx, sellerId, companyId, branchId) {
+  if (!sellerId) return null;
+  const seller = await tx.user.findFirst({
+    where: { id: sellerId, ...eligibleCommissionSeller(companyId, branchId) },
+    select: { ...sellerFields, commissionRate: true },
+  });
+  if (!seller) throw httpError(400, 'El vendedor no está habilitado para comisiones en esta sucursal');
+  return { sellerId: seller.id, sellerName: sellerName(seller), rate: seller.commissionRate };
+}
+
+router.get('/commission-sellers', authorize(...rolesFor('orders')), async (req, res, next) => {
+  try {
+    const warehouse = await resolveWarehouse(prisma, { companyId: req.companyId, user: req.user, requestedId: req.query.warehouseId });
+    const branchId = warehouse.branchId
+      ?? (await prisma.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
+    const sellers = await prisma.user.findMany({
+      where: eligibleCommissionSeller(req.companyId, branchId), select: sellerFields,
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { employeeId: 'asc' }],
+    });
+    res.json(sellers.map((seller) => ({ id: seller.id, name: sellerName(seller) })));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/commissions', authorize(...rolesFor('finance-commissions')), async (req, res, next) => {
+  try {
+    const today = todayRD();
+    const fromDay = z.string().date().default(today.slice(0, 7) + '-01').parse(req.query.from);
+    const toDay = z.string().date().default(today).parse(req.query.to);
+    if (fromDay > toDay) throw httpError(400, 'El rango de fechas no es válido');
+    const start = new Date(fromDay + 'T00:00:00-04:00');
+    const end = new Date(new Date(toDay + 'T00:00:00-04:00').getTime() + 86400000);
+    const assignments = await prisma.salesCommission.findMany({
+      where: { invoice: { companyId: req.companyId, ...scopeWhere(await branchScope(req)),
+        isBilled: true, status: { notIn: VOID_STATUSES }, amountPaid: { gt: 0 }, date: { gte: start, lt: end } } },
+      include: { invoice: { select: {
+        id: true, invoiceNumber: true, orderNumber: true, date: true, status: true, isBilled: true,
+        subtotal: true, total: true, pricesIncludeTax: true, amountPaid: true, creditedAmount: true, itbisRetenido: true, retencionRenta: true,
+        items: { select: { id: true, productName: true, unitPrice: true, quantity: true, taxRate: true, discountPercent: true } },
+        creditNotes: { where: { status: 'active' }, select: { amount: true, items: true, reason: true } },
+      } } },
+      orderBy: [{ invoice: { date: 'desc' } }, { invoiceId: 'desc' }],
+    });
+    res.json(assignments.flatMap((assignment) => earnedCommission(assignment) ?? []));
+  } catch (error) {
+    next(error);
+  }
+});
+
 /** GET /api/invoices/:id */
 router.get('/:id', async (req, res, next) => {
   try {
@@ -362,6 +422,7 @@ async function createSale(req, res, next, savingQuote = false) {
         const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
         const branchId = warehouse.branchId
           ?? (await tx.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
+        await commissionAssignment(tx, data.commissionSellerId, req.companyId, branchId);
         const number = await takeInternalNumber(tx, req.companyId, 'quotes');
         return tx.quote.create({
           data: {
@@ -414,6 +475,8 @@ async function createSale(req, res, next, savingQuote = false) {
         ?? (await tx.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
 
       if (quote?.branchId && quote.branchId !== branchId) throw httpError(409, 'El almacén ya no pertenece a la sucursal de la cotización');
+
+      const commission = await commissionAssignment(tx, data.commissionSellerId, req.companyId, branchId);
 
       // Primero se descuenta la existencia y luego se lee el costo: así una recepción simultánea no deja un costo viejo
       const costs = [];
@@ -505,6 +568,7 @@ async function createSale(req, res, next, savingQuote = false) {
         }
       }
 
+      if (commission) await tx.salesCommission.create({ data: { invoiceId: newInvoice.id, ...commission } });
       if (quote) await tx.quote.update({ where: { id: quote.id }, data: { invoiceId: newInvoice.id } });
       return newInvoice;
     });

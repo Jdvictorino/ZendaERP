@@ -1,4 +1,5 @@
 import PageBanner from '../components/ui/PageBanner.jsx';
+import CommissionSellerSelect from '../components/sales/CommissionSellerSelect.jsx';
 import { productRate } from '../utils/productRate.js';
 /**
  * Vista de Pedidos - Versión SQL
@@ -78,6 +79,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
     const { withApproval, approvalModal } = useApproval();
     const [cart, setCart] = useState([]);
     const [selectedCustomer, setSelectedCustomer] = useState('');
+    const [commissionSellerId, setCommissionSellerId] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
     const [barcodeScan, setBarcodeScan] = useState('');
     const [showScannerModal, setShowScannerModal] = useState(false);
@@ -408,6 +410,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
             const orderData = {
                 customerId,
                 customerName,
+                ...(commissionSellerId && { commissionSellerId }),
                 items,
                 pricesExcludeTax: true,
                 paymentMethod: 'pendiente',
@@ -425,6 +428,7 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
             setCart([]);
             setSelectedCustomer('');
             setGuestCustomer({ name: '', phone: '' });
+            setCommissionSellerId('');
             if (quote) {
                 toast.success('Cotización ' + savedOrder.number + ' guardada.');
                 setView('quotes');
@@ -489,11 +493,12 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                 {canPickWarehouse(currentUserProfile?.role) && warehouses.length > 0 && (
                     <div className="flex items-center gap-2">
                         <label htmlFor="orders-warehouse" className="text-xs font-medium text-ink-muted">Almacén</label>
-                        <select id="orders-warehouse" className="input-base w-auto" value={warehouseId} onChange={(e) => { setWhPick(e.target.value); setCart([]); }}>
+                        <select id="orders-warehouse" className="input-base w-auto" value={warehouseId} onChange={(e) => { setWhPick(e.target.value); setCart([]); setCommissionSellerId(''); }}>
                             {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                         </select>
                     </div>
                 )}
+                <CommissionSellerSelect warehouseId={warehouseId} value={commissionSellerId} onChange={setCommissionSellerId} />
             </PageBanner>
             <div className="craft-workbench">
                 <div className="min-w-0">

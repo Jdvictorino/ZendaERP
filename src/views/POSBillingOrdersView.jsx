@@ -1,4 +1,5 @@
 import PageBanner from '../components/ui/PageBanner.jsx';
+import CommissionSellerSelect from '../components/sales/CommissionSellerSelect.jsx';
 import { productRate } from '../utils/productRate.js';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import api from '../api/client.js';
@@ -446,6 +447,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
   const [ncfNextLocal, setNcfNextLocal] = useState({}); // avanza la vista previa tras cada venta (el perfil no se recarga aquí)
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [commissionSellerId, setCommissionSellerId] = useState('');
   const today = todayRD();
   const exempt = isTaxExempt(selectedCustomer, today);
   const [customerSearchTerm, setCustomerSearchTerm] = useState('');
@@ -709,12 +711,14 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
     setGlobalDisc(0);
     setSelectedCustomer(null);
     setDeliveryType('pickup');
+    setCommissionSellerId('');
   };
 
   const handleCancel = async () => {
     if (rows.length === 0 || await confirmDialog('Se perderán los cambios de esta factura.', { title: '¿Cancelar factura?', confirmText: 'Cancelar factura', cancelText: 'Seguir' })) {
       setRows([]);
       setSelectedCustomer(null);
+      setCommissionSellerId('');
       showToast("Factura cancelada", "warn");
     }
   };
@@ -745,6 +749,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
     const orderData = {
       customerId: selectedCustomer?.id || null,
       customerName: selectedCustomer?.name || 'Consumidor Final',
+      ...(commissionSellerId && { commissionSellerId }),
       ...(buyerDoc ? { customerRnc: buyerDoc } : {}),
       items: itemsData,
       pricesExcludeTax: true,
@@ -876,7 +881,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
         {canPickWarehouse(currentUserProfile?.role) && warehouses.length > 0 && (
           <label htmlFor="pos-warehouse" className="inline-flex items-center gap-2 text-sm text-ink-soft">
             Almacén
-            <select id="pos-warehouse" className="input-base w-auto" value={warehouseId} onChange={(e) => { setWhPick(e.target.value); setRows([]); }}>
+            <select id="pos-warehouse" className="input-base w-auto" value={warehouseId} onChange={(e) => { setWhPick(e.target.value); setRows([]); setCommissionSellerId(''); }}>
               {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </select>
           </label>
@@ -888,6 +893,7 @@ export default function POSBillingOrdersView({ companyProfile, currentUserProfil
             <Button size="sm" variant="ghost" onClick={() => setShowCierreReports(true)}>Reportes de caja</Button>
           </>
         )}
+        <CommissionSellerSelect warehouseId={warehouseId} value={commissionSellerId} onChange={setCommissionSellerId} />
       </PageBanner>
 
       <div className="pos-desktop hidden min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)_auto] overflow-hidden text-ink lg:grid card">

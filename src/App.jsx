@@ -24,6 +24,7 @@ import InventoryCountsView from './views/InventoryCountsView.jsx';
 import StockTransfersView from './views/StockTransfersView.jsx';
 import OrdersView from './views/OrdersViewSQL.jsx';
 import QuotesView from './views/QuotesView.jsx';
+import CommissionsView from './views/CommissionsView.jsx';
 import POSBillingOrdersView from './views/POSBillingOrdersView.jsx';
 import InvoicesView from './views/InvoicesViewSQL.jsx';
 import OffersView from './views/OffersViewSQL.jsx';
@@ -492,6 +493,8 @@ export default function App() {
                 return <CompanyProfileView companyProfile={companyProfile} onProfileUpdate={handleProfileUpdate} isMasterUser={isMasterUser} setView={setViewWithGuard} previousView={previousViewRef.current} />;
             case 'settings':
                 return <SettingsView companyProfile={companyProfile} onProfileUpdate={handleProfileUpdate} isMasterUser={isMasterUser} canImportPrices={isMasterUser || user?.role === 'manager'} canManageWarehouses={isMasterUser || user?.role === 'manager'} canViewHistory={!isLimited && (isMasterUser || user?.role === 'manager')} />;
+            case 'finance-commissions':
+                return <CommissionsView companyProfile={companyProfile} />;
             case 'finance-sales-reports':
                 return <SalesReportsView companyProfile={companyProfile} isMasterUser={isMasterUser} onProfileUpdate={handleProfileUpdate} />;
             case 'finance-cash-shifts':

@@ -153,6 +153,7 @@ model User {
   passwordHash  String
   firstName     String?
   lastName      String?
+  commissionRate Decimal @default(0) @db.Decimal(5, 2)
   employeeId    String?
   cargo         String?
   role          String    @default("viewer") // admin, manager, cashier, warehouse, viewer
@@ -628,6 +629,7 @@ model Invoice {
   // Relaciones
   items        InvoiceItem[]
   quote        Quote?
+  salesCommission SalesCommission?
   serviceTicket ServiceTicket? @ignore
   creditNotes  CreditNote[]
   debitNotes   DebitNote[]
@@ -641,6 +643,16 @@ model Invoice {
   @@index([ncfNumber])
   @@index([companyId, branchId])
   @@map("invoices")
+}
+
+model SalesCommission {
+  invoiceId  String   @id
+  invoice    Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  sellerId   String
+  sellerName String
+  rate       Decimal  @db.Decimal(5, 2)
+
+  @@map("sales_commissions")
 }
 
 model InvoiceItem {
