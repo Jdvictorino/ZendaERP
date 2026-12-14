@@ -23,6 +23,14 @@ export const isGatewayConfigured = (companyProfile = {}) => {
   return Boolean(config?.baseUrl && config?.provider);
 };
 
+export function hostedPaymentUrl(value) {
+  if (typeof value !== 'string' || value.length > 1200) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
 const buildHeaders = (config) => {
   const headers = { 'Content-Type': 'application/json' };
   if (config?.apiKey) {
@@ -74,7 +82,7 @@ export const createPaymentIntent = async ({ companyProfile, invoice, amount, cur
   return {
     provider: config.provider,
     intentId: data.id || data.intentId,
-    paymentUrl: data.hostedUrl || data.url || data.checkoutUrl || null,
+    paymentUrl: hostedPaymentUrl(data.hostedUrl || data.url || data.checkoutUrl),
     status: data.status || 'pending',
     raw: data,
   };
