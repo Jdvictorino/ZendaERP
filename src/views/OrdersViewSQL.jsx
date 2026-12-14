@@ -1,4 +1,5 @@
 import PageBanner from '../components/ui/PageBanner.jsx';
+import CustomerDisplayControls, { customerDisplayLines } from '../components/sales/CustomerDisplayControls.jsx';
 import CommissionSellerSelect from '../components/sales/CommissionSellerSelect.jsx';
 import GiftCardPaymentModal from '../components/sales/GiftCardPaymentModal.jsx';
 import { productRate } from '../utils/productRate.js';
@@ -509,6 +510,9 @@ const OrdersViewSQL = ({ companyProfile, currentUserProfile, setView }) => {
                         </select>
                     </div>
                 )}
+                <CustomerDisplayControls currency={companyProfile?.currency} total={orderTotal} tax={taxSummary.itbis}
+                    lines={customerDisplayLines(cart.map((item) => ({ ...item, unitPrice: Number(item.price) || 0,
+                        discountPercent: taxSummary.discountPct, taxRate: itemRate(item, exempt) })))} />
                 <CommissionSellerSelect warehouseId={warehouseId} value={commissionSellerId} onChange={setCommissionSellerId} />
             </PageBanner>
             <div className="craft-workbench">

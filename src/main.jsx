@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
+import CustomerDisplayView from './views/CustomerDisplayView.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import './index.css'
 import { initTheme } from './utils/theme.js'
@@ -12,8 +13,9 @@ import { Toaster } from 'react-hot-toast'
 initTheme()
 installModalA11y()
 
+const screenToken = new URLSearchParams(window.location.hash.slice(1)).get('pantalla')
 ReactDOM.createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
+  screenToken ? <CustomerDisplayView token={screenToken} /> : <React.StrictMode>
     <ErrorBoundary>
       <ScannerProvider>
         <Toaster
