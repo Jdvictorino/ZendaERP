@@ -39,6 +39,8 @@ export const ACCOUNTS = {
   ABSORBED_TAX:       { code: '5106', name: 'ITBIS asumido (notas de crédito tardías)', type: 'gasto' },
   INVENTORY_SHRINKAGE: { code: '5107', name: 'Faltantes de inventario', type: 'gasto' },
 
+  GIFT_CARD_PROMOTIONS: { code: '5108', name: 'Promociones con tarjetas de regalo', type: 'gasto' },
+
   // Costo de Ventas
   COGS:               { code: '6101', name: 'Costo de Mercancías Vendidas', type: 'costo' },
   PURCHASES:          { code: '6102', name: 'Compras de Mercancías',        type: 'costo' },
@@ -80,12 +82,15 @@ export function invoiceToJournalEntries(invoice) {
   if (itbisRet > 0) push(ACCOUNTS.ITBIS_WITHHELD_BY_THIRDS, itbisRet);
   if (isrRet > 0) push(ACCOUNTS.ISR_WITHHELD_BY_THIRDS, isrRet);
   const owed = total - retained; // lo que queda entre efectivo y cuentas por cobrar
+  const paidAmount = Math.min(paid, owed);
+  const gift = Math.min(Math.max(0, paidAmount), (Array.isArray(invoice.payments) ? invoice.payments : []).reduce((sum, payment) => sum + (Number(payment.bonoRegalo) || 0), 0));
+  if (gift > 0) push(ACCOUNTS.GIFT_CARD_PROMOTIONS, gift);
   if (paid >= owed) {
     // Cobrado completo → Efectivo
-    if (owed > 0 || !retained) push(ACCOUNTS.CASH, owed);
+    if (owed - gift > 0 || (!gift && !retained)) push(ACCOUNTS.CASH, owed - gift);
   } else if (paid > 0) {
     // Cobro parcial
-    push(ACCOUNTS.CASH, paid);
+    if (paid > gift) push(ACCOUNTS.CASH, paid - gift);
     push(ACCOUNTS.ACCOUNTS_RECEIVABLE, owed - paid);
   } else {
     // Totalmente a crédito
@@ -178,7 +183,9 @@ export function creditNoteToJournalEntries(note) {
   const returns = Math.round((amount - tax) * 100) / 100; // base + exento; el centavo de redondeo queda aquí para que cuadre
   const entries = [{ date, account: ACCOUNTS.SALES_RETURNS, debit: returns, credit: 0, ref, desc, sourceType: 'creditNote', sourceId: note.id }];
   if (tax) entries.push({ date, account: late ? ACCOUNTS.ABSORBED_TAX : ACCOUNTS.TAXES_PAYABLE, debit: tax, credit: 0, ref, desc: late ? `ITBIS asumido: ${desc}` : `ITBIS: ${desc}`, sourceType: 'creditNote', sourceId: note.id });
-  entries.push({ date, account: ACCOUNTS.ACCOUNTS_RECEIVABLE, debit: 0, credit: amount, ref, desc, sourceType: 'creditNote', sourceId: note.id });
+  const giftRefund = Math.min(amount, Number(note.giftCardRefund || 0));
+  if (giftRefund > 0) entries.push({ date, account: ACCOUNTS.GIFT_CARD_PROMOTIONS, debit: 0, credit: giftRefund, ref, desc, sourceType: 'creditNote', sourceId: note.id });
+  if (giftRefund < amount || !amount) entries.push({ date, account: ACCOUNTS.ACCOUNTS_RECEIVABLE, debit: 0, credit: amount - giftRefund, ref, desc, sourceType: 'creditNote', sourceId: note.id });
   // Devolución de artículos: el costo vuelve a Inventario (solo líneas con costPrice)
   const cost = Math.round(noteReturnLines(note, note.invoice || {}).reduce((s, l) => s + (l.costPrice == null ? 0 : Number(l.costPrice) * baseQuantity({ quantity: l.quantity, factor: l.packagingFactor ?? 1 })), 0) * 100) / 100;
   if (cost > 0) {

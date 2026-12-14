@@ -4,6 +4,8 @@
 export const VIEW_PERMISSIONS = {
   dashboard: ['admin', 'manager', 'supervisor', 'cashier', 'accountant', 'viewer'],
   orders: ['admin', 'manager', 'supervisor', 'cashier'],
+  'restaurant-tables': ['admin', 'manager', 'supervisor', 'cashier'],
+  'restaurant-kitchen': ['admin', 'manager', 'supervisor', 'cashier', 'viewer'],
   quotes: ['admin', 'manager', 'supervisor', 'cashier'],
   invoices: ['admin', 'manager', 'supervisor', 'cashier', 'accountant'],
   products: ['admin', 'manager', 'supervisor'],
@@ -14,6 +16,8 @@ export const VIEW_PERMISSIONS = {
   'stock-transfers': ['admin', 'manager', 'supervisor'],
   customers: ['admin', 'manager', 'supervisor', 'cashier', 'accountant'],
   suppliers: ['admin', 'manager', 'accountant'],
+  'finance-commissions': ['admin'],
+  'finance-gift-cards': ['admin'],
   'finance-sales-reports': ['admin', 'manager', 'accountant'],
   'finance-cash-shifts': ['admin', 'manager', 'supervisor'],
   'finance-expenses': ['admin', 'manager', 'accountant'],

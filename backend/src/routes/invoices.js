@@ -1,3 +1,5 @@
+import { earnedCommission } from '../services/salesCommissions.js';
+import { lockDiningTable, restaurantEnabled } from '../services/restaurant.js';
 import { auditedChange } from '../services/companyChange.js';
 import { takeInternalNumber } from '../services/internalNumbering.js';
 import { assertSameCompany } from '../services/ownership.js';
@@ -21,9 +23,10 @@ import { readLineCost } from '../services/saleCost.js';
 import { expandKitLine, kitCost, kitRestoreLines, planSaleTakes } from '../services/kits.js';
 import { addStock, defaultWarehouse, resolveWarehouse, takeStock as takeWarehouseStock } from '../services/warehouseStock.js';
 import { hoyRD, lotEntries, lotsOf, lotsToStore, restoreAllocation } from '../services/lots.js';
+import { GIFT_CARD_PAYMENT, giftCardHash, giftCardPaid, giftCardSettlement, reverseGiftCardPayments } from '../services/giftCards.js';
 import { priceInvoiceLines } from '../services/invoiceAmounts.js';
 import { discountedAmounts } from '../services/ecfXmlBuilder.js';
-import { isTaxExempt, todayRD, voucherError } from '../services/tax.js';
+import { isTaxExempt, round2, todayRD, voucherError } from '../services/tax.js';
 import { baseQuantity, quantityError, roundQty, formatQty, unitOf } from '../services/units.js';
 import { allowedDiscountPercent, categoryDiscount, anyLineFromCategory, checkLinePrice, couponCap, creditExceeded } from '../services/pricing.js';
 import { branchScope, denyLimited, scopeWhere } from '../services/branchScope.js';
@@ -152,7 +155,8 @@ const invoiceSchema = z.object({
   paymentTermDays: z.number().int().min(0).max(365).optional(),
   paymentTermId: z.string().nullable().optional(),
   pricesExcludeTax: z.boolean().optional(),
-  warehouseId: z.string().optional().nullable()
+  warehouseId: z.string().optional().nullable(),
+  commissionSellerId: z.string().uuid().optional().nullable(),
 });
 
 /**
@@ -281,6 +285,64 @@ router.get('/quotes', authorize(...rolesFor('quotes')), async (req, res, next) =
   }
 });
 
+function eligibleCommissionSeller(companyId, branchId) {
+  return { companyId, status: 'active', commissionRate: { gt: 0 },
+    ...(branchId && { OR: [{ branchId }, { branchId: null }] }) };
+}
+
+const sellerFields = { id: true, firstName: true, lastName: true, employeeId: true };
+const sellerName = (seller) => [seller.firstName, seller.lastName].filter(Boolean).join(' ') || seller.employeeId || 'Vendedor';
+
+async function commissionAssignment(tx, sellerId, companyId, branchId) {
+  if (!sellerId) return null;
+  const seller = await tx.user.findFirst({
+    where: { id: sellerId, ...eligibleCommissionSeller(companyId, branchId) },
+    select: { ...sellerFields, commissionRate: true },
+  });
+  if (!seller) throw httpError(400, 'El vendedor no está habilitado para comisiones en esta sucursal');
+  return { sellerId: seller.id, sellerName: sellerName(seller), rate: seller.commissionRate };
+}
+
+router.get('/commission-sellers', authorize(...rolesFor('orders')), async (req, res, next) => {
+  try {
+    const warehouse = await resolveWarehouse(prisma, { companyId: req.companyId, user: req.user, requestedId: req.query.warehouseId });
+    const branchId = warehouse.branchId
+      ?? (await prisma.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
+    const sellers = await prisma.user.findMany({
+      where: eligibleCommissionSeller(req.companyId, branchId), select: sellerFields,
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { employeeId: 'asc' }],
+    });
+    res.json(sellers.map((seller) => ({ id: seller.id, name: sellerName(seller) })));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/commissions', authorize(...rolesFor('finance-commissions')), async (req, res, next) => {
+  try {
+    const today = todayRD();
+    const fromDay = z.string().date().default(today.slice(0, 7) + '-01').parse(req.query.from);
+    const toDay = z.string().date().default(today).parse(req.query.to);
+    if (fromDay > toDay) throw httpError(400, 'El rango de fechas no es válido');
+    const start = new Date(fromDay + 'T00:00:00-04:00');
+    const end = new Date(new Date(toDay + 'T00:00:00-04:00').getTime() + 86400000);
+    const assignments = await prisma.salesCommission.findMany({
+      where: { invoice: { companyId: req.companyId, ...scopeWhere(await branchScope(req)),
+        isBilled: true, status: { notIn: VOID_STATUSES }, amountPaid: { gt: 0 }, date: { gte: start, lt: end } } },
+      include: { invoice: { select: {
+        id: true, invoiceNumber: true, orderNumber: true, date: true, status: true, isBilled: true,
+        subtotal: true, total: true, pricesIncludeTax: true, amountPaid: true, creditedAmount: true, itbisRetenido: true, retencionRenta: true,
+        items: { select: { id: true, productName: true, unitPrice: true, quantity: true, taxRate: true, discountPercent: true } },
+        creditNotes: { where: { status: 'active' }, select: { amount: true, items: true, reason: true } },
+      } } },
+      orderBy: [{ invoice: { date: 'desc' } }, { invoiceId: 'desc' }],
+    });
+    res.json(assignments.flatMap((assignment) => earnedCommission(assignment) ?? []));
+  } catch (error) {
+    next(error);
+  }
+});
+
 /** GET /api/invoices/:id */
 router.get('/:id', async (req, res, next) => {
   try {
@@ -322,13 +384,27 @@ router.get('/:id', async (req, res, next) => {
 async function createSale(req, res, next, savingQuote = false) {
   try {
     const quoteId = req.params.quoteId;
-    const savingQuote = req.route.path === '/quotes';
+    let tab;
+    if (req.params.tabId) {
+      await restaurantEnabled(prisma, req.companyId);
+      tab = await prisma.diningTab.findFirst({
+        where: { id: req.params.tabId, table: { companyId: req.companyId, ...scopeWhere(await branchScope(req)) } },
+        include: { table: true, tickets: { orderBy: { createdAt: 'asc' } }, invoice: true },
+      });
+      if (!tab) throw httpError(404, 'Cuenta no encontrada');
+      if (tab.invoice) return res.json(tab.invoice);
+      if (tab.status !== 'open') throw httpError(409, 'La cuenta ya está cerrada');
+    }
     const quote = quoteId && await prisma.quote.findFirst({
       where: { id: quoteId, companyId: req.companyId, ...scopeWhere(await branchScope(req)) },
     });
     if (quoteId && !quote) throw httpError(404, 'Cotización no encontrada');
     if (quote?.convertedOrderNumber) throw httpError(409, 'La cotización ya se convirtió en un pedido');
-    const data = invoiceSchema.parse(quote ? quote.details.order : req.body);
+    const payload = tab ? {
+      items: tab.tickets.flatMap((ticket) => ticket.items), pricesExcludeTax: true, paymentMethod: 'pendiente',
+      deliveryType: 'pickup', notes: 'Mesa: ' + tab.table.name, warehouseId: req.body.warehouseId,
+    } : req.body;
+    const data = invoiceSchema.parse(quote ? quote.details.order : payload);
     await assertSameCompany(prisma, req.companyId, data);
 
     // El servidor valida precio, ITBIS y descuento de cada línea contra el catálogo de la empresa
@@ -362,6 +438,7 @@ async function createSale(req, res, next, savingQuote = false) {
         const warehouse = await resolveWarehouse(tx, { companyId: req.companyId, user: req.user, requestedId: data.warehouseId });
         const branchId = warehouse.branchId
           ?? (await tx.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
+        await commissionAssignment(tx, data.commissionSellerId, req.companyId, branchId);
         const number = await takeInternalNumber(tx, req.companyId, 'quotes');
         return tx.quote.create({
           data: {
@@ -402,6 +479,13 @@ async function createSale(req, res, next, savingQuote = false) {
     // Crear factura con items en transacción
     const invoice = await auditedChange(prisma, req, async (tx) => {
       const orderNumber = await takeInternalNumber(tx, req.companyId, 'sales');
+      if (tab) {
+        await lockDiningTable(tx, tab.tableId);
+        const claimed = await tx.diningTab.updateMany({
+          where: { id: tab.id, status: 'open', version: tab.version }, data: { status: 'closed' },
+        });
+        if (!claimed.count) throw httpError(409, 'La cuenta cambió. Vuelve a cargar la mesa antes de cobrar');
+      }
       if (quote) {
         const claimed = await tx.quote.updateMany({
           where: { id: quote.id, companyId: req.companyId, convertedOrderNumber: null },
@@ -413,7 +497,10 @@ async function createSale(req, res, next, savingQuote = false) {
       const branchId = warehouse.branchId
         ?? (await tx.branch.findFirst({ where: { companyId: req.companyId, isDefault: true }, select: { id: true } }))?.id ?? null;
 
+      if (tab && tab.table.branchId !== branchId) throw httpError(400, 'Selecciona un almacén de la sucursal de la mesa');
       if (quote?.branchId && quote.branchId !== branchId) throw httpError(409, 'El almacén ya no pertenece a la sucursal de la cotización');
+
+      const commission = await commissionAssignment(tx, data.commissionSellerId, req.companyId, branchId);
 
       // Primero se descuenta la existencia y luego se lee el costo: así una recepción simultánea no deja un costo viejo
       const costs = [];
@@ -505,6 +592,8 @@ async function createSale(req, res, next, savingQuote = false) {
         }
       }
 
+      if (commission) await tx.salesCommission.create({ data: { invoiceId: newInvoice.id, ...commission } });
+      if (tab) await tx.diningTab.update({ where: { id: tab.id }, data: { invoiceId: newInvoice.id } });
       if (quote) await tx.quote.update({ where: { id: quote.id }, data: { invoiceId: newInvoice.id } });
       return newInvoice;
     });
@@ -536,6 +625,7 @@ async function createSale(req, res, next, savingQuote = false) {
 router.post('/', authorize(...rolesFor('orders')), createSale);
 router.post('/quotes', authorize(...rolesFor('quotes')), (req, res, next) => createSale(req, res, next, true));
 router.post('/quotes/:quoteId/convert', authorize(...rolesFor('quotes')), createSale);
+router.post('/restaurant/:tabId/checkout', authorize(...rolesFor('restaurant-tables')), createSale);
 
 /**
  * PATCH /api/invoices/:id/status
@@ -566,6 +656,59 @@ router.patch('/:id/status', authorize(...rolesFor('orders', 'invoices')), async 
   }
 });
 
+const giftTenderAmount = z.number().min(0).max(9999999999.99).multipleOf(0.01).default(0);
+
+router.post('/:id/gift-card-payment', authorize(...rolesFor('orders')), async (req, res, next) => {
+  try {
+    const body = z.object({
+      code: z.string().max(48), requestId: z.string().uuid(),
+      efectivo: giftTenderAmount, tarjeta: giftTenderAmount, chequeTransferencia: giftTenderAmount,
+    }).parse(req.body);
+    const codeHash = giftCardHash(body.code);
+    if (!codeHash) throw httpError(400, 'Código de tarjeta no válido');
+    const scope = await branchScope(req);
+    const invoice = await auditedChange(prisma, req, async (tx) => {
+      const current = await tx.invoice.findFirst({ where: { id: req.params.id, companyId: req.companyId, ...scopeWhere(scope) } });
+      if (!current) throw httpError(404, 'Pedido no encontrado');
+      const prior = await tx.giftCardRedemption.findUnique({ where: { id: body.requestId },
+        select: { invoiceId: true, reversedAt: true, giftCard: { select: { codeHash: true } } } });
+      if (prior) {
+        if (prior.invoiceId !== current.id || prior.reversedAt || prior.giftCard.codeHash !== codeHash) throw httpError(409, 'La operación ya fue procesada');
+        return current;
+      }
+      if (current.isBilled || VOID_STATUSES.includes(current.status) || Number(current.amountPaid) > 0 || current.paymentTerm || current.exemptionNumber) {
+        throw httpError(409, 'La tarjeta requiere un pedido de consumo al contado, sin facturar y sin otros cobros anteriores');
+      }
+      const [company, card, shift] = await Promise.all([
+        tx.company.findUniqueOrThrow({ where: { id: req.companyId }, select: { currency: true } }),
+        tx.giftCard.findUnique({ where: { companyId_codeHash: { companyId: req.companyId, codeHash } } }),
+        tx.cashShift.findFirst({ where: { companyId: req.companyId, userId: req.user.id, status: 'open', ...activeRegisterWhere },
+          orderBy: { openedAt: 'desc' }, select: { id: true, branchId: true } }),
+      ]);
+      if (!shift || (shift.branchId && current.branchId && shift.branchId !== current.branchId)) throw httpError(409, 'Abre un turno en la sucursal del pedido');
+      const { efectivo, tarjeta, chequeTransferencia } = body;
+      const other = round2(efectivo + tarjeta + chequeTransferencia);
+      const now = new Date();
+      const amount = giftCardSettlement(card, current, other, company.currency, now);
+      const paid = round2(other + amount);
+      const payment = { id: body.requestId, date: now.toISOString(), shiftId: shift.id, efectivo, tarjeta, chequeTransferencia, bonoRegalo: amount };
+      const locked = await tx.invoice.updateMany({
+        where: { id: current.id, companyId: req.companyId, updatedAt: current.updatedAt, isBilled: false },
+        data: { amountPaid: paid, status: 'Pagado', paymentMethod: GIFT_CARD_PAYMENT, payments: appendPayments(Array.isArray(current.payments) ? current.payments : [], [payment]) },
+      });
+      if (!locked.count) throw httpError(409, 'El pedido cambió durante el cobro. Abre el pedido de nuevo');
+      const debited = await tx.giftCard.updateMany({
+        where: { id: card.id, companyId: req.companyId, activatedAt: { not: null }, voidedAt: null, validThrough: { gte: new Date(todayRD(now)) }, balance: { gte: amount } },
+        data: { balance: { decrement: amount } },
+      });
+      if (!debited.count) throw httpError(409, 'El saldo de la tarjeta cambió durante el cobro');
+      await tx.giftCardRedemption.create({ data: { id: body.requestId, invoiceId: current.id, giftCardId: card.id, redeemedById: req.user.id, amount } });
+      return tx.invoice.findUnique({ where: { id: current.id }, include: { branch: BRANCH_SELECT, items: true } });
+    });
+    res.json(invoice);
+  } catch (error) { next(error); }
+});
+
 // Desglose de cobros (efectivo, tarjeta, transferencia) que usa el cierre de caja: solo se agregan, no se reescriben.
 // Cada cobro queda en el turno abierto de quien cobra: con varias cajas abiertas, cada cierre suma solo lo suyo.
 async function paymentsUpdate(req, invoice, body) {
@@ -577,7 +720,10 @@ async function paymentsUpdate(req, invoice, body) {
     orderBy: { openedAt: 'desc' },
     select: { id: true }
   });
-  return appendPayments(previous, added.map((p) => ({ ...p, shiftId: openShift?.id || null })));
+  return appendPayments(previous, added.map((entry) => {
+    const { bonoRegalo, ...payment } = entry || {};
+    return { ...payment, shiftId: openShift?.id || null };
+  }));
 }
 
 // Nota de crédito: comprobante (B04 en papel o E34 electrónico) y registro dentro de la transacción de la ruta.
@@ -588,11 +734,15 @@ async function reserveNoteVoucher(invoice, company) {
 
 async function createCreditNote(tx, { companyId, userId, invoice, voucher, reserved, value, reason, lines, full, kind = 'normal', invoiceData = {} }) {
   const ncfNumber = voucher === 'paper' ? (await takeNcf(tx, companyId, 'B04')).number : reserved?.eNcf ?? null;
+  let giftCardRefund = 0;
+  if (full) {
+    const claim = await tx.invoice.updateMany({ where: { id: invoice.id, status: { notIn: VOID_STATUSES } }, data: { status: 'Anulado' } });
+    if (!claim.count) throw httpError(409, 'La factura ya está anulada');
+    giftCardRefund = await reverseGiftCardPayments(tx, invoice);
+  } else await tx.invoice.update({ where: { id: invoice.id }, data: { creditedAmount: { increment: value }, ...invoiceData } });
   const note = await tx.creditNote.create({
-    data: { companyId, invoiceId: invoice.id, amount: value, reason, ncfNumber, kind, items: lines.map((l) => ({ itemId: l.id, quantity: l.quantity })) }
+    data: { companyId, invoiceId: invoice.id, amount: value, reason, ncfNumber, kind, giftCardRefund, items: lines.map((l) => ({ itemId: l.id, quantity: l.quantity })) },
   });
-  if (full) await tx.invoice.update({ where: { id: invoice.id }, data: { status: 'Anulado' } });
-  else await tx.invoice.update({ where: { id: invoice.id }, data: { creditedAmount: { increment: value }, ...invoiceData } });
   if (lines.length) await restoreStock(tx, { ...invoice, items: lines }, userId, `Nota de Crédito - ${note.ncfNumber || note.id}`, 'credit_note', note.id);
   return note;
 }
@@ -623,7 +773,10 @@ router.put('/:id', authorize(...rolesFor('orders', 'invoices')), async (req, res
     const grossTotal = Number(invoice.total) + Number(invoice.discountAmount || 0);
 
     if (body.notes !== undefined) updateData.notes = body.notes;
-    if (body.paymentMethod !== undefined) updateData.paymentMethod = body.paymentMethod;
+    if (giftCardPaid(invoice) && (body.amountPaid !== undefined || body.paidAmount !== undefined || body.discountAmount !== undefined)) {
+      throw httpError(409, 'Gestiona el cobro con tarjeta de regalo desde el pedido o su anulación');
+    }
+    if (body.paymentMethod !== undefined && !giftCardPaid(invoice)) updateData.paymentMethod = body.paymentMethod;
     if (body.paymentGateway !== undefined) updateData.paymentGateway = body.paymentGateway;
 
     // Descuento (cupón): el total lo calcula el servidor; en una factura ya emitida solo lo cambia gerencia
@@ -691,7 +844,7 @@ router.put('/:id', authorize(...rolesFor('orders', 'invoices')), async (req, res
         }
       }
       return tx.invoice.update({
-        where: { id: invoice.id }, data: updateData,
+        where: { id: invoice.id, updatedAt: invoice.updatedAt }, data: updateData,
         include: { branch: BRANCH_SELECT, items: { include: { product: { select: { id: true, name: true, code: true, sku: true, unit: true, allowFractions: true } } } } }
       });
     });
@@ -757,6 +910,10 @@ router.post('/:id/bill', authorize(...rolesFor('orders')), async (req, res, next
 
     if (!invoice) {
       return res.status(404).json({ error: 'Factura no encontrada' });
+    }
+
+    if (giftCardPaid(invoice) && !['E32', 'B02'].includes(ncfType)) {
+      throw httpError(400, 'El canje de una tarjeta requiere un comprobante de consumo');
     }
 
     if (invoice.isBilled) {
@@ -866,6 +1023,7 @@ router.post('/:id/cancel', authorize('admin', 'manager'), async (req, res, next)
         data: { status: 'Anulado' }
       });
       if (count === 0) throw httpError(400, 'La factura ya está anulada.');
+      await reverseGiftCardPayments(tx, invoice);
       await restoreStock(tx, { ...invoice, items: unreturnedLines(invoice.items, invoice.creditNotes) }, req.user.id, `Anulación de factura - ${invoice.orderNumber}: ${reason || 'Sin motivo'}`, 'invoice_cancel');
     });
 
@@ -1005,6 +1163,7 @@ router.delete('/:id', authorize('admin', 'manager'), async (req, res, next) => {
     if (!invoice) {
       return res.status(404).json({ error: 'Factura no encontrada' });
     }
+    if (giftCardPaid(invoice)) throw httpError(409, 'Anula el pedido para devolver el saldo a la tarjeta de regalo');
     if (invoice._count.ecfDocuments > 0) {
       return res.status(400).json({ error: 'Esta factura tiene e-CF enviado a la DGII y no se puede eliminar: anúlala con una nota de crédito.' });
     }

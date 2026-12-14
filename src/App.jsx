@@ -24,6 +24,9 @@ import InventoryCountsView from './views/InventoryCountsView.jsx';
 import StockTransfersView from './views/StockTransfersView.jsx';
 import OrdersView from './views/OrdersViewSQL.jsx';
 import QuotesView from './views/QuotesView.jsx';
+import CommissionsView from './views/CommissionsView.jsx';
+import GiftCardsView from './views/GiftCardsView.jsx';
+import RestaurantView, { KitchenView } from './views/RestaurantView.jsx';
 import POSBillingOrdersView from './views/POSBillingOrdersView.jsx';
 import InvoicesView from './views/InvoicesViewSQL.jsx';
 import OffersView from './views/OffersViewSQL.jsx';
@@ -351,7 +354,8 @@ export default function App() {
     const currentRole = currentUserProfile?.role || 'viewer';
     const { isLimited, activeBranches, activeBranchCount } = useBranchScope(user);
     useEffect(() => { setPrintBranches(activeBranches, activeBranchCount); }, [activeBranches, activeBranchCount]);
-    const navItems = useNavigationItems(currentRole, isMasterUser, isLimited);
+    const isRestaurant = (companyProfile?.orderMode || companyProfile?.settings?.orderMode) === 'restaurant';
+    const navItems = useNavigationItems(currentRole, isMasterUser, isLimited, isRestaurant);
 
     useEffect(() => {
         if (!user) return;
@@ -480,7 +484,10 @@ export default function App() {
                 return <SuppliersView companyProfile={companyProfile} />;
             case 'offers':
                 return <OffersView companyProfile={companyProfile} />;
+            case 'restaurant-kitchen':
+                return isRestaurant ? <KitchenView /> : null;
             case 'orders':
+                if (isRestaurant) return <RestaurantView companyProfile={companyProfile} role={currentRole} setView={setViewWithGuard} />;
                 return (companyProfile?.orderMode || companyProfile?.settings?.orderMode) === 'distributor'
                     ? <POSBillingOrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} adminUser={user} />
                     : <OrdersView companyProfile={companyProfile} currentUserProfile={currentUserProfile} setView={setViewWithGuard} />;
@@ -492,6 +499,10 @@ export default function App() {
                 return <CompanyProfileView companyProfile={companyProfile} onProfileUpdate={handleProfileUpdate} isMasterUser={isMasterUser} setView={setViewWithGuard} previousView={previousViewRef.current} />;
             case 'settings':
                 return <SettingsView companyProfile={companyProfile} onProfileUpdate={handleProfileUpdate} isMasterUser={isMasterUser} canImportPrices={isMasterUser || user?.role === 'manager'} canManageWarehouses={isMasterUser || user?.role === 'manager'} canViewHistory={!isLimited && (isMasterUser || user?.role === 'manager')} />;
+            case 'finance-gift-cards':
+                return <GiftCardsView />;
+            case 'finance-commissions':
+                return <CommissionsView companyProfile={companyProfile} />;
             case 'finance-sales-reports':
                 return <SalesReportsView companyProfile={companyProfile} isMasterUser={isMasterUser} onProfileUpdate={handleProfileUpdate} />;
             case 'finance-cash-shifts':
@@ -576,7 +587,7 @@ export default function App() {
             />
             {showAccountSecurity && <AccountSecurityModal onClose={() => setShowAccountSecurity(false)} />}
             <div className="flex min-h-0 flex-1">
-                <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} />
+                <Sidebar setView={setViewWithGuard} currentView={view} isMasterUser={isMasterUser} currentRole={currentRole} isLimited={isLimited} isRestaurant={isRestaurant} />
                 <main id="workspace-content" tabIndex={-1} className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
                 <div key={view} className="flex-1 overflow-x-hidden overflow-y-auto bg-surface-muted px-4 pt-5 pb-24 md:px-7 md:pt-7 lg:pb-8 xl:px-9 custom-scrollbar">
                     <div className="view-enter mx-auto w-full max-w-[100rem]">

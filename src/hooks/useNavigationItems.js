@@ -24,11 +24,13 @@ import {
 } from 'lucide-react';
 import { filterNavItemsByRole } from '../utils/permissions.js';
 
-export const useNavigationItems = (role, isMasterUser, isLimited = false) => {
+export const useNavigationItems = (role, isMasterUser, isLimited = false, isRestaurant = false) => {
     const finalRole = isMasterUser ? 'admin' : (role || 'viewer');
 
     const navItems = useMemo(() => {
         const financeChildren = [
+            { id: 'finance-gift-cards', label: 'Tarjetas de regalo', icon: Tag },
+            { id: 'finance-commissions', label: 'Comisiones', icon: Coins },
             { id: 'finance-sales-reports', label: 'Reportes de Ventas', icon: BarChart },
             { id: 'finance-cash-shifts', label: 'Turnos de Caja', icon: Clock3 },
             { id: 'finance-expenses', label: 'Gestión de Gastos', icon: Receipt },
@@ -40,7 +42,8 @@ export const useNavigationItems = (role, isMasterUser, isLimited = false) => {
 
         const items = [
             { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-            { id: 'orders', label: 'Nuevo Pedido', icon: ShoppingCart },
+            { id: 'orders', label: isRestaurant ? 'Mesas' : 'Nuevo Pedido', icon: ShoppingCart },
+            ...(isRestaurant ? [{ id: 'restaurant-kitchen', label: 'Cocina', icon: ClipboardList }] : []),
             { id: 'quotes', label: 'Cotizaciones', icon: ClipboardList },
             { id: 'invoices', label: 'Pedidos/Facturas', icon: FileText },
             { id: 'finance', label: 'Finanzas', icon: PiggyBank, children: financeChildren },
@@ -61,7 +64,7 @@ export const useNavigationItems = (role, isMasterUser, isLimited = false) => {
         items.push({ id: 'settings', label: 'Configuración', icon: Settings });
 
         return filterNavItemsByRole(finalRole, items, isLimited);
-    }, [finalRole, isLimited]);
+    }, [finalRole, isLimited, isRestaurant]);
 
     return navItems;
 };

@@ -6,6 +6,7 @@ import Button from '../ui/Button.jsx';
 import { useDraft } from '../../hooks/useUnsavedGuard.js';
 import { saveSettings } from './saveSettings.js';
 
+const labels = { craft: 'Tienda craft', distributor: 'Distribuidor', restaurant: 'Restaurante' };
 const pick = (p) => ({ orderMode: p.orderMode || 'craft' });
 
 const OrderModeTab = ({ profile, canEdit, onSaved, setDirty }) => {
@@ -39,7 +40,7 @@ const OrderModeTab = ({ profile, canEdit, onSaved, setDirty }) => {
                                                 : 'bg-surface border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-400'
                                         }`}
                                     >
-                                        {mode === 'craft' ? '🏪 Modo tienda craft' : '📦 Modo distribuidor'}
+                                        {labels[mode] || mode}
                                     </button>
                                 ))}
                             </div>
@@ -52,7 +53,7 @@ const OrderModeTab = ({ profile, canEdit, onSaved, setDirty }) => {
                             <div className="flex items-center gap-3">
                                 <span className="text-sm text-slate-700 font-medium dark:text-slate-300">Modo de pedidos activo:</span>
                                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-brand-100 text-brand-800 dark:bg-brand-950 dark:text-brand-400">
-                                    {formData.orderMode === 'craft' ? '🏪 Modo tienda craft' : '📦 Modo distribuidor'}
+                                    {labels[formData.orderMode] || formData.orderMode}
                                 </span>
                             </div>
                             <span className="text-xs text-ink-muted mt-1">El propietario de la licencia SaaS administra la disponibilidad de los modos de negocio avanzados.</span>

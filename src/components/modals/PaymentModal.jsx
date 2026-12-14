@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { X } from 'lucide-react';
+import QRCode from 'react-qr-code';
 import { formatCurrency } from '../../utils/formatCurrency.js';
 import api from '../../api/client.js';
 import notificationService from '../../utils/notificationService.js';
@@ -8,7 +9,7 @@ import { playSuccessSound, playErrorSound } from '../../utils/soundPlayer.js';
 import Button from '../ui/Button.jsx';
 import { invoiceBalance, invoiceStatus } from '../../utils/withholdings.js';
 import { enqueueInvoicePaymentUpdate } from '../../utils/offlineQueue.js';
-import { isGatewayConfigured, createPaymentIntent, fetchPaymentIntentStatus, mapGatewayStatusToPaymentStatus } from '../../utils/paymentGateway.js';
+import { isGatewayConfigured, createPaymentIntent, fetchPaymentIntentStatus, hostedPaymentUrl, mapGatewayStatusToPaymentStatus } from '../../utils/paymentGateway.js';
 import { useEffect } from 'react';
 import { discountFor } from '../../utils/paymentTerms.js';
 import { todayRD } from '../../utils/tax.js';
@@ -55,6 +56,10 @@ const PaymentModal = ({ invoice, customers, companyProfile, onClose, onSuccess, 
     const [isGatewayBusy, setIsGatewayBusy] = useState(false);
     const currency = companyProfile?.currency || 'USD';
     const gatewayEnabled = isGatewayConfigured(companyProfile);
+    const gatewayBalance = invoiceBalance(invoice);
+    const paymentUrl = hostedPaymentUrl(gatewayInfo?.paymentUrl);
+    const gatewayStatus = mapGatewayStatusToPaymentStatus(gatewayInfo?.status);
+    const listableGateway = !!paymentUrl && Number(gatewayInfo?.amount) === gatewayBalance && gatewayInfo?.currency === currency && !['Pagado', 'Fallido'].includes(gatewayStatus);
     const customerDetails = useMemo(() => (customers || []).find(c => c.id === invoice.customerId), [customers, invoice.customerId]);
 
     const totalPaid = useMemo(() => 
@@ -71,7 +76,7 @@ const PaymentModal = ({ invoice, customers, companyProfile, onClose, onSuccess, 
             toast.error('Configura primero un gateway de pagos en el perfil de la empresa.');
             return;
         }
-        if (amountDue <= 0) {
+        if (gatewayBalance <= 0) {
             toast('La factura ya está saldada.');
             return;
         }
@@ -80,17 +85,20 @@ const PaymentModal = ({ invoice, customers, companyProfile, onClose, onSuccess, 
             const intent = await createPaymentIntent({
                 companyProfile,
                 invoice,
-                amount: amountDue,
+                amount: gatewayBalance,
                 currency,
                 customer: customerDetails,
             });
 
+            if (!intent.intentId || !intent.paymentUrl) throw new Error('La pasarela no devolvió un enlace de pago HTTPS válido.');
             const now = new Date().toISOString();
             const payload = {
                 paymentGateway: {
                     provider: intent.provider,
                     intentId: intent.intentId,
                     paymentUrl: intent.paymentUrl,
+                    amount: gatewayBalance,
+                    currency,
                     status: intent.status,
                     createdAt: now,
                     lastSyncedAt: now,
@@ -135,12 +143,15 @@ const PaymentModal = ({ invoice, customers, companyProfile, onClose, onSuccess, 
             let updatedInvoice = { ...invoice, paymentGateway: updates.paymentGateway };
 
             if (mappedStatus === 'Pagado' && invoice.paymentStatus !== 'Pagado') {
-                const received = Number(gatewayStatus.amountReceived || amountDue || 0);
-                const newPaidAmount = Math.min(paidBefore + received, paidBefore + amountDue);
+                const received = Number(gatewayStatus.amountReceived);
+                if (!Number.isFinite(received) || received <= 0 || received > gatewayBalance) {
+                    throw new Error('El importe confirmado por la pasarela no coincide con el saldo de la factura. Revisa el cobro antes de aplicarlo.');
+                }
+                const newPaidAmount = paidBefore + received;
                 updates.paidAmount = newPaidAmount;
-                updates.paymentStatus = 'Pagado';
+                updates.paymentStatus = invoiceStatus({ ...invoice, amountPaid: newPaidAmount });
                 updates.payments = [...(invoice.payments || []), {
-                    id: crypto.randomUUID(),
+                    id: 'gateway:' + gatewayInfo.intentId,
                     date: now,
                     efectivo: 0,
                     chequeTransferencia: 0,
@@ -152,7 +163,7 @@ const PaymentModal = ({ invoice, customers, companyProfile, onClose, onSuccess, 
                 updatedInvoice = {
                     ...updatedInvoice,
                     paidAmount: newPaidAmount,
-                    paymentStatus: 'Pagado',
+                    paymentStatus: updates.paymentStatus,
                     payments: updates.payments,
                 };
             }
@@ -172,7 +183,7 @@ const PaymentModal = ({ invoice, customers, companyProfile, onClose, onSuccess, 
     };
 
     const handleCopyLink = async () => {
-        if (!gatewayInfo?.paymentUrl) {
+        if (!paymentUrl) {
             toast.error('No hay enlace disponible.');
             return;
         }
@@ -180,7 +191,7 @@ const PaymentModal = ({ invoice, customers, companyProfile, onClose, onSuccess, 
             if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
                 throw new Error('clipboard API no disponible');
             }
-            await navigator.clipboard.writeText(gatewayInfo.paymentUrl);
+            await navigator.clipboard.writeText(paymentUrl);
             toast.success('Enlace copiado al portapapeles.');
         } catch (err) {
             console.error('Clipboard error', err);
@@ -366,17 +377,24 @@ const PaymentModal = ({ invoice, customers, companyProfile, onClose, onSuccess, 
                                 <p className="text-sm text-ink-muted">Genera un enlace de pago o sincroniza el estado con tu pasarela.</p>
                             </div>
                             <div className="flex flex-wrap gap-2">
-                                <Button size="sm" variant="secondary" onClick={handleCreateGatewayIntent} disabled={isGatewayBusy}>
-                                    Generar enlace
+                                <Button size="sm" variant="secondary" onClick={handleCreateGatewayIntent} disabled={isGatewayBusy || (!!gatewayInfo?.intentId && gatewayStatus !== 'Fallido')}>
+                                    Generar QR y enlace
                                 </Button>
                                 <Button size="sm" variant="secondary" onClick={handleSyncGatewayStatus} disabled={isGatewayBusy || !gatewayInfo?.intentId}>
                                     Actualizar estado
                                 </Button>
-                                <Button size="sm" variant="ghost" onClick={handleCopyLink} disabled={!gatewayInfo?.paymentUrl}>
+                                <Button size="sm" variant="ghost" onClick={handleCopyLink} disabled={!paymentUrl}>
                                     Copiar enlace
                                 </Button>
                             </div>
                         </div>
+                        {listableGateway && (
+                            <figure className="flex flex-col items-center gap-2 rounded-lg border border-line p-4">
+                                <div className="rounded bg-white p-3"><QRCode value={paymentUrl} size={144} title="QR para abrir la página de pago" /></div>
+                                <figcaption className="text-sm font-semibold text-ink">{formatCurrency(gatewayInfo.amount, gatewayInfo.currency)}</figcaption>
+                                <a href={paymentUrl} target="_blank" rel="noreferrer noopener" className="text-sm text-brand-700 underline">Abrir página de pago</a>
+                            </figure>
+                        )}
                         {gatewayInfo ? (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-surface-muted rounded-md p-3 border border-dashed border-line">
                                 <div><span className="font-semibold text-ink-soft">Proveedor:</span> {gatewayInfo.provider || 'N/D'}</div>

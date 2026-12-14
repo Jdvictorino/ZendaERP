@@ -696,10 +696,10 @@ router.patch('/tenants/:companyId/order-modes', async (req, res, next) => {
     const { companyId } = req.params;
     const { availableOrderModes } = req.body;
 
-    const VALID_MODES = ['craft', 'distributor'];
+    const VALID_MODES = ['craft', 'distributor', 'restaurant'];
     if (!Array.isArray(availableOrderModes) || availableOrderModes.length === 0 ||
         !availableOrderModes.every(m => VALID_MODES.includes(m))) {
-      return res.status(400).json({ error: 'availableOrderModes debe ser un arreglo con al menos un modo válido: craft, distributor' });
+      return res.status(400).json({ error: 'availableOrderModes debe ser un arreglo con al menos un modo válido: craft, distributor, restaurant' });
     }
 
     const existing = await prisma.company.findUnique({ where: { id: companyId }, select: { id: true, settings: true } });
